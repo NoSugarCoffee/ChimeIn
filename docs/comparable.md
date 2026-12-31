@@ -28,8 +28,9 @@ These products lock users into one company's models and cloud rules (zero BYOK),
 | **[WeChat IME](https://z.weixin.qq.com/web/change-log/144)** (Tencent) | No (Tencent only) | Partial | Yes (strong) | Yes (Mac `2.0` inline real-time benchmark) | Yes (full 3-platform Pinyin + voice) | No | **Inline preview & Chinese code-switching UX benchmark**; seamless voice + Pinyin | **Zero model freedom / no BYOK**; opaque privacy boundaries; bundled full-IME bloat |
 | **[Doubao IME](https://ime.doubao.com/pc)** (ByteDance) | No (ByteDance only) | Partial (offline/cloud split opaque) | Yes (strong) | Yes (native IME integration) | Yes (full 3-platform Pinyin + voice) | No | Strong Chinese mixed speech, Smart Organization, and everyday convenience | **Zero model freedom / no BYOK**; opaque cloud data path; locked to ByteDance ecosystem |
 | **[Youdao Bug](https://bug.youdao.com/)** (NetEase) | No (Youdao only) | No (audio uploaded to Youdao cloud in memory) | Yes (strong) | Yes (built for domestic apps) | Yes (4 platforms + shared voice/Pinyin lexicon) | No | Closest product shape to unified cross-platform voice + Pinyin + shared dictionary | **Cloud-dependent audio upload**; account required; zero BYOK or local model option |
+| **[Qianwen IME](https://ime.qianwen.com/)** (Alibaba) | No (Qwen / Alibaba only) | Partial (iOS offline voice pack; privacy policy covers server-side ASR & NLU) | Yes (strong) | Yes (real-time captions, lexicon term correction, translation mode) | Yes (Mac, Windows, iOS, Android) | No | Tight vertical integration on Qwen models across 4 platforms + term correction & translation | **Locked to Alibaba stack / zero BYOK**; opaque offline vs. cloud boundary; mixed iOS ratings (`3.57★`, 173 ratings on CN App Store `1.1.60`) |
 
-*(Alibaba Qianwen IME and Tencent Chatterfly follow the same vendor-locked pattern as Group 2 and are omitted to keep the matrix concise.)*
+*(Tencent Chatterfly follows the same vendor-locked pattern as Group 2.)*
 
 ---
 
