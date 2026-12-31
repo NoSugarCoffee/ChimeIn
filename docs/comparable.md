@@ -6,7 +6,7 @@ This comparable groups real contenders by **architecture model**—**one product
 
 ---
 
-## 1. Direct Competitors: Model-Agnostic / BYOK Tools
+## 1. Model-Agnostic / BYOK Tools
 
 These tools let users swap ASR and/or text-processing models and bring their own API keys—our direct rivals in the "Orca for voice input" space.
 
@@ -18,9 +18,9 @@ These tools let users swap ASR and/or text-processing models and bring their own
 
 ---
 
-## 2. UX Benchmarks: Vendor-Locked Ecosystems
+## 2. Vendor-Locked Ecosystem Products
 
-These products lock users into one company's models and cloud rules (zero BYOK), but set the bar for local polish, Chinese code-switching, and cross-platform typing.
+These products lock users into one company's models and cloud rules (zero BYOK), covering major vendor-owned dictation apps and full input methods.
 
 | Product (Company) | Swap Models / BYOK | Offline Local | Chinese-English Mixed Speech | Safe Insertion (Focus-Safe / No Clipboard Hijack) | Desktop + Mobile | Open Source | Where It Wins (Bar to Match) | Where It Breaks Habits / Room to Beat |
 |---|---|---|---|---|---|---|---|---|

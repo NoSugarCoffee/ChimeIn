@@ -22,5 +22,5 @@ These are the core principles currently agreed upon for ChimeIn:
 
 | Document | Purpose | Status |
 |---|---|---|
-| **[docs/comparable.md](docs/comparable.md)** | Two-tier **Feature Comparable** (Model-Agnostic / BYOK rivals vs. Vendor-Locked UX benchmarks, one product per row) showing where ChimeIn can win. | Active |
+| **[docs/comparable.md](docs/comparable.md)** | Two-group **Feature Comparable** (Model-Agnostic / BYOK Tools vs. Vendor-Locked Ecosystem Products, one product per row) showing where ChimeIn can win. | Active |
 | **[docs/drafts/](docs/drafts/README.md)** | Unreviewed long-form specs, acceptance cases, UI mockups, and deep-dive research notes archived for selective review. | Draft / Unapproved |
