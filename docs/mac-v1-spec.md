@@ -168,7 +168,7 @@ Maintain two independent in-memory slots—zero disk transcript history—each c
 
 ## 04 · Engineering Blueprint & Module Mapping
 
-Implements [docs/architecture.md](architecture.md) and ADRs [`0001`](adr/0001-macos-rust-nsh-swift-native-shell.md)–[`0004`](adr/0004-contracts-first-no-premature-cross-platform-sdk.md) inside a single native macOS Rust + NSH + Swift/AppKit product tree using `transcribe.cpp` (Metal) isolated in Handy upstream's `engine_supervisor` worker process.
+Implements [docs/architecture.md](architecture.md) and ADRs [`0001`](adr/0001-native-macos-shell-over-electron-and-tauri.md)–[`0004`](adr/0004-contracts-first-no-premature-cross-platform-sdk.md) inside a single native macOS Rust + NSH + Swift/AppKit product tree using `transcribe.cpp` (Metal) isolated in Handy upstream's `engine_supervisor` worker process.
 
 | Architecture Module | macOS V1 Implementation Boundary | Seam Tests Required |
 |---|---|---|
