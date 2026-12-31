@@ -138,7 +138,7 @@ These are destinations within one settings design. Omit unavailable features. Ke
 
 **Model choice.** Review the [competitive landscape](../comparable.md) and [architecture decisions](../../README.md). Compare Handy, Spokenly, OpenWhispr, Type4Me and Shandianshuo on provider changes, streaming support, retained vocabulary and text-only consent. Audio stays on device. The initial Mac delivery scope remains unchanged.
 
-**Direct Mac benchmark.** [Google AI Edge Eloquent](google-eloquent-review.md) covers local dictation, customizable activation and voice-driven text editing. Measure correction-free insertion of mixed Chinese and English, retention of names and negation, and recovery after a focus change. No head-to-head score is available. Evaluate keyboard coverage and source availability separately.
+**Direct Mac benchmark.** [Google AI Edge Eloquent](../comparable.md) covers local dictation, customizable activation and voice-driven text editing. Measure correction-free insertion of mixed Chinese and English, retention of names and negation, and recovery after a focus change. No head-to-head score is available. Evaluate keyboard coverage and source availability separately.
 
 
 <a id="r1"></a>
@@ -245,7 +245,7 @@ In a separate OpenWhispr comparison, one model corrected the English while trans
 
 **Decision.** Keep the Mac architecture for V1. Before choosing an iOS or Android base, demonstrate typing, dictating and editing in the same field on each real device. Measure app switches, first-word loss and recovery after interruptions. Keep a unified input method as the long-term direction.
 
-[Cross-platform source review](cross-platform-review.md) · [Architecture decisions](../../README.md) · [Competitive landscape](../comparable.md)
+[Competitive comparable](../comparable.md)
 
 ## 5. Decisions for the next review
 

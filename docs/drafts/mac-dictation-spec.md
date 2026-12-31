@@ -49,7 +49,7 @@ The development machine, its keyboard, the chat apps used in trials and its save
 
 **Model choice.** Review the [competitive landscape](../comparable.md) and [architecture decisions](../../README.md). Compare Handy, Spokenly, OpenWhispr, Type4Me and Shandianshuo on provider changes, streaming support, retained vocabulary and text-only consent. Audio stays on device. The initial Mac delivery scope remains unchanged.
 
-**Product baseline.** Compare the private candidate with [Google AI Edge Eloquent for Mac](google-eloquent-review.md) in Chrome and Feishu. Score faithful text at the intended caret, edits required, duplicate or misplaced writes and clipboard changes after failure. Record unprocessed and polished results separately. A model-only benchmark cannot establish an end-to-end advantage.
+**Product baseline.** Compare the private candidate with [Google AI Edge Eloquent for Mac](../comparable.md) in Chrome and Feishu. Score faithful text at the intended caret, edits required, duplicate or misplaced writes and clipboard changes after failure. Record unprocessed and polished results separately. A model-only benchmark cannot establish an end-to-end advantage.
 
 
 **Core release** — Apple Silicon, macOS 14 deployment target. One recommended local recognizer, customizable push-to-talk and hands-free shortcuts, microphone selection, native menu bar, practice, safe delivery and short-lived recovery. Feishu chat, Chrome text areas and TextEdit are representative release tests. Any editor with compatible capabilities should work.
@@ -422,7 +422,7 @@ A connection describes a service the user can reach. Add, test, change or remove
 
 A keyboard must support Pinyin, English and voice in one editing flow. Retain only the semantics of start, partial, final, cancel, capability and receipt across platforms. Android owns its input service and editor connection. iOS must prove the containing app and extension can start recording, return to the correct field and recover after interruption. Prototype “type → dictate → edit” on each real device before choosing a keyboard base, local model or service. No shared desktop process model is assumed.
 
-**Reference material.** [Cross-platform source review](cross-platform-review.md) · [Architecture decisions](../../README.md) · [Competitive landscape](../comparable.md). These materials supply evidence. This document defines the proposed implementation scope.
+**Reference material.** [Competitive comparable](../comparable.md). These materials supply evidence. This document defines the proposed implementation scope.
 
 <a id="s10"></a>
 
