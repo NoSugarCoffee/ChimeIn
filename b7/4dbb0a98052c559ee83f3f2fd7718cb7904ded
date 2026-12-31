@@ -1,0 +1,27 @@
+README.md
+  s_b7ae7c06b04cea::t_1f727182d40e1d 38-39
+docs/feature-map.md
+  s_b7ae7c06b04cea::t_6f1455add1384d 7,29,35,106,125,135,161,179,201,229
+docs/mac-acceptance-register.csv
+  s_b7ae7c06b04cea::t_5db178da0d90a1 72,89-90
+docs/mac-settings-study.md
+  s_b7ae7c06b04cea::t_b5a19061c3b928 44
+docs/product-brief.md
+  s_b7ae7c06b04cea::t_f6a1de6bde46e8 127
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "b74dbb0a98052c559ee83f3f2fd7718cb7904ded",
+  "prompts": {},
+  "sessions": {
+    "s_b7ae7c06b04cea": {
+      "agent_id": {
+        "tool": "grok",
+        "id": "c0cde1e4-b709-4ffd-9774-9a56b515fbd7",
+        "model": "unknown"
+      },
+      "human_author": "NoSugarCoffee <25247325+NoSugarCoffee@users.noreply.github.com>"
+    }
+  }
+}
