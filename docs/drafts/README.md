@@ -1,10 +1,7 @@
-# Unreviewed Drafts & Reference Notes
+# Unreviewed Drafts & Working Artifacts
 
-> **Status: Draft / Unapproved.** None of the specifications, scope splits, or architecture proposals in this folder have been signed off yet. They are preserved strictly as background drafts and reference material.
+> **Status: Draft / Unapproved.** Release phasing (`V1` / `V2`), detailed implementation specs, and acceptance matrices live here until formally reviewed.
 
-- [product-brief.md](product-brief.md) — Early product brief draft.
-- [feature-map.md](feature-map.md) — Draft 11-area feature map and V1/V2/Future split proposal.
-- [mac-dictation-spec.md](mac-dictation-spec.md) — Draft macOS V1 specification (`Review copy`).
+- [mac-dictation-spec.md](mac-dictation-spec.md) — Draft macOS dictation specification (`Review copy`).
 - [mac-acceptance-register.csv](mac-acceptance-register.csv) — Draft 120-case macOS acceptance test matrix.
-- [mac-settings-study.md](mac-settings-study.md) — Accessibility-tree settings comparison of Doubao IME and Handy.
 - [design/](design/) — Cross-platform adaptive UI concept mockups.

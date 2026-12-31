@@ -2,7 +2,7 @@
 
 **Product specification and implementation plan** · Revision 2.0 · 31 December 2026 · Review copy
 
-[Product brief · Goal and design philosophy](product-brief.md)
+[Product brief · Goal and design philosophy](../product-brief.md)
 
 **The next deliverable is a Mac build that the owner can install, use and upgrade without engineering help.** A person writing mostly in Chinese should be able to dictate a message with English names and technical terms, keep typing at the same caret and decide when to send it.
 
@@ -60,11 +60,11 @@ The development machine, its keyboard, the chat apps used in trials and its save
 
 ### Research behind the scope
 
-[Open the feature map](feature-map.md) to review 11 product areas, their proposed release and the checks that could change the decision.
+[Open the feature map](../feature-map.md) to review 11 product areas, their proposed release and the checks that could change the decision.
 
-- **Accuracy and speed.** Qwen retained 33 of 39 English words in a small mixed-language trial. Nemotron retained 14 and supplied early text. [Keep streaming optional](feature-map.md#r3).
-- **Writing assistance.** In 38 synthetic grammar cases, a focused prompt improved acceptable results from 21 to 36 on the same local model. A separate test exposed unwanted translation. [Test reversible correction in V2](feature-map.md#r4).
-- **Reliable delivery.** Feishu’s disappearing prompt and Chrome’s silent write failure made readback essential. The owner’s trial showed how mandatory cleanup interrupts the next utterance. [Verify once and keep recovery optional](feature-map.md#r6).
+- **Accuracy and speed.** Qwen retained 33 of 39 English words in a small mixed-language trial. Nemotron retained 14 and supplied early text. [Keep streaming optional](../feature-map.md#r3).
+- **Writing assistance.** In 38 synthetic grammar cases, a focused prompt improved acceptable results from 21 to 36 on the same local model. A separate test exposed unwanted translation. [Test reversible correction in V2](../feature-map.md#r4).
+- **Reliable delivery.** Feishu’s disappearing prompt and Chrome’s silent write failure made readback essential. The owner’s trial showed how mandatory cleanup interrupts the next utterance. [Verify once and keep recovery optional](../feature-map.md#r6).
 
 <a id="non-goals"></a>
 
@@ -86,7 +86,7 @@ The development machine, its keyboard, the chat apps used in trials and its save
 
 ### What we learned from the installed Mac apps
 
-The following is a local UI inspection of Doubao IME 1.2.1 and Handy 0.10.3. It describes the controls visible in those builds. The comparison does not establish their internal behavior, defaults on a clean account or relative recognition accuracy. [Inspection notes](mac-settings-study.md)
+The following is a local UI inspection of Doubao IME 1.2.1 and Handy 0.10.3. It describes the controls visible in those builds. The comparison does not establish their internal behavior, defaults on a clean account or relative recognition accuracy. [Inspection notes](../mac-settings-study.md)
 
 | User need | Doubao IME | Handy | Decision for this release |
 |---|---|---|---|
@@ -130,7 +130,7 @@ See [Cross-Platform Settings Mockup](design/mac-dictation-adaptive-settings.png)
 
 A saved preference applies to the next session. Try Dictation opens a sample field with the current choices and returns to the originating page. Keep setup, recovery and download management outside the preference list. When real-time text is enabled, the client determines where it appears. Show each partial once, at the caret when safe or in the capsule otherwise.
 
-**Mac candidate · one page with up to three rows.** See the [full settings design](feature-map.md#settings) for the complete product. A first dictation must be possible without opening Settings. Start with the system microphone, local recognition and a compact waveform. Give people one place to change a recurring preference. Put one-time actions beside the task that needs them.
+**Mac candidate · one page with up to three rows.** See the [full settings design](../feature-map.md#settings) for the complete product. A first dictation must be possible without opening Settings. Start with the system microphone, local recognition and a compact waveform. Give people one place to change a recurring preference. Put one-time actions beside the task that needs them.
 
 | Row | At first launch | When opened |
 |---|---|---|
@@ -335,7 +335,7 @@ At each checkpoint, share the runnable build or test log, the exact user task th
 
 ## 08　Release decision and evidence
 
-[English acceptance register](mac-acceptance-register.csv) · [Settings research](mac-settings-study.md)
+[English acceptance register](mac-acceptance-register.csv) · [Settings research](../mac-settings-study.md)
 
 **Baseline coverage** — The 80 original cases contain 13 recorded passes, 5 partial results and 62 unrun cases across several builds. The English register preserves those IDs and adds 40 checks. M107–M114 cover candidate interactions. M115–M120 are later product tests and do not gate the Mac candidate. Every candidate field starts unverified. Historical results guide prioritization and cannot certify a different build.
 
