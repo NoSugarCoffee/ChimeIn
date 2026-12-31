@@ -1,0 +1,19 @@
+docs/mac-v1-spec.md
+  s_dcef2034615c11::t_05f7f66ecd452e 171
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "7f15ca61131fb9a5676c526bd0b9ceb48cf2d2bd",
+  "prompts": {},
+  "sessions": {
+    "s_dcef2034615c11": {
+      "agent_id": {
+        "tool": "grok",
+        "id": "dcad2955-8d6e-4493-a7fe-e0ec27bbfcfd",
+        "model": "unknown"
+      },
+      "human_author": "NoSugarCoffee <25247325+NoSugarCoffee@users.noreply.github.com>"
+    }
+  }
+}
