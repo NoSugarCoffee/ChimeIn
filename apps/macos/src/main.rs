@@ -1,4 +1,10 @@
-//! ChimeIn macOS V1 — Native Rust + NSH + Swift/AppKit Application.
+//! ChimeIn macOS V1.1 — Native Rust + NSH + Swift/AppKit Application.
+//!
+//! Includes V1 local-first dictation core plus V1.1 "Voice Orca" capabilities:
+//! - Pluggable `TextProcessor` pipeline (Smart Organization, English Proofreading, Explicit Translation)
+//! - Personal Dictionary with alias collision protection & word-boundary matching
+//! - BYOK (OpenAI-Compatible / Anthropic) & Local Ollama Connections backed by macOS Keychain
+//! - Fail-closed per-feature Privacy Consent bound to exact destination fingerprints
 
 #[allow(dead_code, unused_imports)]
 mod audio_toolkit;
@@ -6,20 +12,23 @@ mod capture;
 #[allow(dead_code, unused_imports)]
 mod engine_supervisor;
 mod hud;
+mod llm;
 #[allow(dead_code)]
 mod memory;
 mod theme;
 
 use capture::{Action, Event, Input, LoadedEngine};
 use chimein_core::{
+    connections::{ConnectionProfile, ConnectionsStore, ConsentFeature, ProviderKind},
+    dictionary::PersonalDictionary,
     i18n::{Locale, Strings},
-    processor::{PassthroughProcessor, TextProcessRequest, TextProcessor, TextTask},
     recovery::{DraftReason, RecoverySlotKind, RecoveryStore},
     registry::{ModelOrigin, ModelRegistry, ModelStatus, NEMOTRON_MODEL_ID, QWEN_MODEL_ID},
     session::{SessionEngine, StopReason},
     settings::{Preferences, ShortcutBinding},
 };
 use hud::{Hud, Overlay, Phase};
+use llm::{PipelineOutput, RouteUsed};
 use nsh_base::button;
 use nsh_core::{element::desktop::window as app_window, prelude::*};
 use serde::{Deserialize, Serialize};
@@ -31,7 +40,7 @@ use std::{
         mpsc, Arc, OnceLock,
     },
     thread,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use theme::Palette;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
@@ -74,11 +83,22 @@ unsafe extern "C" {
     );
     pub(crate) fn chimein_pointer_location(x: *mut f32, y: *mut f32) -> bool;
     fn chimein_free_string(ptr: *mut c_char);
+    fn chimein_keychain_get(account: *const c_char) -> *mut c_char;
+    fn chimein_keychain_has(account: *const c_char) -> bool;
+    fn chimein_keychain_delete(account: *const c_char) -> bool;
+    fn chimein_open_connection_editor(
+        is_zh: bool,
+        existing_json: *const c_char,
+        on_save: extern "C" fn(*const c_char),
+    );
+    fn chimein_open_dictionary_editor(is_zh: bool, on_save: extern "C" fn(*const c_char));
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum NavTab {
     Dictation,
+    Writing,
+    Dictionary,
     Models,
     Privacy,
 }
@@ -88,6 +108,12 @@ struct MicInfo {
     id: String,
     name: String,
     is_default: bool,
+}
+
+#[derive(Deserialize)]
+struct DictEditorPayload {
+    preferred: String,
+    aliases: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -161,6 +187,11 @@ enum Message {
     ExpireSlot(RecoverySlotKind, u64),
     Loaded(u64, Result<LoadedEngine, String>),
     Audio(u64, Event),
+    TextProcessed {
+        ticket: u64,
+        output: PipelineOutput,
+        draft_only: bool,
+    },
     Demo,
     PracticeSample,
     Toggle,
@@ -170,6 +201,7 @@ enum Message {
     RecordShortcut { is_hands_free: bool },
     ShortcutSaved { is_hands_free: bool, json: String },
     CopySlot(RecoverySlotKind, u64),
+    CopyOriginalRaw,
     DismissSlot(RecoverySlotKind, u64),
     CopyResult(RecoverySlotKind, u64, bool),
     Delivery(u64, i32),
@@ -181,6 +213,22 @@ enum Message {
     RecheckPermissions,
     PurgeAllDrafts,
     SelectTab(NavTab),
+    // V1.1 Writing, Dictionary, Connections & Privacy Consent
+    ToggleSmartOrg,
+    ToggleProofreadEn,
+    ToggleExplicitTranslate,
+    CycleTranslationTarget,
+    OpenConnectionEditor(Option<ConnectionProfile>),
+    ConnectionSaved(String),
+    SetActiveConnection(Option<String>),
+    TestConnection(String),
+    TestConnectionDone(String, Result<(u128, String), String>),
+    DeleteConnection(String),
+    OpenDictionaryEditor,
+    DictionaryEntrySaved(String),
+    DeleteDictionaryEntry(String),
+    ToggleCloudConsent(ConsentFeature),
+    RevokeAllCloudConsent,
 }
 
 static UI: OnceLock<UnboundedSender<Message>> = OnceLock::new();
@@ -223,18 +271,55 @@ extern "C" fn on_copy_result(slot_code: i32, generation: u64, ok: bool) {
 }
 
 extern "C" fn on_shortcut_saved(json_ptr: *const c_char) {
-    let json = if json_ptr.is_null() {
-        String::new()
-    } else {
-        unsafe { CStr::from_ptr(json_ptr) }
-            .to_string_lossy()
-            .into_owned()
-    };
+    let json = cstr_owned(json_ptr);
     let is_hands_free = RECORDING_TARGET_HANDS_FREE.load(Ordering::Relaxed);
     send(Message::ShortcutSaved {
         is_hands_free,
         json,
     });
+}
+
+extern "C" fn on_connection_saved(json_ptr: *const c_char) {
+    send(Message::ConnectionSaved(cstr_owned(json_ptr)));
+}
+
+extern "C" fn on_dictionary_saved(json_ptr: *const c_char) {
+    send(Message::DictionaryEntrySaved(cstr_owned(json_ptr)));
+}
+
+fn cstr_owned(ptr: *const c_char) -> String {
+    if ptr.is_null() {
+        String::new()
+    } else {
+        unsafe { CStr::from_ptr(ptr) }
+            .to_string_lossy()
+            .into_owned()
+    }
+}
+
+fn keychain_get_string(account: &str) -> Option<String> {
+    let cs = CString::new(account).ok()?;
+    let ptr = unsafe { chimein_keychain_get(cs.as_ptr()) };
+    if ptr.is_null() {
+        return None;
+    }
+    let val = unsafe { CStr::from_ptr(ptr) }
+        .to_string_lossy()
+        .into_owned();
+    unsafe { chimein_free_string(ptr) };
+    Some(val)
+}
+
+fn keychain_has(account: &str) -> bool {
+    CString::new(account)
+        .map(|cs| unsafe { chimein_keychain_has(cs.as_ptr()) })
+        .unwrap_or(false)
+}
+
+fn keychain_delete(account: &str) {
+    if let Ok(cs) = CString::new(account) {
+        unsafe { chimein_keychain_delete(cs.as_ptr()) };
+    }
 }
 
 fn detect_locale() -> Locale {
@@ -378,6 +463,60 @@ fn spawn_model_download(model_id: String, cancel_flag: Arc<AtomicBool>) {
     });
 }
 
+fn text_route_summary(
+    prefs: &Preferences,
+    conns: &ConnectionsStore,
+    is_zh: bool,
+) -> (String, String) {
+    let mut modes = Vec::new();
+    if prefs.writing.smart_organization {
+        modes.push(if is_zh { "智能整理" } else { "Organize" });
+    }
+    if prefs.writing.english_proofread {
+        modes.push(if is_zh { "英文纠错" } else { "Proofread" });
+    }
+    if prefs.writing.explicit_translation {
+        modes.push(if is_zh { "翻译" } else { "Translate" });
+    }
+    let active_modes = if modes.is_empty() {
+        if is_zh {
+            "原文直出 · 点击配置写作工具"
+        } else {
+            "Raw Passthrough · Configure Writing"
+        }
+        .to_owned()
+    } else {
+        modes.join(" · ")
+    };
+
+    let engine_title = match conns.active() {
+        Some(c) if c.is_local_loopback() => format!("{} (Local) ⇄", c.name),
+        Some(c) if prefs.privacy_consent.any_cloud_enabled() => format!("{} (BYOK) ⇄", c.name),
+        Some(c) => {
+            if is_zh {
+                format!("{}（待隐私授权）", c.name)
+            } else {
+                format!("{} (Consent Off)", c.name)
+            }
+        }
+        None if prefs.writing.smart_organization => {
+            if is_zh {
+                "本地规则整理 ⇄".into()
+            } else {
+                "Local Rules ⇄".into()
+            }
+        }
+        None => {
+            if is_zh {
+                "原文直出 / BYOK ⇄".into()
+            } else {
+                "Raw / BYOK ⇄".into()
+            }
+        }
+    };
+    (engine_title, active_modes)
+}
+
 fn main() {
     if engine_supervisor::is_worker_invocation() {
         std::process::exit(engine_supervisor::run_worker());
@@ -403,7 +542,7 @@ fn main() {
         ),
         AppOptions {
             title: "ChimeIn".into(),
-            size: (660, 580),
+            size: (700, 620),
             ..Default::default()
         },
     );
@@ -422,9 +561,20 @@ fn surface() -> impl IntoElement {
     let pal = Palette::for_dark_mode(dark);
 
     let prefs_path = Preferences::default_path().ok();
+    let conns_path = ConnectionsStore::default_path().ok();
+    let dict_path = PersonalDictionary::default_path().ok();
+
     let initial_prefs = prefs_path
         .as_ref()
         .and_then(|p| Preferences::load(p).ok())
+        .unwrap_or_default();
+    let initial_conns = conns_path
+        .as_ref()
+        .and_then(|p| ConnectionsStore::load(p).ok())
+        .unwrap_or_default();
+    let initial_dict = dict_path
+        .as_ref()
+        .and_then(|p| PersonalDictionary::load(p).ok())
         .unwrap_or_default();
 
     let tab = signal(NavTab::Dictation);
@@ -453,8 +603,24 @@ fn surface() -> impl IntoElement {
     let mics_init = list_microphones();
     let mic_label = signal(resolve_mic_label(&initial_prefs, &mics_init, is_zh));
 
+    let (init_llm_title, init_llm_sub) = text_route_summary(&initial_prefs, &initial_conns, is_zh);
+    let llm_route_title = signal(init_llm_title);
+    let llm_route_sub = signal(init_llm_sub);
+
+    // V1.1 reactive state signals
+    let smart_org_on = signal(initial_prefs.writing.smart_organization);
+    let proofread_en_on = signal(initial_prefs.writing.english_proofread);
+    let translate_on = signal(initial_prefs.writing.explicit_translation);
+    let translate_target = signal(initial_prefs.writing.translation_target.clone());
+    let connections_sig = signal(initial_conns.clone());
+    let dictionary_sig = signal(initial_dict.clone());
+    let consent_sig = signal(initial_prefs.privacy_consent.clone());
+    let test_status = signal(String::new());
+    let dict_notice = signal(String::new());
+
     let failed_text = signal(Option::<(u64, String, DraftReason)>::None);
     let success_text = signal(Option::<(u64, String)>::None);
+    let original_raw_text = signal(Option::<String>::None);
     let download_state = signal(Option::<(String, u64, u64)>::None);
     let catalog_refresh = signal(0u64);
     let ax_ok = signal(unsafe { chimein_ax_trusted() });
@@ -473,11 +639,12 @@ fn surface() -> impl IntoElement {
 
     let _task = spawn(async move {
         let mut prefs = initial_prefs;
+        let mut conns = initial_conns;
+        let mut dict = initial_dict;
         let mut current = None::<LoadedEngine>;
         let mut load_gen: u64 = 1;
         let mut session = SessionEngine::default();
         let mut recovery = RecoveryStore::default();
-        let processor = PassthroughProcessor;
         let hud = Hud::new(locale);
         let mut route = PreviewRoute::Off;
         let mut controller = None::<mpsc::Sender<Action>>;
@@ -485,9 +652,20 @@ fn surface() -> impl IntoElement {
         let mut demo = false;
         let mut dl_cancel: Option<Arc<AtomicBool>> = None;
 
-        let sync_recovery_signals = |rec: &RecoveryStore,
-                                     status_str: &str,
-                                     is_active: bool| {
+        let sync_v11_ui = |p: &Preferences, c: &ConnectionsStore, d: &PersonalDictionary| {
+            smart_org_on.set(p.writing.smart_organization);
+            proofread_en_on.set(p.writing.english_proofread);
+            translate_on.set(p.writing.explicit_translation);
+            translate_target.set(p.writing.translation_target.clone());
+            consent_sig.set(p.privacy_consent.clone());
+            connections_sig.set(c.clone());
+            dictionary_sig.set(d.clone());
+            let (t, sub) = text_route_summary(p, c, is_zh);
+            llm_route_title.set(t);
+            llm_route_sub.set(sub);
+        };
+
+        let sync_recovery_signals = |rec: &RecoveryStore, status_str: &str, is_active: bool| {
             let snap = rec.snapshot(Instant::now());
             failed_text.set(
                 snap.latest_failed
@@ -511,11 +689,193 @@ fn surface() -> impl IntoElement {
                 }
                 Message::PurgeAllDrafts => {
                     recovery.purge_all();
+                    original_raw_text.set(None);
                     sync_recovery_signals(&recovery, &status.get_untracked(), running);
                 }
+                // --- V1.1 Writing Tools, Connections, Dictionary & Consent ---
+                Message::ToggleSmartOrg => {
+                    prefs.writing.smart_organization = !prefs.writing.smart_organization;
+                    if let Some(p) = &prefs_path {
+                        let _ = prefs.save_atomic(p);
+                    }
+                    sync_v11_ui(&prefs, &conns, &dict);
+                }
+                Message::ToggleProofreadEn => {
+                    prefs.writing.english_proofread = !prefs.writing.english_proofread;
+                    if let Some(p) = &prefs_path {
+                        let _ = prefs.save_atomic(p);
+                    }
+                    sync_v11_ui(&prefs, &conns, &dict);
+                }
+                Message::ToggleExplicitTranslate => {
+                    prefs.writing.explicit_translation = !prefs.writing.explicit_translation;
+                    if let Some(p) = &prefs_path {
+                        let _ = prefs.save_atomic(p);
+                    }
+                    sync_v11_ui(&prefs, &conns, &dict);
+                }
+                Message::CycleTranslationTarget => {
+                    prefs.writing.translation_target = match prefs.writing.translation_target.as_str() {
+                        "English" => "Simplified Chinese".into(),
+                        "Simplified Chinese" => "Japanese".into(),
+                        _ => "English".into(),
+                    };
+                    if let Some(p) = &prefs_path {
+                        let _ = prefs.save_atomic(p);
+                    }
+                    sync_v11_ui(&prefs, &conns, &dict);
+                }
+                Message::OpenConnectionEditor(existing) => {
+                    let json = existing
+                        .as_ref()
+                        .and_then(|c| serde_json::to_string(c).ok())
+                        .unwrap_or_default();
+                    if let Ok(cs) = CString::new(json) {
+                        unsafe {
+                            chimein_open_connection_editor(is_zh, cs.as_ptr(), on_connection_saved)
+                        };
+                    }
+                }
+                Message::ConnectionSaved(json) => {
+                    if let Ok(profile) = serde_json::from_str::<ConnectionProfile>(&json) {
+                        match conns.upsert(profile, &mut prefs.privacy_consent) {
+                            Ok(()) => {
+                                if let Some(p) = &conns_path {
+                                    let _ = conns.save_atomic(p);
+                                }
+                                if let Some(p) = &prefs_path {
+                                    let _ = prefs.save_atomic(p);
+                                }
+                                test_status.set(
+                                    s.pick(
+                                        "连接已保存（云端权限默认关闭，请前往「隐私」按需授权）",
+                                        "Connection saved (cloud consent remains off until enabled in Privacy)",
+                                    )
+                                    .into(),
+                                );
+                                sync_v11_ui(&prefs, &conns, &dict);
+                            }
+                            Err(e) => {
+                                test_status.set(format!("Error: {e}"));
+                            }
+                        }
+                    }
+                }
+                Message::SetActiveConnection(next_id) => {
+                    conns.set_active(next_id, &mut prefs.privacy_consent);
+                    if let Some(p) = &conns_path {
+                        let _ = conns.save_atomic(p);
+                    }
+                    if let Some(p) = &prefs_path {
+                        let _ = prefs.save_atomic(p);
+                    }
+                    sync_v11_ui(&prefs, &conns, &dict);
+                }
+                Message::TestConnection(conn_id) => {
+                    if let Some(profile) = conns.connections.iter().find(|c| c.id == conn_id).cloned()
+                    {
+                        test_status.set(
+                            s.pick("正在用固定样句测试连通性…", "Testing reachability with fixed sample…")
+                                .into(),
+                        );
+                        thread::spawn(move || {
+                            let key = keychain_get_string(&profile.id);
+                            let res = llm::test_connection(&profile, key.as_deref())
+                                .map(|r| (r.elapsed_ms, r.preview))
+                                .map_err(|e| e.to_string());
+                            send(Message::TestConnectionDone(profile.name, res));
+                        });
+                    }
+                }
+                Message::TestConnectionDone(name, res) => match res {
+                    Ok((ms, preview)) => {
+                        test_status.set(if is_zh {
+                            format!("{name} 连通正常 ({ms} ms · 返回 \"{preview}\") · 未授予文本上传权限")
+                        } else {
+                            format!("{name} reachable ({ms} ms · reply \"{preview}\") · No cloud consent granted")
+                        });
+                    }
+                    Err(e) => {
+                        test_status.set(format!("{name}: {e}"));
+                    }
+                },
+                Message::DeleteConnection(conn_id) => {
+                    if conns.remove(&conn_id, &mut prefs.privacy_consent) {
+                        keychain_delete(&conn_id);
+                        if let Some(p) = &conns_path {
+                            let _ = conns.save_atomic(p);
+                        }
+                        if let Some(p) = &prefs_path {
+                            let _ = prefs.save_atomic(p);
+                        }
+                        test_status.set(
+                            s.pick(
+                                "已移除连接与钥匙串 Key，相关云端授权已自动撤销",
+                                "Connection & Keychain key removed; dependent cloud consent revoked",
+                            )
+                            .into(),
+                        );
+                        sync_v11_ui(&prefs, &conns, &dict);
+                    }
+                }
+                Message::OpenDictionaryEditor => {
+                    unsafe { chimein_open_dictionary_editor(is_zh, on_dictionary_saved) };
+                }
+                Message::DictionaryEntrySaved(json) => {
+                    if let Ok(payload) = serde_json::from_str::<DictEditorPayload>(&json) {
+                        let ts = SystemTime::now()
+                            .duration_since(UNIX_EPOCH)
+                            .map(|d| d.as_nanos())
+                            .unwrap_or(0);
+                        let entry_id = format!("term-{ts}");
+                        match dict.upsert(entry_id, payload.preferred, payload.aliases) {
+                            Ok(()) => {
+                                if let Some(p) = &dict_path {
+                                    let _ = dict.save_atomic(p);
+                                }
+                                dict_notice.set(String::new());
+                                sync_v11_ui(&prefs, &conns, &dict);
+                            }
+                            Err(e) => {
+                                dict_notice.set(format!("{e}"));
+                            }
+                        }
+                    }
+                }
+                Message::DeleteDictionaryEntry(entry_id) => {
+                    if dict.remove(&entry_id) {
+                        if let Some(p) = &dict_path {
+                            let _ = dict.save_atomic(p);
+                        }
+                        dict_notice.set(String::new());
+                        sync_v11_ui(&prefs, &conns, &dict);
+                    }
+                }
+                Message::ToggleCloudConsent(feature) => {
+                    if let Some(active_conn) = conns.active() {
+                        if active_conn.requires_cloud_consent() {
+                            let currently = prefs.privacy_consent.is_authorized(feature, active_conn);
+                            prefs
+                                .privacy_consent
+                                .set_feature_consent(feature, !currently, active_conn);
+                            if let Some(p) = &prefs_path {
+                                let _ = prefs.save_atomic(p);
+                            }
+                            sync_v11_ui(&prefs, &conns, &dict);
+                        }
+                    }
+                }
+                Message::RevokeAllCloudConsent => {
+                    prefs.privacy_consent.revoke_all();
+                    if let Some(p) = &prefs_path {
+                        let _ = prefs.save_atomic(p);
+                    }
+                    sync_v11_ui(&prefs, &conns, &dict);
+                }
+                // --- V1 Core Model & Session Loop ---
                 Message::Loaded(gen, res) => {
                     if gen != load_gen {
-                        continue; // M86: drop stale load completion
+                        continue;
                     }
                     match res {
                         Ok(loaded) => {
@@ -537,7 +897,6 @@ fn surface() -> impl IntoElement {
                         }
                         Err(err) => {
                             eprintln!("chimein: load error: {err}");
-                            // M86: keep previous working model if one was already loaded
                             if current.is_some() {
                                 ready.set(true);
                                 status.set(s.ready().into());
@@ -586,7 +945,6 @@ fn surface() -> impl IntoElement {
                                     let _ = prefs.save_atomic(p);
                                 }
                             } else {
-                                // M57/M109: never download silently; take user to Models with size & trade-off
                                 tab.set(NavTab::Models);
                                 status.set(
                                     s.pick(
@@ -733,7 +1091,6 @@ fn surface() -> impl IntoElement {
                     }
                 }
                 Message::Key(15) => {
-                    // Screen lock / app terminate: cancel work and purge both recovery slots (M60, M111)
                     if running {
                         session.cancel();
                         route = PreviewRoute::Off;
@@ -748,10 +1105,10 @@ fn surface() -> impl IntoElement {
                         held = false;
                     }
                     recovery.purge_all();
+                    original_raw_text.set(None);
                     sync_recovery_signals(&recovery, s.ready(), false);
                 }
                 Message::Key(16) => {
-                    // Mic disconnected: stop safely and refresh fallback label (M61)
                     if running {
                         if session.stop(StopReason::MicDisconnected, now) {
                             if let Some(tx) = controller.take() {
@@ -802,8 +1159,17 @@ fn surface() -> impl IntoElement {
                         }
                     }
                 }
+                Message::CopyOriginalRaw => {
+                    if let Some(raw) = original_raw_text.get_untracked() {
+                        if let Ok(cs) = CString::new(raw.replace('\0', "")) {
+                            unsafe { chimein_copy_text(cs.as_ptr(), 1, 0, on_copy_result) };
+                            status.set(s.copied().into());
+                            hud.phase(Phase::Copied, dark_now);
+                        }
+                    }
+                }
                 Message::CopyResult(kind, gen, ok) => {
-                    if recovery.matches_generation(kind, gen, now) {
+                    if gen == 0 || recovery.matches_generation(kind, gen, now) {
                         if ok {
                             status.set(s.copied().into());
                             hud.phase(Phase::Copied, dark_now);
@@ -877,12 +1243,8 @@ fn surface() -> impl IntoElement {
                     route = PreviewRoute::Off;
 
                     let (lbl, ph) = if draft_only {
-                        let gen = recovery.record_failed(
-                            id,
-                            text,
-                            DraftReason::DurationLimit,
-                            now,
-                        );
+                        let gen =
+                            recovery.record_failed(id, text, DraftReason::DurationLimit, now);
                         schedule(
                             chimein_core::recovery::FAILED_DRAFT_TTL,
                             Message::ExpireSlot(RecoverySlotKind::FailedDraft, gen),
@@ -907,12 +1269,8 @@ fn surface() -> impl IntoElement {
                                 (s.local_done(), Phase::Done)
                             }
                             4 => {
-                                let gen = recovery.record_failed(
-                                    id,
-                                    text,
-                                    DraftReason::NotInserted,
-                                    now,
-                                );
+                                let gen =
+                                    recovery.record_failed(id, text, DraftReason::NotInserted, now);
                                 schedule(
                                     chimein_core::recovery::FAILED_DRAFT_TTL,
                                     Message::ExpireSlot(RecoverySlotKind::FailedDraft, gen),
@@ -922,12 +1280,8 @@ fn surface() -> impl IntoElement {
                             6 => (s.protected_input(), Phase::Protected),
                             13 => (s.cancelled(), Phase::Cancelled),
                             _ => {
-                                let gen = recovery.record_failed(
-                                    id,
-                                    text,
-                                    DraftReason::Uncertain,
-                                    now,
-                                );
+                                let gen =
+                                    recovery.record_failed(id, text, DraftReason::Uncertain, now);
                                 schedule(
                                     chimein_core::recovery::FAILED_DRAFT_TTL,
                                     Message::ExpireSlot(RecoverySlotKind::FailedDraft, gen),
@@ -985,7 +1339,6 @@ fn surface() -> impl IntoElement {
                 | Message::HandsFreeToggle(_)
                     if !running =>
                 {
-                    // Checkpoint 1 invariant: NEVER block on a pending failed draft!
                     debug_assert!(recovery.can_start_next_session());
                     let Some(loaded) = current.as_ref() else {
                         status.set(s.model_missing().into());
@@ -1059,6 +1412,52 @@ fn surface() -> impl IntoElement {
                         }
                     });
                 }
+                Message::TextProcessed {
+                    ticket,
+                    output,
+                    draft_only,
+                } if ticket == id && running && !session.awaiting_receipt() => {
+                    if output.changed {
+                        original_raw_text.set(Some(output.original_raw.clone()));
+                    } else {
+                        original_raw_text.set(None);
+                    }
+                    if let RouteUsed::FallbackRaw(ref reason) = output.route_used {
+                        eprintln!("chimein: text processor fallback to raw/local: {reason}");
+                    }
+                    if matches!(route, PreviewRoute::Caption) {
+                        hud.preview(&output.final_text, "");
+                    }
+                    let remaining = session.remaining(now).as_millis() as u64;
+                    let Some((submitted, session_draft_only)) = session.submit(output.final_text)
+                    else {
+                        continue;
+                    };
+                    controller = None;
+                    if draft_only || session_draft_only {
+                        deliver(id, 2, "");
+                        if let Some((final_text, _)) = session.ack(id) {
+                            active.set(false);
+                            route = PreviewRoute::Off;
+                            let gen = recovery.record_failed(
+                                id,
+                                final_text,
+                                DraftReason::DurationLimit,
+                                now,
+                            );
+                            schedule(
+                                chimein_core::recovery::FAILED_DRAFT_TTL,
+                                Message::ExpireSlot(RecoverySlotKind::FailedDraft, gen),
+                            );
+                            status.set(s.duration_cap_draft().into());
+                            hud.phase(Phase::DurationCapped, dark_now);
+                            sync_recovery_signals(&recovery, s.duration_cap_draft(), false);
+                        }
+                    } else {
+                        status.set(s.verifying_write().into());
+                        deliver_with_budget(id, 1, submitted, remaining);
+                    }
+                }
                 Message::Audio(ticket, ev) if session.accepts_audio(ticket) => match ev {
                     Event::Ready => {
                         hud.ready();
@@ -1109,51 +1508,26 @@ fn surface() -> impl IntoElement {
                         text: raw_text,
                         draft_only,
                     } => {
-                        // Run through TextProcessor seam (PassthroughProcessor in V1)
-                        let processed = processor
-                            .process(TextProcessRequest {
-                                session_id: id,
-                                raw_text: raw_text.clone(),
-                                task: TextTask::Raw,
-                                dictionary_terms: vec![],
-                                cloud_consent_token: None,
-                            })
-                            .map(|p| p.text)
-                            .unwrap_or(raw_text);
-
-                        if matches!(route, PreviewRoute::Caption) {
-                            hud.preview(&processed, "");
-                        }
-                        let remaining = session.remaining(now).as_millis() as u64;
-                        let Some((submitted, session_draft_only)) = session.submit(processed)
-                        else {
-                            continue;
-                        };
-                        controller = None;
-                        if draft_only || session_draft_only {
-                            // M65: 60 s duration cap NEVER auto-inserts into external host
-                            deliver(id, 2, "");
-                            if let Some((final_text, _)) = session.ack(id) {
-                                active.set(false);
-                                route = PreviewRoute::Off;
-                                let gen = recovery.record_failed(
-                                    id,
-                                    final_text,
-                                    DraftReason::DurationLimit,
-                                    now,
-                                );
-                                schedule(
-                                    chimein_core::recovery::FAILED_DRAFT_TTL,
-                                    Message::ExpireSlot(RecoverySlotKind::FailedDraft, gen),
-                                );
-                                status.set(s.duration_cap_draft().into());
-                                hud.phase(Phase::DurationCapped, dark_now);
-                                sync_recovery_signals(&recovery, s.duration_cap_draft(), false);
-                            }
-                        } else {
-                            status.set(s.verifying_write().into());
-                            deliver_with_budget(id, 1, submitted, remaining);
-                        }
+                        // Offload V1.1 TextProcessor pipeline (Dictionary + Writing + BYOK/Local LLM)
+                        let writing_cfg = prefs.writing.clone();
+                        let dict_snap = dict.clone();
+                        let conn_snap = conns.active().cloned();
+                        let consent_snap = prefs.privacy_consent.clone();
+                        thread::spawn(move || {
+                            let out = llm::run_v11_pipeline(
+                                &raw_text,
+                                &writing_cfg,
+                                &dict_snap,
+                                conn_snap.as_ref(),
+                                &consent_snap,
+                                keychain_get_string,
+                            );
+                            send(Message::TextProcessed {
+                                ticket,
+                                output: out,
+                                draft_only,
+                            });
+                        });
                     }
                     Event::SilentExit => {
                         session.cancel();
@@ -1192,11 +1566,11 @@ fn surface() -> impl IntoElement {
         }
     });
 
-    // --- Material 3 Expressive UI ---
+    // --- Material 3 Expressive 5-Tab Shell (DESIGN.md §6.2) ---
     let nav_pill = move |target: NavTab, label: &'static str| {
         button()
             .on_press(move || send(Message::SelectTab(target)))
-            .px_4()
+            .px_3()
             .py_1()
             .rounded_full()
             .bg(move || {
@@ -1208,7 +1582,7 @@ fn surface() -> impl IntoElement {
             })
             .child(
                 text(label)
-                    .text_size(px(13.0))
+                    .text_size(px(12.5))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(move || {
                         if tab.get() == target {
@@ -1231,7 +1605,7 @@ fn surface() -> impl IntoElement {
                 .gap_2()
                 .child(
                     text("ChimeIn")
-                        .text_size(px(21.0))
+                        .text_size(px(20.0))
                         .font_weight(FontWeight::BOLD)
                         .text_color(rgb(pal.text_primary)),
                 )
@@ -1242,8 +1616,8 @@ fn surface() -> impl IntoElement {
                         .rounded_full()
                         .bg(rgb(pal.status_local_bg))
                         .child(
-                            text(s.pick("本地优先", "Local-First"))
-                                .text_size(px(11.0))
+                            text("v1.1")
+                                .text_size(px(10.5))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(rgb(pal.status_local)),
                         ),
@@ -1259,13 +1633,15 @@ fn surface() -> impl IntoElement {
                 .border_1()
                 .border_color(rgb(pal.border_subtle))
                 .child(nav_pill(NavTab::Dictation, s.dictation_tab()))
+                .child(nav_pill(NavTab::Writing, s.writing_tab()))
+                .child(nav_pill(NavTab::Dictionary, s.dictionary_tab()))
                 .child(nav_pill(NavTab::Models, s.models_tab()))
                 .child(nav_pill(NavTab::Privacy, s.privacy_tab())),
         );
 
     let make_meter = move || {
         let mut meter = view()
-            .h(px(36.0))
+            .h(px(34.0))
             .items_center()
             .flex_row()
             .justify_between()
@@ -1275,7 +1651,7 @@ fn surface() -> impl IntoElement {
                 view()
                     .w(px(3.5))
                     .rounded_full()
-                    .h(move || px(4.0 + energy.with(|a| a[i].clamp(0.0, 1.0)) * 28.0))
+                    .h(move || px(4.0 + energy.with(|a| a[i].clamp(0.0, 1.0)) * 26.0))
                     .bg(move || {
                         if active.get() {
                             if i == 11 || i == 12 {
@@ -1293,81 +1669,926 @@ fn surface() -> impl IntoElement {
     };
 
     let make_dictation_view = move || {
-        let s = Strings::new(locale);
         view()
             .flex_1()
             .gap_3()
-        // Twin Model Routing Cards (DESIGN.md §6.2)
-        .child(
-            view()
-                .flex_row()
-                .gap_3()
-                .child(
-                    button()
-                        .flex_1()
-                        .on_press(move || {
-                            let next = if selected_model.get_untracked() == QWEN_MODEL_ID {
-                                NEMOTRON_MODEL_ID
-                            } else {
-                                QWEN_MODEL_ID
-                            };
-                            send(Message::SwitchModel(next.into()));
-                        })
-                        .disabled(move || active.get())
-                        .rounded_2xl()
-                        .p_3()
-                        .bg(rgb(pal.surface_container_high))
-                        .border_1()
-                        .border_color(rgb(pal.border_card))
-                        .child(
+            // Twin Model Routing Cards (ASR + live Text LLM route)
+            .child(
+                view()
+                    .flex_row()
+                    .gap_3()
+                    .child(
+                        button()
+                            .flex_1()
+                            .on_press(move || {
+                                let next = if selected_model.get_untracked() == QWEN_MODEL_ID {
+                                    NEMOTRON_MODEL_ID
+                                } else {
+                                    QWEN_MODEL_ID
+                                };
+                                send(Message::SwitchModel(next.into()));
+                            })
+                            .disabled(move || active.get())
+                            .rounded_2xl()
+                            .p_3()
+                            .bg(rgb(pal.surface_container_high))
+                            .border_1()
+                            .border_color(rgb(pal.border_card))
+                            .child(
+                                view()
+                                    .gap_1()
+                                    .child(
+                                        text(s.speech_model_label())
+                                            .text_size(px(11.5))
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(rgb(pal.accent_on_tonal)),
+                                    )
+                                    .child(
+                                        text(move || {
+                                            if selected_model.get() == NEMOTRON_MODEL_ID {
+                                                "Nemotron 3.5 Streaming ⇄"
+                                            } else {
+                                                "Qwen3-ASR 0.6B (Batch) ⇄"
+                                            }
+                                        })
+                                        .text_size(px(13.5))
+                                        .font_weight(FontWeight::BOLD)
+                                        .text_color(rgb(pal.text_primary)),
+                                    ),
+                            ),
+                    )
+                    .child(
+                        button()
+                            .flex_1()
+                            .on_press(|| send(Message::SelectTab(NavTab::Writing)))
+                            .rounded_2xl()
+                            .p_3()
+                            .bg(rgb(pal.surface_card_elevated))
+                            .border_1()
+                            .border_color(rgb(pal.border_card))
+                            .child(
+                                view()
+                                    .gap_1()
+                                    .child(
+                                        text(s.text_model_active_label())
+                                            .text_size(px(11.5))
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(rgb(pal.accent_primary)),
+                                    )
+                                    .child(
+                                        text(move || llm_route_title.get())
+                                            .text_size(px(13.5))
+                                            .font_weight(FontWeight::BOLD)
+                                            .text_color(rgb(pal.text_primary)),
+                                    )
+                                    .child(
+                                        text(move || llm_route_sub.get())
+                                            .text_size(px(11.0))
+                                            .text_color(rgb(pal.text_secondary)),
+                                    ),
+                            ),
+                    ),
+            )
+            // Primary Dictation, Non-Blocking Recovery & Original Transcript Card
+            .child(
+                view()
+                    .flex_1()
+                    .rounded_2xl()
+                    .p_4()
+                    .bg(rgb(pal.surface_card))
+                    .border_1()
+                    .border_color(rgb(pal.border_card))
+                    .gap_3()
+                    .child(
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .child(
+                                text(move || status.get())
+                                    .text_size(px(13.0))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(rgb(pal.accent_primary)),
+                            )
+                            .child(
+                                view()
+                                    .flex_row()
+                                    .gap_2()
+                                    .child(
+                                        button()
+                                            .on_press(move || unsafe { chimein_open_practice(is_zh) })
+                                            .disabled(move || active.get() || !ready.get())
+                                            .px_3()
+                                            .py_1()
+                                            .rounded_full()
+                                            .bg(rgb(pal.surface_card_elevated))
+                                            .border_1()
+                                            .border_color(rgb(pal.border_subtle))
+                                            .child(
+                                                text(s.practice_window())
+                                                    .text_size(px(12.0))
+                                                    .text_color(rgb(pal.text_primary)),
+                                            ),
+                                    )
+                                    .child(
+                                        button()
+                                            .on_press(move || unsafe {
+                                                chimein_open_cross_app_settings(is_zh)
+                                            })
+                                            .px_3()
+                                            .py_1()
+                                            .rounded_full()
+                                            .bg(rgb(pal.surface_card_elevated))
+                                            .border_1()
+                                            .border_color(rgb(pal.border_subtle))
+                                            .child(
+                                                text(s.cross_app_setup())
+                                                    .text_size(px(12.0))
+                                                    .text_color(rgb(pal.text_primary)),
+                                            ),
+                                    ),
+                            ),
+                    )
+                    .child(
+                        scroll().flex_1().child(
                             view()
-                                .gap_1()
+                                .gap_2()
+                                // Failed draft slot (only rendered when populated)
+                                .child(when(move || failed_text.get().is_some(), move || {
+                                    view()
+                                        .rounded_xl()
+                                        .p_3()
+                                        .bg(rgb(pal.status_recovery_bg))
+                                        .border_1()
+                                        .border_color(rgb(pal.border_subtle))
+                                        .gap_1()
+                                        .child(
+                                            view()
+                                                .flex_row()
+                                                .items_center()
+                                                .justify_between()
+                                                .child(
+                                                    text(move || match failed_text.get() {
+                                                        Some((_, _, DraftReason::Uncertain)) => {
+                                                            s.check_original_field()
+                                                        }
+                                                        Some((_, _, DraftReason::DurationLimit)) => {
+                                                            s.duration_cap_draft()
+                                                        }
+                                                        Some(_) => s.latest_failed_title(),
+                                                        None => "",
+                                                    })
+                                                    .text_size(px(11.5))
+                                                    .font_weight(FontWeight::SEMIBOLD)
+                                                    .text_color(rgb(pal.status_recovery)),
+                                                )
+                                                .child(
+                                                    view()
+                                                        .flex_row()
+                                                        .gap_2()
+                                                        .child(
+                                                            button()
+                                                                .on_press(move || {
+                                                                    if let Some((g, _, _)) =
+                                                                        failed_text.get_untracked()
+                                                                    {
+                                                                        send(Message::CopySlot(
+                                                                            RecoverySlotKind::FailedDraft,
+                                                                            g,
+                                                                        ));
+                                                                    }
+                                                                })
+                                                                .child(
+                                                                    text(s.copy_btn())
+                                                                        .text_size(px(12.0))
+                                                                        .text_color(rgb(
+                                                                            pal.status_recovery,
+                                                                        )),
+                                                                ),
+                                                        )
+                                                        .child(
+                                                            button()
+                                                                .on_press(move || {
+                                                                    if let Some((g, _, _)) =
+                                                                        failed_text.get_untracked()
+                                                                    {
+                                                                        send(Message::DismissSlot(
+                                                                            RecoverySlotKind::FailedDraft,
+                                                                            g,
+                                                                        ));
+                                                                    }
+                                                                })
+                                                                .child(
+                                                                    text(s.dismiss_btn())
+                                                                        .text_size(px(12.0))
+                                                                        .text_color(rgb(
+                                                                            pal.text_secondary,
+                                                                        )),
+                                                                ),
+                                                        ),
+                                                ),
+                                        )
+                                        .child(
+                                            text(move || {
+                                                failed_text
+                                                    .get()
+                                                    .map(|(_, t, _)| t)
+                                                    .unwrap_or_default()
+                                            })
+                                            .text_size(px(14.5))
+                                            .text_color(rgb(pal.text_primary)),
+                                        )
+                                }))
+                                // Recent Success Slot
                                 .child(
-                                    text(s.speech_model_label())
-                                        .text_size(px(11.5))
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(rgb(pal.accent_on_tonal)),
+                                    view()
+                                        .gap_1()
+                                        .child(
+                                            view()
+                                                .flex_row()
+                                                .items_center()
+                                                .justify_between()
+                                                .child(
+                                                    text(move || {
+                                                        if success_text.get().is_some() {
+                                                            s.latest_success_title()
+                                                        } else {
+                                                            ""
+                                                        }
+                                                    })
+                                                    .text_size(px(11.5))
+                                                    .text_color(rgb(pal.text_secondary)),
+                                                )
+                                                .child(
+                                                    view()
+                                                        .flex_row()
+                                                        .gap_2()
+                                                        .child(
+                                                            button()
+                                                                .on_press(move || {
+                                                                    if let Some((g, _)) =
+                                                                        success_text.get_untracked()
+                                                                    {
+                                                                        send(Message::CopySlot(
+                                                                            RecoverySlotKind::RecentSuccess,
+                                                                            g,
+                                                                        ));
+                                                                    }
+                                                                })
+                                                                .disabled(move || {
+                                                                    success_text.get().is_none()
+                                                                })
+                                                                .child(
+                                                                    text(s.copy_btn())
+                                                                        .text_size(px(12.0))
+                                                                        .text_color(rgb(
+                                                                            pal.accent_primary,
+                                                                        )),
+                                                                ),
+                                                        )
+                                                        .child(
+                                                            button()
+                                                                .on_press(move || {
+                                                                    if let Some((g, _)) =
+                                                                        success_text.get_untracked()
+                                                                    {
+                                                                        send(Message::DismissSlot(
+                                                                            RecoverySlotKind::RecentSuccess,
+                                                                            g,
+                                                                        ));
+                                                                    }
+                                                                })
+                                                                .disabled(move || {
+                                                                    success_text.get().is_none()
+                                                                })
+                                                                .child(
+                                                                    text(s.dismiss_btn())
+                                                                        .text_size(px(12.0))
+                                                                        .text_color(rgb(
+                                                                            pal.text_secondary,
+                                                                        )),
+                                                                ),
+                                                        ),
+                                                ),
+                                        )
+                                        .child(
+                                            text(move || {
+                                                success_text
+                                                    .get()
+                                                    .map(|(_, t)| t)
+                                                    .unwrap_or_else(|| {
+                                                        s.empty_placeholder().to_owned()
+                                                    })
+                                            })
+                                            .text_size(px(15.5))
+                                            .text_color(move || {
+                                                if success_text.get().is_some() {
+                                                    rgb(pal.text_primary)
+                                                } else {
+                                                    rgb(pal.text_secondary)
+                                                }
+                                            }),
+                                        ),
                                 )
-                                .child(
-                                    text(move || {
-                                        if selected_model.get() == NEMOTRON_MODEL_ID {
-                                            "Nemotron 3.5 Streaming ⇄"
+                                // Reversible original raw transcript (M115) when edited by V1.1 tools
+                                .child(when(
+                                    move || original_raw_text.get().is_some(),
+                                    move || {
+                                        view()
+                                            .rounded_xl()
+                                            .p_2()
+                                            .bg(rgb(pal.surface_card_elevated))
+                                            .border_1()
+                                            .border_color(rgb(pal.border_subtle))
+                                            .gap_1()
+                                            .child(
+                                                view()
+                                                    .flex_row()
+                                                    .items_center()
+                                                    .justify_between()
+                                                    .child(
+                                                        text(s.original_transcript_label())
+                                                            .text_size(px(11.0))
+                                                            .text_color(rgb(pal.text_secondary)),
+                                                    )
+                                                    .child(
+                                                        button()
+                                                            .on_press(|| {
+                                                                send(Message::CopyOriginalRaw)
+                                                            })
+                                                            .child(
+                                                                text(s.pick("复制原文", "Copy Original"))
+                                                                    .text_size(px(11.5))
+                                                                    .text_color(rgb(
+                                                                        pal.accent_primary,
+                                                                    )),
+                                                            ),
+                                                    ),
+                                            )
+                                            .child(
+                                                text(move || {
+                                                    original_raw_text.get().unwrap_or_default()
+                                                })
+                                                .text_size(px(12.5))
+                                                .text_color(rgb(pal.text_secondary)),
+                                            )
+                                    },
+                                )),
+                        ),
+                    )
+                    .child(make_meter())
+                    .child(
+                        view()
+                            .flex_row()
+                            .gap_3()
+                            .child(
+                                button()
+                                    .flex_1()
+                                    .items_center()
+                                    .py_2()
+                                    .rounded_full()
+                                    .bg(rgb(pal.accent_primary))
+                                    .disabled(move || {
+                                        !ready.get() || (active.get() && finishing.get())
+                                    })
+                                    .disabled_style(|st| st.opacity(0.45))
+                                    .on_press(|| send(Message::Toggle))
+                                    .child(
+                                        text(move || {
+                                            if active.get() && finishing.get() {
+                                                s.transcribing()
+                                            } else if active.get() {
+                                                s.stop_and_finish()
+                                            } else {
+                                                s.start_recording()
+                                            }
+                                        })
+                                        .text_size(px(13.5))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(rgb(pal.accent_on_primary)),
+                                    ),
+                            )
+                            .child(
+                                button()
+                                    .flex_1()
+                                    .items_center()
+                                    .py_2()
+                                    .rounded_full()
+                                    .bg(rgb(pal.surface_card_elevated))
+                                    .border_1()
+                                    .border_color(rgb(pal.border_card))
+                                    .disabled(move || !ready.get())
+                                    .on_press(move || {
+                                        if active.get_untracked() {
+                                            send(Message::Key(3));
                                         } else {
-                                            "Qwen3-ASR 0.6B (Batch) ⇄"
+                                            send(Message::Demo);
                                         }
                                     })
-                                    .text_size(px(14.0))
-                                    .font_weight(FontWeight::BOLD)
+                                    .child(
+                                        text(move || {
+                                            if active.get() {
+                                                s.cancel_esc()
+                                            } else {
+                                                s.try_sample()
+                                            }
+                                        })
+                                        .text_size(px(13.5))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(rgb(pal.text_primary)),
+                                    ),
+                            ),
+                    ),
+            )
+            // Everyday 3-row Settings Group
+            .child(
+                view()
+                    .rounded_2xl()
+                    .p_3()
+                    .bg(rgb(pal.surface_card))
+                    .border_1()
+                    .border_color(rgb(pal.border_card))
+                    .gap_2()
+                    .child(
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .child(
+                                text(s.shortcuts_row())
+                                    .text_size(px(13.0))
+                                    .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(rgb(pal.text_primary)),
-                                ),
-                        ),
-                )
+                            )
+                            .child(
+                                view()
+                                    .flex_row()
+                                    .gap_2()
+                                    .child(
+                                        button()
+                                            .on_press(|| {
+                                                send(Message::RecordShortcut {
+                                                    is_hands_free: false,
+                                                })
+                                            })
+                                            .disabled(move || active.get())
+                                            .px_3()
+                                            .py_1()
+                                            .rounded_lg()
+                                            .bg(rgb(pal.accent_tonal))
+                                            .child(
+                                                text(move || {
+                                                    format!(
+                                                        "{}: {}",
+                                                        s.pick("长按", "Hold"),
+                                                        hold_label.get()
+                                                    )
+                                                })
+                                                .text_size(px(12.0))
+                                                .text_color(rgb(pal.accent_on_tonal)),
+                                            ),
+                                    )
+                                    .child(
+                                        button()
+                                            .on_press(|| {
+                                                send(Message::RecordShortcut {
+                                                    is_hands_free: true,
+                                                })
+                                            })
+                                            .disabled(move || active.get())
+                                            .px_3()
+                                            .py_1()
+                                            .rounded_lg()
+                                            .bg(rgb(pal.surface_card_elevated))
+                                            .border_1()
+                                            .border_color(rgb(pal.border_subtle))
+                                            .child(
+                                                text(move || {
+                                                    format!(
+                                                        "{}: {}",
+                                                        s.pick("免提", "Toggle"),
+                                                        hands_free_label.get()
+                                                    )
+                                                })
+                                                .text_size(px(12.0))
+                                                .text_color(rgb(pal.text_primary)),
+                                            ),
+                                    ),
+                            ),
+                    )
+                    .child(
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .child(
+                                text(s.microphone_row())
+                                    .text_size(px(13.0))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(rgb(pal.text_primary)),
+                            )
+                            .child(
+                                button()
+                                    .on_press(|| send(Message::CycleMicrophone))
+                                    .disabled(move || active.get())
+                                    .px_3()
+                                    .py_1()
+                                    .rounded_lg()
+                                    .bg(rgb(pal.surface_card_elevated))
+                                    .border_1()
+                                    .border_color(rgb(pal.border_subtle))
+                                    .child(
+                                        text(move || mic_label.get())
+                                            .text_size(px(12.0))
+                                            .text_color(rgb(pal.text_primary)),
+                                    ),
+                            ),
+                    )
+                    .child(
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .child(
+                                view()
+                                    .gap_1()
+                                    .child(
+                                        text(s.live_preview_row())
+                                            .text_size(px(13.0))
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(rgb(pal.text_primary)),
+                                    )
+                                    .child(
+                                        text(s.live_preview_hint())
+                                            .text_size(px(11.0))
+                                            .text_color(rgb(pal.text_secondary)),
+                                    ),
+                            )
+                            .child(
+                                button()
+                                    .on_press(|| send(Message::ToggleLivePreview))
+                                    .disabled(move || active.get())
+                                    .px_3()
+                                    .py_1()
+                                    .rounded_full()
+                                    .bg(move || {
+                                        if live_preview.get() {
+                                            rgb(pal.accent_primary)
+                                        } else {
+                                            rgb(pal.surface_card_elevated)
+                                        }
+                                    })
+                                    .border_1()
+                                    .border_color(rgb(pal.border_card))
+                                    .child(
+                                        text(move || {
+                                            if live_preview.get() {
+                                                s.pick("已开启", "On")
+                                            } else {
+                                                s.pick("关闭", "Off")
+                                            }
+                                        })
+                                        .text_size(px(12.0))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(move || {
+                                            if live_preview.get() {
+                                                rgb(pal.accent_on_primary)
+                                            } else {
+                                                rgb(pal.text_secondary)
+                                            }
+                                        }),
+                                    ),
+                            ),
+                    ),
+            )
+    };
+
+    let make_toggle_pill = move |is_on: ReadSignal<bool>, on_click: fn()| {
+        button()
+            .on_press(on_click)
+            .px_3()
+            .py_1()
+            .rounded_full()
+            .bg(move || {
+                if is_on.get() {
+                    rgb(pal.accent_primary)
+                } else {
+                    rgb(pal.surface_card_elevated)
+                }
+            })
+            .border_1()
+            .border_color(rgb(pal.border_card))
+            .child(
+                text(move || {
+                    if is_on.get() {
+                        s.pick("已开启", "On")
+                    } else {
+                        s.pick("关闭", "Off")
+                    }
+                })
+                .text_size(px(12.0))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(move || {
+                    if is_on.get() {
+                        rgb(pal.accent_on_primary)
+                    } else {
+                        rgb(pal.text_secondary)
+                    }
+                }),
+            )
+    };
+
+    let make_writing_view = move || {
+        scroll().flex_1().child(
+            view()
+                .gap_3()
+                // Writing Tools Switches
                 .child(
                     view()
-                        .flex_1()
                         .rounded_2xl()
-                        .p_3()
-                        .bg(rgb(pal.surface_card_elevated))
+                        .p_4()
+                        .bg(rgb(pal.surface_card))
                         .border_1()
                         .border_color(rgb(pal.border_card))
-                        .gap_1()
+                        .gap_3()
                         .child(
-                            text(s.text_model_label())
-                                .text_size(px(11.5))
+                            text(s.pick("写作与后处理开关（纯文本编辑，永不作为 AI Agent 执行操作）", "Writing Tools (Text-only editing — never executes agent actions)"))
+                                .text_size(px(12.5))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(rgb(pal.text_secondary)),
                         )
                         .child(
-                            text(s.text_model_v11_hint())
-                                .text_size(px(12.0))
-                                .text_color(rgb(pal.text_secondary)),
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .justify_between()
+                                .child(
+                                    text(s.smart_org_label())
+                                        .text_size(px(13.0))
+                                        .text_color(rgb(pal.text_primary)),
+                                )
+                                .child(make_toggle_pill(smart_org_on.read_only(), || {
+                                    send(Message::ToggleSmartOrg)
+                                })),
+                        )
+                        .child(
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .justify_between()
+                                .child(
+                                    text(s.proofread_en_label())
+                                        .text_size(px(13.0))
+                                        .text_color(rgb(pal.text_primary)),
+                                )
+                                .child(make_toggle_pill(proofread_en_on.read_only(), || {
+                                    send(Message::ToggleProofreadEn)
+                                })),
+                        )
+                        .child(
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .justify_between()
+                                .child(
+                                    text(s.explicit_translate_label())
+                                        .text_size(px(13.0))
+                                        .text_color(rgb(pal.text_primary)),
+                                )
+                                .child(
+                                    view()
+                                        .flex_row()
+                                        .gap_2()
+                                        .child(
+                                            button()
+                                                .on_press(|| send(Message::CycleTranslationTarget))
+                                                .px_3()
+                                                .py_1()
+                                                .rounded_full()
+                                                .bg(rgb(pal.surface_card_elevated))
+                                                .border_1()
+                                                .border_color(rgb(pal.border_subtle))
+                                                .child(
+                                                    text(move || translate_target.get())
+                                                        .text_size(px(12.0))
+                                                        .text_color(rgb(pal.text_primary)),
+                                                ),
+                                        )
+                                        .child(make_toggle_pill(translate_on.read_only(), || {
+                                            send(Message::ToggleExplicitTranslate)
+                                        })),
+                                ),
                         ),
+                )
+                // Connections (BYOK / Local Ollama)
+                .child(
+                    view()
+                        .rounded_2xl()
+                        .p_4()
+                        .bg(rgb(pal.surface_card))
+                        .border_1()
+                        .border_color(rgb(pal.border_card))
+                        .gap_3()
+                        .child(
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .justify_between()
+                                .child(
+                                    text(s.connections_heading())
+                                        .text_size(px(14.0))
+                                        .font_weight(FontWeight::BOLD)
+                                        .text_color(rgb(pal.text_primary)),
+                                )
+                                .child(
+                                    button()
+                                        .on_press(|| send(Message::OpenConnectionEditor(None)))
+                                        .px_3()
+                                        .py_1()
+                                        .rounded_full()
+                                        .bg(rgb(pal.accent_primary))
+                                        .child(
+                                            text(s.add_connection_btn())
+                                                .text_size(px(12.0))
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .text_color(rgb(pal.accent_on_primary)),
+                                        ),
+                                ),
+                        )
+                        .child(when(
+                            move || !test_status.get().is_empty(),
+                            move || {
+                                text(move || test_status.get())
+                                    .text_size(px(12.0))
+                                    .text_color(rgb(pal.status_local))
+                            },
+                        ))
+                        .child(each(
+                            move || connections_sig.get().connections,
+                            |c| c.id.clone(),
+                            move |conn_sig, _| {
+                                view()
+                                    .rounded_xl()
+                                    .p_3()
+                                    .bg(rgb(pal.surface_card_elevated))
+                                    .border_1()
+                                    .border_color(rgb(pal.border_subtle))
+                                    .gap_2()
+                                    .child(
+                                        view()
+                                            .flex_row()
+                                            .items_center()
+                                            .justify_between()
+                                            .child(
+                                                text(move || {
+                                                    let c = conn_sig.get();
+                                                    format!("{} · {}", c.name, c.model)
+                                                })
+                                                .text_size(px(13.5))
+                                                .font_weight(FontWeight::BOLD)
+                                                .text_color(rgb(pal.text_primary)),
+                                            )
+                                            .child(
+                                                text(move || {
+                                                    let c = conn_sig.get();
+                                                    let key_badge = if c.kind == ProviderKind::LocalOllama {
+                                                        s.pick("本地回环", "Loopback")
+                                                    } else if keychain_has(&c.id) {
+                                                        s.pick("Key 已存钥匙串", "Key in Keychain")
+                                                    } else {
+                                                        s.pick("未存 Key", "No Key")
+                                                    };
+                                                    format!("{} · {key_badge}", c.kind.display_name(is_zh))
+                                                })
+                                                .text_size(px(11.0))
+                                                .text_color(rgb(pal.status_local)),
+                                            ),
+                                    )
+                                    .child(
+                                        text(move || conn_sig.get().base_url)
+                                            .text_size(px(11.5))
+                                            .text_color(rgb(pal.text_secondary)),
+                                    )
+                                    .child(
+                                        view()
+                                            .flex_row()
+                                            .gap_2()
+                                            .child(
+                                                button()
+                                                    .on_press(move || {
+                                                        let id = conn_sig.get_untracked().id;
+                                                        let cur = connections_sig
+                                                            .get_untracked()
+                                                            .active_connection_id;
+                                                        if cur.as_deref() == Some(id.as_str()) {
+                                                            send(Message::SetActiveConnection(None));
+                                                        } else {
+                                                            send(Message::SetActiveConnection(Some(id)));
+                                                        }
+                                                    })
+                                                    .px_3()
+                                                    .py_1()
+                                                    .rounded_full()
+                                                    .bg(move || {
+                                                        let id = conn_sig.get().id;
+                                                        if connections_sig.get().active_connection_id.as_deref()
+                                                            == Some(id.as_str())
+                                                        {
+                                                            rgb(pal.accent_tonal)
+                                                        } else {
+                                                            rgb(pal.surface_card)
+                                                        }
+                                                    })
+                                                    .child(
+                                                        text(move || {
+                                                            let id = conn_sig.get().id;
+                                                            if connections_sig
+                                                                .get()
+                                                                .active_connection_id
+                                                                .as_deref()
+                                                                == Some(id.as_str())
+                                                            {
+                                                                s.pick("当前选用", "Selected")
+                                                            } else {
+                                                                s.pick("设为当前", "Use")
+                                                            }
+                                                        })
+                                                        .text_size(px(11.5))
+                                                        .text_color(rgb(pal.accent_on_tonal)),
+                                                    ),
+                                            )
+                                            .child(
+                                                button()
+                                                    .on_press(move || {
+                                                        send(Message::TestConnection(
+                                                            conn_sig.get_untracked().id,
+                                                        ))
+                                                    })
+                                                    .px_3()
+                                                    .py_1()
+                                                    .rounded_full()
+                                                    .bg(rgb(pal.surface_card))
+                                                    .child(
+                                                        text(s.pick("测试连通", "Test"))
+                                                            .text_size(px(11.5))
+                                                            .text_color(rgb(pal.text_primary)),
+                                                    ),
+                                            )
+                                            .child(
+                                                button()
+                                                    .on_press(move || {
+                                                        send(Message::OpenConnectionEditor(Some(
+                                                            conn_sig.get_untracked(),
+                                                        )))
+                                                    })
+                                                    .px_3()
+                                                    .py_1()
+                                                    .rounded_full()
+                                                    .bg(rgb(pal.surface_card))
+                                                    .child(
+                                                        text(s.pick("编辑", "Edit"))
+                                                            .text_size(px(11.5))
+                                                            .text_color(rgb(pal.text_primary)),
+                                                    ),
+                                            )
+                                            .child(
+                                                button()
+                                                    .on_press(move || {
+                                                        send(Message::DeleteConnection(
+                                                            conn_sig.get_untracked().id,
+                                                        ))
+                                                    })
+                                                    .px_3()
+                                                    .py_1()
+                                                    .rounded_full()
+                                                    .bg(rgb(pal.surface_card))
+                                                    .child(
+                                                        text(s.pick("删除", "Delete"))
+                                                            .text_size(px(11.5))
+                                                            .text_color(rgb(pal.status_error)),
+                                                    ),
+                                            ),
+                                    )
+                            },
+                        ))
+                        .child(when(
+                            move || connections_sig.get().connections.is_empty(),
+                            move || {
+                                text(s.pick(
+                                    "尚未添加模型连接。无连接时，智能整理仍可通过本地规则离线运行。",
+                                    "No connections yet. Smart Organization still works offline via local rules.",
+                                ))
+                                .text_size(px(12.0))
+                                .text_color(rgb(pal.text_secondary))
+                            },
+                        )),
                 ),
         )
-        // Primary Dictation & Recovery Card
-        .child(
+    };
+
+    let make_dictionary_view = move || {
+        scroll().flex_1().child(
             view()
-                .flex_1()
                 .rounded_2xl()
                 .p_4()
                 .bg(rgb(pal.surface_card))
@@ -1380,463 +2601,103 @@ fn surface() -> impl IntoElement {
                         .items_center()
                         .justify_between()
                         .child(
-                            text(move || status.get())
-                                .text_size(px(13.0))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(rgb(pal.accent_primary)),
+                            text(s.pick("个人词典（按词边界安全替换）", "Personal Dictionary (Word-Boundary Safe)"))
+                                .text_size(px(14.5))
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(rgb(pal.text_primary)),
                         )
                         .child(
-                            view()
-                                .flex_row()
-                                .gap_2()
+                            button()
+                                .on_press(|| send(Message::OpenDictionaryEditor))
+                                .px_3()
+                                .py_1()
+                                .rounded_full()
+                                .bg(rgb(pal.accent_primary))
                                 .child(
-                                    button()
-                                        .on_press(move || unsafe { chimein_open_practice(is_zh) })
-                                        .disabled(move || active.get() || !ready.get())
-                                        .px_3()
-                                        .py_1()
-                                        .rounded_full()
-                                        .bg(rgb(pal.surface_card_elevated))
-                                        .border_1()
-                                        .border_color(rgb(pal.border_subtle))
-                                        .child(
-                                            text(s.practice_window())
-                                                .text_size(px(12.0))
-                                                .text_color(rgb(pal.text_primary)),
-                                        ),
-                                )
-                                .child(
-                                    button()
-                                        .on_press(move || unsafe {
-                                            chimein_open_cross_app_settings(is_zh)
-                                        })
-                                        .px_3()
-                                        .py_1()
-                                        .rounded_full()
-                                        .bg(rgb(pal.surface_card_elevated))
-                                        .border_1()
-                                        .border_color(rgb(pal.border_subtle))
-                                        .child(
-                                            text(s.cross_app_setup())
-                                                .text_size(px(12.0))
-                                                .text_color(rgb(pal.text_primary)),
-                                        ),
+                                    text(s.add_term_btn())
+                                        .text_size(px(12.0))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(rgb(pal.accent_on_primary)),
                                 ),
                         ),
                 )
-                .child(
-                    scroll().flex_1().child(
+                .child(when(
+                    move || !dict_notice.get().is_empty(),
+                    move || {
+                        text(move || dict_notice.get())
+                            .text_size(px(12.0))
+                            .text_color(rgb(pal.status_error))
+                    },
+                ))
+                .child(each(
+                    move || dictionary_sig.get().entries,
+                    |e| e.id.clone(),
+                    move |entry_sig, _| {
                         view()
-                            .gap_2()
-                            // Independent Failed Draft Slot (amber, non-blocking, hidden when empty)
-                            .child(when(move || failed_text.get().is_some(), move || {
-                                let s = Strings::new(locale);
-                                view()
-                                    .rounded_xl()
-                                    .p_3()
-                                    .bg(rgb(pal.status_recovery_bg))
-                                    .border_1()
-                                    .border_color(rgb(pal.border_subtle))
-                                    .gap_1()
-                                    .child(
-                                        view()
-                                            .flex_row()
-                                            .items_center()
-                                            .justify_between()
-                                            .child(
-                                                text(move || match failed_text.get() {
-                                                    Some((_, _, DraftReason::Uncertain)) => {
-                                                        s.check_original_field()
-                                                    }
-                                                    Some((_, _, DraftReason::DurationLimit)) => {
-                                                        s.duration_cap_draft()
-                                                    }
-                                                    Some(_) => s.latest_failed_title(),
-                                                    None => "",
-                                                })
-                                                .text_size(px(11.5))
-                                                .font_weight(FontWeight::SEMIBOLD)
-                                                .text_color(rgb(pal.status_recovery)),
-                                            )
-                                            .child(
-                                                view()
-                                                    .flex_row()
-                                                    .gap_2()
-                                                    .child(
-                                                        button()
-                                                            .on_press(move || {
-                                                                if let Some((g, _, _)) =
-                                                                    failed_text.get_untracked()
-                                                                {
-                                                                    send(Message::CopySlot(
-                                                                        RecoverySlotKind::FailedDraft,
-                                                                        g,
-                                                                    ));
-                                                                }
-                                                            })
-                                                            .child(
-                                                                text(s.copy_btn())
-                                                                    .text_size(px(12.0))
-                                                                    .text_color(rgb(
-                                                                        pal.status_recovery,
-                                                                    )),
-                                                            ),
-                                                    )
-                                                    .child(
-                                                        button()
-                                                            .on_press(move || {
-                                                                if let Some((g, _, _)) =
-                                                                    failed_text.get_untracked()
-                                                                {
-                                                                    send(Message::DismissSlot(
-                                                                        RecoverySlotKind::FailedDraft,
-                                                                        g,
-                                                                    ));
-                                                                }
-                                                            })
-                                                            .child(
-                                                                text(s.dismiss_btn())
-                                                                    .text_size(px(12.0))
-                                                                    .text_color(rgb(
-                                                                        pal.text_secondary,
-                                                                    )),
-                                                            ),
-                                                    ),
-                                            ),
-                                    )
-                                    .child(
-                                        text(move || {
-                                            failed_text
-                                                .get()
-                                                .map(|(_, t, _)| t)
-                                                .unwrap_or_default()
-                                        })
-                                        .text_size(px(14.5))
-                                        .text_color(rgb(pal.text_primary)),
-                                    )
-                            }))
-                            // Recent Success Slot (independent 60s slot)
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .rounded_xl()
+                            .p_3()
+                            .bg(rgb(pal.surface_card_elevated))
+                            .border_1()
+                            .border_color(rgb(pal.border_subtle))
                             .child(
                                 view()
                                     .gap_1()
                                     .child(
-                                        view()
-                                            .flex_row()
-                                            .items_center()
-                                            .justify_between()
-                                            .child(
-                                                text(move || {
-                                                    if success_text.get().is_some() {
-                                                        s.latest_success_title()
-                                                    } else {
-                                                        ""
-                                                    }
-                                                })
-                                                .text_size(px(11.5))
-                                                .text_color(rgb(pal.text_secondary)),
-                                            )
-                                            .child(
-                                                view()
-                                                    .flex_row()
-                                                    .gap_2()
-                                                    .child(
-                                                        button()
-                                                            .on_press(move || {
-                                                                if let Some((g, _)) =
-                                                                    success_text.get_untracked()
-                                                                {
-                                                                    send(Message::CopySlot(
-                                                                        RecoverySlotKind::RecentSuccess,
-                                                                        g,
-                                                                    ));
-                                                                }
-                                                            })
-                                                            .disabled(move || {
-                                                                success_text.get().is_none()
-                                                            })
-                                                            .child(
-                                                                text(s.copy_btn())
-                                                                    .text_size(px(12.0))
-                                                                    .text_color(rgb(
-                                                                        pal.accent_primary,
-                                                                    )),
-                                                            ),
-                                                    )
-                                                    .child(
-                                                        button()
-                                                            .on_press(move || {
-                                                                if let Some((g, _)) =
-                                                                    success_text.get_untracked()
-                                                                {
-                                                                    send(Message::DismissSlot(
-                                                                        RecoverySlotKind::RecentSuccess,
-                                                                        g,
-                                                                    ));
-                                                                }
-                                                            })
-                                                            .disabled(move || {
-                                                                success_text.get().is_none()
-                                                            })
-                                                            .child(
-                                                                text(s.dismiss_btn())
-                                                                    .text_size(px(12.0))
-                                                                    .text_color(rgb(
-                                                                        pal.text_secondary,
-                                                                    )),
-                                                            ),
-                                                    ),
-                                            ),
+                                        text(move || entry_sig.get().preferred)
+                                            .text_size(px(14.0))
+                                            .font_weight(FontWeight::BOLD)
+                                            .text_color(rgb(pal.text_primary)),
                                     )
                                     .child(
                                         text(move || {
-                                            success_text
-                                                .get()
-                                                .map(|(_, t)| t)
-                                                .unwrap_or_else(|| {
-                                                    s.empty_placeholder().to_owned()
-                                                })
-                                        })
-                                        .text_size(px(16.0))
-                                        .text_color(move || {
-                                            if success_text.get().is_some() {
-                                                rgb(pal.text_primary)
+                                            let a = entry_sig.get().aliases;
+                                            if a.is_empty() {
+                                                s.pick("仅标准化大小写与提示拼写", "Casing normalization & spelling hint").into()
                                             } else {
-                                                rgb(pal.text_secondary)
+                                                format!("{} {}", s.pick("别名：", "Aliases: "), a.join(", "))
                                             }
-                                        }),
-                                    ),
-                            ),
-                    ),
-                )
-                .child(make_meter())
-                .child(
-                    view()
-                        .flex_row()
-                        .gap_3()
-                        .child(
-                            button()
-                                .flex_1()
-                                .items_center()
-                                .py_2()
-                                .rounded_full()
-                                .bg(rgb(pal.accent_primary))
-                                .disabled(move || {
-                                    !ready.get() || (active.get() && finishing.get())
-                                })
-                                .disabled_style(|st| st.opacity(0.45))
-                                .on_press(|| send(Message::Toggle))
-                                .child(
-                                    text(move || {
-                                        if active.get() && finishing.get() {
-                                            s.transcribing()
-                                        } else if active.get() {
-                                            s.stop_and_finish()
-                                        } else {
-                                            s.start_recording()
-                                        }
-                                    })
-                                    .text_size(px(13.5))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(pal.accent_on_primary)),
-                                ),
-                        )
-                        .child(
-                            button()
-                                .flex_1()
-                                .items_center()
-                                .py_2()
-                                .rounded_full()
-                                .bg(rgb(pal.surface_card_elevated))
-                                .border_1()
-                                .border_color(rgb(pal.border_card))
-                                .disabled(move || !ready.get())
-                                .on_press(move || {
-                                    if active.get_untracked() {
-                                        send(Message::Key(3));
-                                    } else {
-                                        send(Message::Demo);
-                                    }
-                                })
-                                .child(
-                                    text(move || {
-                                        if active.get() {
-                                            s.cancel_esc()
-                                        } else {
-                                            s.try_sample()
-                                        }
-                                    })
-                                    .text_size(px(13.5))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(rgb(pal.text_primary)),
-                                ),
-                        ),
-                ),
-        )
-        // Everyday 3-row Settings Group (Shortcuts, Microphone, Live Preview)
-        .child(
-            view()
-                .rounded_2xl()
-                .p_3()
-                .bg(rgb(pal.surface_card))
-                .border_1()
-                .border_color(rgb(pal.border_card))
-                .gap_2()
-                .child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .child(
-                            text(s.shortcuts_row())
-                                .text_size(px(13.0))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(rgb(pal.text_primary)),
-                        )
-                        .child(
-                            view()
-                                .flex_row()
-                                .gap_2()
-                                .child(
-                                    button()
-                                        .on_press(|| {
-                                            send(Message::RecordShortcut {
-                                                is_hands_free: false,
-                                            })
                                         })
-                                        .disabled(move || active.get())
-                                        .px_3()
-                                        .py_1()
-                                        .rounded_lg()
-                                        .bg(rgb(pal.accent_tonal))
-                                        .child(
-                                            text(move || {
-                                                format!(
-                                                    "{}: {}",
-                                                    s.pick("长按", "Hold"),
-                                                    hold_label.get()
-                                                )
-                                            })
-                                            .text_size(px(12.0))
-                                            .text_color(rgb(pal.accent_on_tonal)),
-                                        ),
-                                )
-                                .child(
-                                    button()
-                                        .on_press(|| {
-                                            send(Message::RecordShortcut {
-                                                is_hands_free: true,
-                                            })
-                                        })
-                                        .disabled(move || active.get())
-                                        .px_3()
-                                        .py_1()
-                                        .rounded_lg()
-                                        .bg(rgb(pal.surface_card_elevated))
-                                        .border_1()
-                                        .border_color(rgb(pal.border_subtle))
-                                        .child(
-                                            text(move || {
-                                                format!(
-                                                    "{}: {}",
-                                                    s.pick("免提", "Toggle"),
-                                                    hands_free_label.get()
-                                                )
-                                            })
-                                            .text_size(px(12.0))
-                                            .text_color(rgb(pal.text_primary)),
-                                        ),
-                                ),
-                        ),
-                )
-                .child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .child(
-                            text(s.microphone_row())
-                                .text_size(px(13.0))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(rgb(pal.text_primary)),
-                        )
-                        .child(
-                            button()
-                                .on_press(|| send(Message::CycleMicrophone))
-                                .disabled(move || active.get())
-                                .px_3()
-                                .py_1()
-                                .rounded_lg()
-                                .bg(rgb(pal.surface_card_elevated))
-                                .border_1()
-                                .border_color(rgb(pal.border_subtle))
-                                .child(
-                                    text(move || mic_label.get())
-                                        .text_size(px(12.0))
-                                        .text_color(rgb(pal.text_primary)),
-                                ),
-                        ),
-                )
-                .child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .child(
-                            view()
-                                .gap_1()
-                                .child(
-                                    text(s.live_preview_row())
-                                        .text_size(px(13.0))
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(rgb(pal.text_primary)),
-                                )
-                                .child(
-                                    text(s.live_preview_hint())
-                                        .text_size(px(11.0))
+                                        .text_size(px(11.5))
                                         .text_color(rgb(pal.text_secondary)),
-                                ),
-                        )
-                        .child(
-                            button()
-                                .on_press(|| send(Message::ToggleLivePreview))
-                                .disabled(move || active.get())
-                                .px_3()
-                                .py_1()
-                                .rounded_full()
-                                .bg(move || {
-                                    if live_preview.get() {
-                                        rgb(pal.accent_primary)
-                                    } else {
-                                        rgb(pal.surface_card_elevated)
-                                    }
-                                })
-                                .border_1()
-                                .border_color(rgb(pal.border_card))
-                                .child(
-                                    text(move || {
-                                        if live_preview.get() {
-                                            s.pick("已开启", "On")
-                                        } else {
-                                            s.pick("关闭", "Off")
-                                        }
+                                    ),
+                            )
+                            .child(
+                                button()
+                                    .on_press(move || {
+                                        send(Message::DeleteDictionaryEntry(
+                                            entry_sig.get_untracked().id,
+                                        ))
                                     })
-                                    .text_size(px(12.0))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(move || {
-                                        if live_preview.get() {
-                                            rgb(pal.accent_on_primary)
-                                        } else {
-                                            rgb(pal.text_secondary)
-                                        }
-                                    }),
-                                ),
-                        ),
-                ),
+                                    .px_3()
+                                    .py_1()
+                                    .rounded_full()
+                                    .bg(rgb(pal.surface_card))
+                                    .child(
+                                        text(s.pick("移除", "Remove"))
+                                            .text_size(px(12.0))
+                                            .text_color(rgb(pal.status_error)),
+                                    ),
+                            )
+                    },
+                ))
+                .child(when(
+                    move || dictionary_sig.get().entries.is_empty(),
+                    move || {
+                        text(s.pick(
+                            "还没有词条。添加人名、产品名或技术缩写（如 ChimeIn、NebulaGraph、API）可显著减少混说改字。",
+                            "No entries yet. Add names, product terms, or acronyms (e.g., ChimeIn, NebulaGraph, API).",
+                        ))
+                        .text_size(px(12.5))
+                        .text_color(rgb(pal.text_secondary))
+                    },
+                )),
         )
     };
 
     let model_card = move |model_id: &'static str, title: &'static str, desc: &'static str, size_mb: u64, license: &'static str| {
-        let s = Strings::new(locale);
         view()
             .rounded_2xl()
             .p_4()
@@ -2020,146 +2881,273 @@ fn surface() -> impl IntoElement {
             ))
     };
 
-    let make_privacy_view = move || {
-        let s = Strings::new(locale);
+    let make_consent_row = move |feature: ConsentFeature, label: &'static str| {
         view()
-            .flex_1()
-            .gap_3()
-        .child(
-            view()
-                .rounded_2xl()
-                .p_4()
-                .bg(rgb(pal.status_local_bg))
-                .border_1()
-                .border_color(rgb(pal.border_card))
-                .gap_1()
-                .child(
-                    text(s.audio_stays_local())
-                        .text_size(px(15.0))
-                        .font_weight(FontWeight::BOLD)
-                        .text_color(rgb(pal.status_local)),
-                )
-                .child(
-                    text(s.pick(
-                        "V1 仅在本机完成录音与转写。无账号、无云端上传、无磁盘历史记录。仅在你主动点击下载模型时连接 HuggingFace 拉取校验权重。",
-                        "V1 runs capture and speech recognition strictly on this Mac. Zero accounts, zero telemetry, zero disk transcript history. Network is used only when you explicitly download pinned weights.",
-                    ))
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .child(
+                text(label)
                     .text_size(px(12.5))
                     .text_color(rgb(pal.text_primary)),
-                ),
-        )
-        .child(
+            )
+            .child(
+                button()
+                    .on_press(move || send(Message::ToggleCloudConsent(feature)))
+                    .px_3()
+                    .py_1()
+                    .rounded_full()
+                    .bg(move || {
+                        let store = connections_sig.get();
+                        let allowed = store
+                            .active()
+                            .is_some_and(|c| c.requires_cloud_consent() && consent_sig.get().is_authorized(feature, c));
+                        if allowed {
+                            rgb(pal.accent_primary)
+                        } else {
+                            rgb(pal.surface_card_elevated)
+                        }
+                    })
+                    .border_1()
+                    .border_color(rgb(pal.border_card))
+                    .child(
+                        text(move || {
+                            let store = connections_sig.get();
+                            match store.active() {
+                                Some(c) if !c.requires_cloud_consent() => s.pick("本地回环", "Local"),
+                                Some(c) if consent_sig.get().is_authorized(feature, c) => {
+                                    s.pick("已授权发送文本", "Authorized")
+                                }
+                                Some(_) => s.pick("未授权（本地）", "Off (Local)"),
+                                None => s.pick("无云端连接", "No Cloud"),
+                            }
+                        })
+                        .text_size(px(11.5))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(move || {
+                            let store = connections_sig.get();
+                            let allowed = store
+                                .active()
+                                .is_some_and(|c| c.requires_cloud_consent() && consent_sig.get().is_authorized(feature, c));
+                            if allowed {
+                                rgb(pal.accent_on_primary)
+                            } else {
+                                rgb(pal.text_secondary)
+                            }
+                        }),
+                    ),
+            )
+    };
+
+    let make_privacy_view = move || {
+        scroll().flex_1().child(
             view()
-                .rounded_2xl()
-                .p_4()
-                .bg(rgb(pal.surface_card))
-                .border_1()
-                .border_color(rgb(pal.border_card))
                 .gap_3()
                 .child(
                     view()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
+                        .rounded_2xl()
+                        .p_4()
+                        .bg(rgb(pal.status_local_bg))
+                        .border_1()
+                        .border_color(rgb(pal.border_card))
+                        .gap_1()
                         .child(
-                            text(move || {
-                                let st = match mic_ok.get() {
-                                    1 => s.pick("已授权", "Granted"),
-                                    0 => s.pick("未询问", "Not asked"),
-                                    _ => s.pick("未授权", "Denied"),
-                                };
-                                format!("{}: {st}", s.pick("麦克风权限", "Microphone Access"))
-                            })
-                            .text_size(px(13.0))
-                            .text_color(rgb(pal.text_primary)),
+                            text(s.audio_stays_local())
+                                .text_size(px(14.5))
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(rgb(pal.status_local)),
                         )
                         .child(
-                            button()
-                                .on_press(|| unsafe { chimein_open_system_settings(1) })
-                                .px_3()
-                                .py_1()
-                                .rounded_full()
-                                .bg(rgb(pal.surface_card_elevated))
-                                .child(
-                                    text(s.pick("打开系统设置", "Open Settings"))
-                                        .text_size(px(12.0))
-                                        .text_color(rgb(pal.accent_primary)),
-                                ),
+                            text(s.pick(
+                                "语音采集与识别始终在本机完成。即使在「写作」页配置了 BYOK 连接，也必须在此按功能单独开启授权后，对应任务的纯文本才会直连你指定的服务商。",
+                                "Audio capture and ASR always stay on this Mac. Even with a BYOK key saved in Keychain, text leaves the device ONLY for features explicitly authorized below.",
+                            ))
+                            .text_size(px(12.0))
+                            .text_color(rgb(pal.text_primary)),
                         ),
                 )
+                // Per-Feature Cloud Text Consent (M118)
                 .child(
                     view()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .child(
-                            text(move || {
-                                let st = if ax_ok.get() {
-                                    s.pick("已开启", "Granted")
-                                } else {
-                                    s.pick("未开启", "Not granted")
-                                };
-                                format!("{}: {st}", s.pick("辅助功能权限", "Accessibility Access"))
-                            })
-                            .text_size(px(13.0))
-                            .text_color(rgb(pal.text_primary)),
-                        )
+                        .rounded_2xl()
+                        .p_4()
+                        .bg(rgb(pal.surface_card))
+                        .border_1()
+                        .border_color(rgb(pal.border_card))
+                        .gap_3()
                         .child(
                             view()
                                 .flex_row()
-                                .gap_2()
+                                .items_center()
+                                .justify_between()
+                                .child(
+                                    text(s.pick("按功能云端文本授权（默认全关）", "Per-Feature Cloud Text Consent (Default Off)"))
+                                        .text_size(px(13.5))
+                                        .font_weight(FontWeight::BOLD)
+                                        .text_color(rgb(pal.text_primary)),
+                                )
                                 .child(
                                     button()
-                                        .on_press(|| send(Message::RecheckPermissions))
+                                        .on_press(|| send(Message::RevokeAllCloudConsent))
                                         .px_3()
                                         .py_1()
                                         .rounded_full()
                                         .bg(rgb(pal.surface_card_elevated))
                                         .child(
-                                            text(s.pick("重新检查", "Recheck"))
-                                                .text_size(px(12.0))
-                                                .text_color(rgb(pal.text_primary)),
+                                            text(s.pick("一键撤销全部授权", "Revoke All"))
+                                                .text_size(px(11.5))
+                                                .text_color(rgb(pal.status_error)),
                                         ),
+                                ),
+                        )
+                        .child(
+                            text(move || match connections_sig.get().active() {
+                                Some(c) => format!(
+                                    "{}: {} · {} ({})",
+                                    s.pick("当前目标服务", "Active Destination"),
+                                    c.name,
+                                    c.model,
+                                    c.base_url
+                                ),
+                                None => s
+                                    .pick(
+                                        "当前未选用云端连接（可在「写作」页添加 BYOK 或本地 Ollama）",
+                                        "No active connection (add BYOK or local Ollama in Writing)",
+                                    )
+                                    .into(),
+                            })
+                            .text_size(px(11.5))
+                            .text_color(rgb(pal.text_secondary)),
+                        )
+                        .child(make_consent_row(
+                            ConsentFeature::Organize,
+                            s.pick("智能整理（发送当前句文本）", "Smart Organization (current utterance text)"),
+                        ))
+                        .child(make_consent_row(
+                            ConsentFeature::ProofreadEn,
+                            s.pick("英文语法纠错（发送当前句文本）", "English Proofreading (current utterance text)"),
+                        ))
+                        .child(make_consent_row(
+                            ConsentFeature::Translate,
+                            s.pick("显式语音翻译（发送「翻译一下」前原文）", "Explicit Translation (source phrase only)"),
+                        )),
+                )
+                // OS Permissions & Retention
+                .child(
+                    view()
+                        .rounded_2xl()
+                        .p_4()
+                        .bg(rgb(pal.surface_card))
+                        .border_1()
+                        .border_color(rgb(pal.border_card))
+                        .gap_3()
+                        .child(
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .justify_between()
+                                .child(
+                                    text(move || {
+                                        let st = match mic_ok.get() {
+                                            1 => s.pick("已授权", "Granted"),
+                                            0 => s.pick("未询问", "Not asked"),
+                                            _ => s.pick("未授权", "Denied"),
+                                        };
+                                        format!("{}: {st}", s.pick("麦克风权限", "Microphone Access"))
+                                    })
+                                    .text_size(px(13.0))
+                                    .text_color(rgb(pal.text_primary)),
                                 )
                                 .child(
                                     button()
-                                        .on_press(|| unsafe { chimein_open_system_settings(0) })
+                                        .on_press(|| unsafe { chimein_open_system_settings(1) })
                                         .px_3()
                                         .py_1()
                                         .rounded_full()
-                                        .bg(rgb(pal.accent_tonal))
+                                        .bg(rgb(pal.surface_card_elevated))
                                         .child(
-                                            text(s.pick("打开辅助功能", "Open Accessibility"))
+                                            text(s.pick("打开系统设置", "Open Settings"))
                                                 .text_size(px(12.0))
-                                                .text_color(rgb(pal.accent_on_tonal)),
+                                                .text_color(rgb(pal.accent_primary)),
                                         ),
                                 ),
-                        ),
-                )
-                .child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .child(
-                            text(s.pick(
-                                "内存临时槽位：失败草稿 5 分钟 / 最近成功 60 秒 · 锁屏与退出即清空",
-                                "In-memory retention: Failed draft 5 min / Recent result 60 s · Purged on Lock & Quit",
-                            ))
-                            .text_size(px(12.0))
-                            .text_color(rgb(pal.text_secondary)),
                         )
                         .child(
-                            button()
-                                .on_press(|| send(Message::PurgeAllDrafts))
-                                .px_3()
-                                .py_1()
-                                .rounded_full()
-                                .bg(rgb(pal.surface_card_elevated))
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .justify_between()
                                 .child(
-                                    text(s.pick("立即清空草稿", "Clear Drafts"))
-                                        .text_size(px(12.0))
-                                        .text_color(rgb(pal.status_error)),
+                                    text(move || {
+                                        let st = if ax_ok.get() {
+                                            s.pick("已开启", "Granted")
+                                        } else {
+                                            s.pick("未开启", "Not granted")
+                                        };
+                                        format!("{}: {st}", s.pick("辅助功能权限", "Accessibility Access"))
+                                    })
+                                    .text_size(px(13.0))
+                                    .text_color(rgb(pal.text_primary)),
+                                )
+                                .child(
+                                    view()
+                                        .flex_row()
+                                        .gap_2()
+                                        .child(
+                                            button()
+                                                .on_press(|| send(Message::RecheckPermissions))
+                                                .px_3()
+                                                .py_1()
+                                                .rounded_full()
+                                                .bg(rgb(pal.surface_card_elevated))
+                                                .child(
+                                                    text(s.pick("重新检查", "Recheck"))
+                                                        .text_size(px(12.0))
+                                                        .text_color(rgb(pal.text_primary)),
+                                                ),
+                                        )
+                                        .child(
+                                            button()
+                                                .on_press(|| unsafe {
+                                                    chimein_open_system_settings(0)
+                                                })
+                                                .px_3()
+                                                .py_1()
+                                                .rounded_full()
+                                                .bg(rgb(pal.accent_tonal))
+                                                .child(
+                                                    text(s.pick("打开辅助功能", "Open Accessibility"))
+                                                        .text_size(px(12.0))
+                                                        .text_color(rgb(pal.accent_on_tonal)),
+                                                ),
+                                        ),
+                                ),
+                        )
+                        .child(
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .justify_between()
+                                .child(
+                                    text(s.pick(
+                                        "内存临时槽位：失败草稿 5 分钟 / 最近成功 60 秒 · 锁屏与退出即清空",
+                                        "In-memory retention: Failed draft 5 min / Recent result 60 s · Purged on Lock & Quit",
+                                    ))
+                                    .text_size(px(11.5))
+                                    .text_color(rgb(pal.text_secondary)),
+                                )
+                                .child(
+                                    button()
+                                        .on_press(|| send(Message::PurgeAllDrafts))
+                                        .px_3()
+                                        .py_1()
+                                        .rounded_full()
+                                        .bg(rgb(pal.surface_card_elevated))
+                                        .child(
+                                            text(s.pick("立即清空草稿", "Clear Drafts"))
+                                                .text_size(px(11.5))
+                                                .text_color(rgb(pal.status_error)),
+                                        ),
                                 ),
                         ),
                 ),
@@ -2179,7 +3167,7 @@ fn surface() -> impl IntoElement {
             button()
                 .on_press(|| send(Message::SelectTab(NavTab::Privacy)))
                 .child(
-                    text(s.pick("查看隐私与权限 →", "Privacy & Permissions →"))
+                    text(s.pick("查看隐私与云端授权 →", "Privacy & Cloud Consent →"))
                         .text_size(px(11.5))
                         .text_color(rgb(pal.accent_primary)),
                 ),
@@ -2189,9 +3177,11 @@ fn surface() -> impl IntoElement {
         .flex_1()
         .bg(rgb(pal.surface_canvas))
         .p_5()
-        .gap_4()
+        .gap_3()
         .child(header)
         .child(when(move || tab.get() == NavTab::Dictation, make_dictation_view))
+        .child(when(move || tab.get() == NavTab::Writing, make_writing_view))
+        .child(when(move || tab.get() == NavTab::Dictionary, make_dictionary_view))
         .child(when(move || tab.get() == NavTab::Models, make_models_view))
         .child(when(move || tab.get() == NavTab::Privacy, make_privacy_view))
         .child(footer)

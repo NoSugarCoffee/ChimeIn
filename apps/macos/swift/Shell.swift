@@ -1,6 +1,7 @@
 import AVFoundation
 import AppKit
 import Carbon
+import Security
 
 public typealias ShellCallback = @convention(c) (Int32, UInt64) -> Void
 public typealias CopyCallback = @convention(c) (Int32, UInt64, Bool) -> Void
@@ -1039,4 +1040,225 @@ public func chimeinShowMainWindow() {
 @_cdecl("chimein_free_string")
 public func chimeinFreeString(_ ptr: UnsafeMutablePointer<CChar>?) {
   free(ptr)
+}
+
+// MARK: - macOS Keychain (BYOK API Keys — never written to JSON or logs)
+
+private let keychainService = "com.chimein.macos.byok"
+
+func keychainSet(account: String, secret: String) -> Bool {
+  guard !account.isEmpty, let data = secret.data(using: .utf8) else { return false }
+  let query: [String: Any] = [
+    kSecClass as String: kSecClassGenericPassword,
+    kSecAttrService as String: keychainService,
+    kSecAttrAccount as String: account,
+  ]
+  SecItemDelete(query as CFDictionary)
+  var add = query
+  add[kSecValueData as String] = data
+  add[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlocked
+  return SecItemAdd(add as CFDictionary, nil) == errSecSuccess
+}
+
+func keychainGet(account: String) -> String? {
+  guard !account.isEmpty else { return nil }
+  let query: [String: Any] = [
+    kSecClass as String: kSecClassGenericPassword,
+    kSecAttrService as String: keychainService,
+    kSecAttrAccount as String: account,
+    kSecReturnData as String: true,
+    kSecMatchLimit as String: kSecMatchLimitOne,
+  ]
+  var item: CFTypeRef?
+  let status = SecItemCopyMatching(query as CFDictionary, &item)
+  guard status == errSecSuccess, let data = item as? Data else { return nil }
+  return String(data: data, encoding: .utf8)
+}
+
+func keychainDelete(account: String) -> Bool {
+  guard !account.isEmpty else { return false }
+  let query: [String: Any] = [
+    kSecClass as String: kSecClassGenericPassword,
+    kSecAttrService as String: keychainService,
+    kSecAttrAccount as String: account,
+  ]
+  let status = SecItemDelete(query as CFDictionary)
+  return status == errSecSuccess || status == errSecItemNotFound
+}
+
+@_cdecl("chimein_keychain_set")
+public func chimeinKeychainSet(
+  _ accountPtr: UnsafePointer<CChar>, _ secretPtr: UnsafePointer<CChar>
+) -> Bool {
+  keychainSet(account: String(cString: accountPtr), secret: String(cString: secretPtr))
+}
+
+@_cdecl("chimein_keychain_get")
+public func chimeinKeychainGet(_ accountPtr: UnsafePointer<CChar>) -> UnsafeMutablePointer<CChar>? {
+  guard let val = keychainGet(account: String(cString: accountPtr)) else { return nil }
+  return strdup(val)
+}
+
+@_cdecl("chimein_keychain_has")
+public func chimeinKeychainHas(_ accountPtr: UnsafePointer<CChar>) -> Bool {
+  keychainGet(account: String(cString: accountPtr)) != nil
+}
+
+@_cdecl("chimein_keychain_delete")
+public func chimeinKeychainDelete(_ accountPtr: UnsafePointer<CChar>) -> Bool {
+  keychainDelete(account: String(cString: accountPtr))
+}
+
+// MARK: - Native Bilingual Connection Editor & Dictionary Editor Modals
+
+private struct ConnectionEditorResult: Codable {
+  let id: String
+  let name: String
+  let kind: String
+  let base_url: String
+  let model: String
+}
+
+private struct DictionaryEditorResult: Codable {
+  let preferred: String
+  let aliases: [String]
+}
+
+@_cdecl("chimein_open_connection_editor")
+public func chimeinOpenConnectionEditor(
+  _ isZh: Bool, _ existingJsonPtr: UnsafePointer<CChar>, _ onSave: @escaping RecorderCallback
+) {
+  let raw = String(cString: existingJsonPtr)
+  DispatchQueue.main.async {
+    let existing = raw.data(using: .utf8).flatMap {
+      try? JSONDecoder().decode(ConnectionEditorResult.self, from: $0)
+    }
+    let alert = NSAlert()
+    alert.messageText =
+      existing != nil
+      ? (isZh ? "编辑模型连接" : "Edit Model Connection")
+      : (isZh ? "添加模型连接 (BYOK / 本地 LLM)" : "Add Connection (BYOK / Local LLM)")
+    alert.informativeText =
+      isZh
+      ? "API Key 仅保存在本机 macOS 钥匙串中。保存或测试连接不会自动开启云端权限，需前往「隐私」按功能单独授权。"
+      : "API keys are stored exclusively in macOS Keychain. Saving or testing a connection never enables cloud transmission—authorize features separately in Privacy."
+
+    let container = NSView(frame: NSRect(x: 0, y: 0, width: 356, height: 176))
+    func addLabel(_ title: String, y: CGFloat) {
+      let l = NSTextField(labelWithString: title)
+      l.frame = NSRect(x: 0, y: y, width: 92, height: 22)
+      l.font = .systemFont(ofSize: 12, weight: .medium)
+      container.addSubview(l)
+    }
+
+    addLabel(isZh ? "名称" : "Name", y: 146)
+    let nameField = NSTextField(frame: NSRect(x: 96, y: 144, width: 256, height: 24))
+    nameField.stringValue = existing?.name ?? "OpenAI / Custom"
+    container.addSubview(nameField)
+
+    addLabel(isZh ? "服务商协议" : "Provider", y: 112)
+    let kindPopup = NSPopUpButton(frame: NSRect(x: 96, y: 110, width: 256, height: 26))
+    kindPopup.addItems(withTitles: [
+      isZh ? "OpenAI 兼容接口 (BYOK)" : "OpenAI-Compatible (BYOK)",
+      "Anthropic Claude (BYOK)",
+      isZh ? "本地 Ollama / LM Studio" : "Local Ollama / LM Studio",
+    ])
+    let initialKindIndex = switch existing?.kind {
+    case "anthropic": 1
+    case "local_ollama": 2
+    default: 0
+    }
+    kindPopup.selectItem(at: initialKindIndex)
+    container.addSubview(kindPopup)
+
+    addLabel("Base URL", y: 78)
+    let urlField = NSTextField(frame: NSRect(x: 96, y: 76, width: 256, height: 24))
+    urlField.stringValue = existing?.base_url ?? "https://api.openai.com/v1"
+    container.addSubview(urlField)
+
+    addLabel(isZh ? "模型名" : "Model", y: 44)
+    let modelField = NSTextField(frame: NSRect(x: 96, y: 42, width: 256, height: 24))
+    modelField.stringValue = existing?.model ?? "gpt-4o-mini"
+    container.addSubview(modelField)
+
+    addLabel("API Key", y: 10)
+    let keyField = NSSecureTextField(frame: NSRect(x: 96, y: 8, width: 256, height: 24))
+    keyField.placeholderString =
+      existing != nil
+      ? (isZh ? "留空保持钥匙串中已有 Key" : "Leave blank to keep Keychain key")
+      : (isZh ? "本地 Ollama 可留空" : "Optional for local Ollama")
+    container.addSubview(keyField)
+
+    alert.accessoryView = container
+    alert.addButton(withTitle: isZh ? "保存" : "Save")
+    alert.addButton(withTitle: isZh ? "取消" : "Cancel")
+    guard alert.runModal() == .alertFirstButtonReturn else { return }
+
+    let id = existing?.id ?? UUID().uuidString.lowercased()
+    let kindStr = switch kindPopup.indexOfSelectedItem {
+    case 1: "anthropic"
+    case 2: "local_ollama"
+    default: "open_ai_compatible"
+    }
+    let secret = keyField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+    if !secret.isEmpty {
+      _ = keychainSet(account: id, secret: secret)
+    }
+
+    let result = ConnectionEditorResult(
+      id: id,
+      name: nameField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines),
+      kind: kindStr,
+      base_url: urlField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines),
+      model: modelField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+    )
+    if let data = try? JSONEncoder().encode(result), let json = String(data: data, encoding: .utf8) {
+      json.withCString { onSave($0) }
+    }
+  }
+}
+
+@_cdecl("chimein_open_dictionary_editor")
+public func chimeinOpenDictionaryEditor(
+  _ isZh: Bool, _ onSave: @escaping RecorderCallback
+) {
+  DispatchQueue.main.async {
+    let alert = NSAlert()
+    alert.messageText = isZh ? "添加个人词典词条" : "Add Personal Dictionary Entry"
+    alert.informativeText =
+      isZh
+      ? "输入期望拼写（如 ChimeIn、NebulaGraph）及常见误识别别名（逗号分隔）。别名按词边界替换，不会误改更长的无关单词。"
+      : "Enter preferred spelling (e.g., ChimeIn, NebulaGraph) and optional comma-separated aliases. Aliases match on word boundaries only."
+
+    let container = NSView(frame: NSRect(x: 0, y: 0, width: 340, height: 74))
+    let l1 = NSTextField(labelWithString: isZh ? "首选拼写" : "Preferred")
+    l1.frame = NSRect(x: 0, y: 44, width: 84, height: 22)
+    container.addSubview(l1)
+    let prefField = NSTextField(frame: NSRect(x: 88, y: 42, width: 248, height: 24))
+    prefField.placeholderString = "ChimeIn"
+    container.addSubview(prefField)
+
+    let l2 = NSTextField(labelWithString: isZh ? "别名（可选）" : "Aliases")
+    l2.frame = NSRect(x: 0, y: 10, width: 84, height: 22)
+    container.addSubview(l2)
+    let aliasField = NSTextField(frame: NSRect(x: 88, y: 8, width: 248, height: 24))
+    aliasField.placeholderString = isZh ? "菜明, chime in" : "chime in, chime-in"
+    container.addSubview(aliasField)
+
+    alert.accessoryView = container
+    alert.addButton(withTitle: isZh ? "添加" : "Add")
+    alert.addButton(withTitle: isZh ? "取消" : "Cancel")
+    guard alert.runModal() == .alertFirstButtonReturn else { return }
+
+    let preferred = prefField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !preferred.isEmpty else { return }
+    let aliases = aliasField.stringValue
+      .split(whereSeparator: { $0 == "," || $0 == "，" })
+      .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+      .filter { !$0.isEmpty }
+    let res = DictionaryEditorResult(preferred: preferred, aliases: aliases)
+    if let data = try? JSONEncoder().encode(res), let json = String(data: data, encoding: .utf8) {
+      json.withCString { onSave($0) }
+    }
+  }
 }

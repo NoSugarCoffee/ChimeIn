@@ -222,7 +222,15 @@ import Carbon
     precondition(scratch.string(forType: .string) == "ChimeIn temp sample")
     precondition(!writeTranscript("", to: scratch))
 
-    print("PASS: Virtual prompt readback, WebText Unicode, and isolated NSPasteboard")
+    // Isolated Keychain round-trip & cleanup check
+    let testAcct = "chimein-unit-test-\(UUID().uuidString)"
+    defer { _ = keychainDelete(account: testAcct) }
+    precondition(keychainSet(account: testAcct, secret: "sk-test-isolated-key"))
+    precondition(keychainGet(account: testAcct) == "sk-test-isolated-key")
+    precondition(keychainDelete(account: testAcct))
+    precondition(keychainGet(account: testAcct) == nil)
+
+    print("PASS: Virtual prompt readback, WebText Unicode, isolated NSPasteboard, and Keychain")
   }
 
   static func main() {

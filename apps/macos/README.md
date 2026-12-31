@@ -43,6 +43,6 @@ cd apps/macos && DYLD_LIBRARY_PATH="$PWD/out" cargo test -- --test-threads=1
 ## Architecture & Upstream Attribution
 
 - Product spec: [`docs/mac-v1-spec.md`](../../docs/mac-v1-spec.md)
-- Technical spec: [`docs/mac-v1-tech-spec.md`](../../docs/mac-v1-tech-spec.md)
+- Technical specs: [`docs/mac-v1-tech-spec.md`](../../docs/mac-v1-tech-spec.md) · [`docs/mac-v1.1-tech-spec.md`](../../docs/mac-v1.1-tech-spec.md)
 - Design system: [`DESIGN.md`](../../DESIGN.md)
 - Upstream sync ledger (`cjpais/Handy` MIT modules): [`docs/upstream/HANDY_LEDGER.md`](../../docs/upstream/HANDY_LEDGER.md)
