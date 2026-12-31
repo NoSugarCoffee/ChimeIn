@@ -124,4 +124,4 @@ People keep choosing the product because it makes everyday writing easier. As th
 
 > Would users feel that something is missing if they could no longer use the product?
 
-[Local processing and BYOK](mac-dictation-spec.md#local-first) · [Detailed Mac specification](mac-dictation-spec.md) · [Settings research](../research/mac-settings-study.md) · [Acceptance register](../verification/mac-acceptance-register.csv)
+[Local processing and BYOK](mac-dictation-spec.md#local-first) · [Detailed Mac specification](mac-dictation-spec.md) · [Settings research](mac-settings-study.md) · [Acceptance register](mac-acceptance-register.csv)

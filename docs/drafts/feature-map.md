@@ -4,7 +4,7 @@
 
 **What would make people choose voice again tomorrow?** Start with one dependable loop. Open an existing editor, speak naturally, get the intended text once, and keep typing. When delivery fails, the next utterance must still work. Judge the result by time to usable text, including corrections.
 
-[Interaction contracts](mac-dictation-spec.md#s10) · [Product brief](product-brief.md) · [Detailed specification](mac-dictation-spec.md) · [Acceptance register](../verification/mac-acceptance-register.csv)
+[Interaction contracts](mac-dictation-spec.md#s10) · [Product brief](product-brief.md) · [Detailed specification](mac-dictation-spec.md) · [Acceptance register](mac-acceptance-register.csv)
 
 [Capabilities](#scope) · [Full settings design](#settings) · [Delivery plan](#delivery) · [Evidence](#evidence) · [Open decisions](#open-questions)
 
@@ -32,7 +32,7 @@
 
 ## 2. Settings across the full product
 
-See [Cross-Platform Settings Mockup](../design/mac-dictation-adaptive-settings.png). Dictation is the home screen; Writing Tools, Personal Dictionary, Personalization & Sync, Privacy, and Connections live in dedicated sub-destinations. First use, temporary results, and sample scenarios stay outside the settings hierarchy.
+See [Cross-Platform Settings Mockup](design/mac-dictation-adaptive-settings.png). Dictation is the home screen; Writing Tools, Personal Dictionary, Personalization & Sync, Privacy, and Connections live in dedicated sub-destinations. First use, temporary results, and sample scenarios stay outside the settings hierarchy.
 
 **A small home screen with a clear route to every important choice.** The three everyday controls stay together. Other capabilities have an entry point when they are useful. A feature can be automatic, an action, an optional setting or a safety rule. Only a lasting preference needs a control.
 
@@ -136,9 +136,9 @@ These are destinations within one settings design. Omit unavailable features. Ke
 
 ## 4. Evidence behind the map
 
-**Model choice.** Review the [competitive landscape](../research/competitive-landscape.md) and [architecture decisions](../architecture/decisions.md). Compare Handy, Spokenly, OpenWhispr, Type4Me and Shandianshuo on provider changes, streaming support, retained vocabulary and text-only consent. Audio stays on device. The initial Mac delivery scope remains unchanged.
+**Model choice.** Review the [competitive landscape](../comparable.md) and [architecture decisions](../../README.md). Compare Handy, Spokenly, OpenWhispr, Type4Me and Shandianshuo on provider changes, streaming support, retained vocabulary and text-only consent. Audio stays on device. The initial Mac delivery scope remains unchanged.
 
-**Direct Mac benchmark.** [Google AI Edge Eloquent](../research/google-eloquent-review.md) covers local dictation, customizable activation and voice-driven text editing. Measure correction-free insertion of mixed Chinese and English, retention of names and negation, and recovery after a focus change. No head-to-head score is available. Evaluate keyboard coverage and source availability separately.
+**Direct Mac benchmark.** [Google AI Edge Eloquent](google-eloquent-review.md) covers local dictation, customizable activation and voice-driven text editing. Measure correction-free insertion of mixed Chinese and English, retention of names and negation, and recovery after a focus change. No head-to-head score is available. Evaluate keyboard coverage and source availability separately.
 
 
 <a id="r1"></a>
@@ -149,7 +149,7 @@ These are destinations within one settings design. Omit unavailable features. Ke
 
 **Decision.** Keep the three frequent choices together. Reveal tools in context and separate enduring preferences from one-time setup. Seeing a control in another product establishes precedent. Whether new users can complete the task unaided still needs testing.
 
-[Settings walkthrough](mac-dictation-spec.md) · [Control-by-control comparison](../research/mac-settings-study.md) · [Competitive landscape](../research/competitive-landscape.md)
+[Settings walkthrough](mac-dictation-spec.md) · [Control-by-control comparison](mac-settings-study.md) · [Competitive landscape](../comparable.md)
 
 <a id="r2"></a>
 
@@ -245,7 +245,7 @@ In a separate OpenWhispr comparison, one model corrected the English while trans
 
 **Decision.** Keep the Mac architecture for V1. Before choosing an iOS or Android base, demonstrate typing, dictating and editing in the same field on each real device. Measure app switches, first-word loss and recovery after interruptions. Keep a unified input method as the long-term direction.
 
-[Cross-platform source review](../architecture/cross-platform-review.md) · [Architecture decisions](../architecture/decisions.md) · [Competitive landscape](../research/competitive-landscape.md)
+[Cross-platform source review](cross-platform-review.md) · [Architecture decisions](../../README.md) · [Competitive landscape](../comparable.md)
 
 ## 5. Decisions for the next review
 
@@ -253,4 +253,4 @@ In a separate OpenWhispr comparison, one model corrected the English while trans
 2. **Which optional features deserve to ship?** Check whether users prefer seeing words early enough to tolerate revisions. Disable an unreliable preview independently of basic dictation.
 3. **When should writing assistance begin?** Collect examples where correct recognition still leaves meaningful editing work. Use those examples to choose the first reversible transformation.
 
-[Review the release criteria](mac-dictation-spec.md#s8) · [Open the acceptance register](../verification/mac-acceptance-register.csv)
+[Review the release criteria](mac-dictation-spec.md#s8) · [Open the acceptance register](mac-acceptance-register.csv)

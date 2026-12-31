@@ -41,4 +41,4 @@ The installed sidebar showed General, History, Models, Advanced, Post Process an
 
 5. On a keyboard whose Fn key is unavailable, choose a different gesture, verify it without audio, change it and restart. Success means the saved gesture works and ordinary typing still behaves as expected.
 
-[Return to the product specification](../product/mac-dictation-spec.md)
+[Return to the product specification](mac-dictation-spec.md)

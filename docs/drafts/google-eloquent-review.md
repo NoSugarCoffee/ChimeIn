@@ -52,4 +52,4 @@ The [official Mac download](https://dl.google.com/eloquent-mac/eloquent_mac.dmg)
 
 ---
 
-**Related:** [Product Brief](../product/product-brief.md) · [Feature Map](../product/feature-map.md) · [Mac Dictation Spec](../product/mac-dictation-spec.md) · [Competitive Landscape](competitive-landscape.md)
+**Related:** [Product Brief](product-brief.md) · [Feature Map](feature-map.md) · [Mac Dictation Spec](mac-dictation-spec.md) · [Competitive Landscape](../comparable.md)

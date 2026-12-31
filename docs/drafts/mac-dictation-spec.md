@@ -6,7 +6,7 @@
 
 **The next deliverable is a Mac build that the owner can install, use and upgrade without engineering help.** A person writing mostly in Chinese should be able to dictate a message with English names and technical terms, keep typing at the same caret and decide when to send it.
 
-[Read the interaction contracts](#s10) · [UI Concept Mockup](../design/mac-dictation-adaptive.png)
+[Read the interaction contracts](#s10) · [UI Concept Mockup](design/mac-dictation-adaptive.png)
 
 **For review** — Review the interaction contracts and prototype before authorizing the implementation run. Engineering can proceed without individual feature approvals once that run is authorized. Public release, remote publication and mobile development have separate decisions.
 
@@ -47,9 +47,9 @@ The development machine, its keyboard, the chat apps used in trials and its save
 
 ## 02　Scope and product references
 
-**Model choice.** Review the [competitive landscape](../research/competitive-landscape.md) and [architecture decisions](../architecture/decisions.md). Compare Handy, Spokenly, OpenWhispr, Type4Me and Shandianshuo on provider changes, streaming support, retained vocabulary and text-only consent. Audio stays on device. The initial Mac delivery scope remains unchanged.
+**Model choice.** Review the [competitive landscape](../comparable.md) and [architecture decisions](../../README.md). Compare Handy, Spokenly, OpenWhispr, Type4Me and Shandianshuo on provider changes, streaming support, retained vocabulary and text-only consent. Audio stays on device. The initial Mac delivery scope remains unchanged.
 
-**Product baseline.** Compare the private candidate with [Google AI Edge Eloquent for Mac](../research/google-eloquent-review.md) in Chrome and Feishu. Score faithful text at the intended caret, edits required, duplicate or misplaced writes and clipboard changes after failure. Record unprocessed and polished results separately. A model-only benchmark cannot establish an end-to-end advantage.
+**Product baseline.** Compare the private candidate with [Google AI Edge Eloquent for Mac](google-eloquent-review.md) in Chrome and Feishu. Score faithful text at the intended caret, edits required, duplicate or misplaced writes and clipboard changes after failure. Record unprocessed and polished results separately. A model-only benchmark cannot establish an end-to-end advantage.
 
 
 **Core release** — Apple Silicon, macOS 14 deployment target. One recommended local recognizer, customizable push-to-talk and hands-free shortcuts, microphone selection, native menu bar, practice, safe delivery and short-lived recovery. Feishu chat, Chrome text areas and TextEdit are representative release tests. Any editor with compatible capabilities should work.
@@ -86,7 +86,7 @@ The development machine, its keyboard, the chat apps used in trials and its save
 
 ### What we learned from the installed Mac apps
 
-The following is a local UI inspection of Doubao IME 1.2.1 and Handy 0.10.3. It describes the controls visible in those builds. The comparison does not establish their internal behavior, defaults on a clean account or relative recognition accuracy. [Inspection notes](../research/mac-settings-study.md)
+The following is a local UI inspection of Doubao IME 1.2.1 and Handy 0.10.3. It describes the controls visible in those builds. The comparison does not establish their internal behavior, defaults on a clean account or relative recognition accuracy. [Inspection notes](mac-settings-study.md)
 
 | User need | Doubao IME | Handy | Decision for this release |
 |---|---|---|---|
@@ -126,7 +126,7 @@ The 0.5.4 shortcut picker is limited to left Shift, right Shift and Fn. The buil
 
 ### Settings layout
 
-See [Cross-Platform Settings Mockup](../design/mac-dictation-adaptive-settings.png). Dictation is the home page. Writing Tools, Personal Dictionary, Personalization and Sync, Privacy and Connections have separate destinations. Keyboard and Languages appears on phones.
+See [Cross-Platform Settings Mockup](design/mac-dictation-adaptive-settings.png). Dictation is the home page. Writing Tools, Personal Dictionary, Personalization and Sync, Privacy and Connections have separate destinations. Keyboard and Languages appears on phones.
 
 A saved preference applies to the next session. Try Dictation opens a sample field with the current choices and returns to the originating page. Keep setup, recovery and download management outside the preference list. When real-time text is enabled, the client determines where it appears. Show each partial once, at the caret when safe or in the capsule otherwise.
 
@@ -184,7 +184,7 @@ Compare glass vs. solid materials over a textured background. Drag the enlarged 
 - **Finishing** keeps the short capsule for the first 160 ms. If work remains, expand toward 154 × 34 points with a spinner and a concise stage label. Never narrow an existing longer caption. A fast result skips expansion. Collapse over about 0.52 seconds without flashing an empty box or returning to idle dots.
 - **Accessibility** preserves contrast, clear state labels and keyboard navigation. Reduce Motion removes travel and expansion without hiding the state. No overlay may steal focus or delay the next recording.
 
-[UI Concept Mockup](../design/mac-dictation-adaptive.png)
+[UI Concept Mockup](design/mac-dictation-adaptive.png)
 
 ## 04　One utterance, one destination
 
@@ -335,7 +335,7 @@ At each checkpoint, share the runnable build or test log, the exact user task th
 
 ## 08　Release decision and evidence
 
-[English acceptance register](../verification/mac-acceptance-register.csv) · [Settings research](../research/mac-settings-study.md)
+[English acceptance register](mac-acceptance-register.csv) · [Settings research](mac-settings-study.md)
 
 **Baseline coverage** — The 80 original cases contain 13 recorded passes, 5 partial results and 62 unrun cases across several builds. The English register preserves those IDs and adds 40 checks. M107–M114 cover candidate interactions. M115–M120 are later product tests and do not gate the Mac candidate. Every candidate field starts unverified. Historical results guide prioritization and cannot certify a different build.
 
@@ -422,13 +422,13 @@ A connection describes a service the user can reach. Add, test, change or remove
 
 A keyboard must support Pinyin, English and voice in one editing flow. Retain only the semantics of start, partial, final, cancel, capability and receipt across platforms. Android owns its input service and editor connection. iOS must prove the containing app and extension can start recording, return to the correct field and recover after interruption. Prototype “type → dictate → edit” on each real device before choosing a keyboard base, local model or service. No shared desktop process model is assumed.
 
-**Reference material.** [Cross-platform source review](../architecture/cross-platform-review.md) · [Architecture decisions](../architecture/decisions.md) · [Competitive landscape](../research/competitive-landscape.md). These materials supply evidence. This document defines the proposed implementation scope.
+**Reference material.** [Cross-platform source review](cross-platform-review.md) · [Architecture decisions](../../README.md) · [Competitive landscape](../comparable.md). These materials supply evidence. This document defines the proposed implementation scope.
 
 <a id="s10"></a>
 
 ## 10　Detailed product and UX contracts
 
-**Review the experience** · [UI Concept Mockup](../design/mac-dictation-adaptive.png) · [Settings Mockup](../design/mac-dictation-adaptive-settings.png) · [Acceptance cases](../verification/mac-acceptance-register.csv)
+**Review the experience** · [UI Concept Mockup](design/mac-dictation-adaptive.png) · [Settings Mockup](design/mac-dictation-adaptive-settings.png) · [Acceptance cases](mac-acceptance-register.csv)
 
 The product goal, privacy boundary and non-goals apply to every surface. These contracts describe proposed behavior. The section links below open a local design simulation. The Chinese labels are shipping-copy candidates. The prototype uses sample text, a simulated clock for capture, mock device and permission states, and no network. Its results cannot certify hardware, OS permissions, inference, retention or delivery to an external app.
 
