@@ -2,59 +2,57 @@
 
 **Snapshot:** December 2026
 
-This document distills our competitive, open-source, and local benchmark research into one side-by-side comparable: **who does what well, where existing tools break real workflows, and where ChimeIn has room to outperform them.**
+This comparable groups real contenders by **architecture model**—**one product per row**—so it is immediately clear who competes directly on model freedom, who sets the Chinese UX bar, where each one clashes with our habits, and where ChimeIn has room to outperform them.
 
 ---
 
-## 1. What We Researched (4 Tracks)
+## 1. Direct Competitors: Model-Agnostic / BYOK Tools
 
-1. **Big-Tech IMEs & Voice Apps** — Google AI Edge Eloquent, WeChat IME, Doubao IME, Qianwen IME, Tencent Chatterfly, NetEase Youdao Bug, and Feishu native voice → *to identify the UX ceiling and see where vendors lock users in.*
-2. **Model-Agnostic / BYOK Tools** — Spokenly, Handy, OpenWhispr, and Shandianshuo → *to see how far existing "swap-your-own-model" voice tools have gone.*
-3. **Open-Source Cross-Platform Codebases** — Handy, OpenWhispr, MSIME, and UTUVO Type → *to verify whether any single open-source base covers macOS + iOS + Android cleanly (conclusion: none does today).*
-4. **Hands-On Local Benchmarks** — 20-utterance Chinese-English mixed speech, English grammar cleanup, Smart Organization, and host-editor insertion (TextEdit, Chrome, Feishu) → *to locate the real friction points (dropped English terms, wrong-field writes on focus change, clipboard takeover, and blocking error states).*
+These tools let users swap ASR and/or text-processing models and bring their own API keys—our direct rivals in the "Orca for voice input" space.
 
----
-
-## 2. Feature Comparable Matrix (8 Real Contenders)
-
-> Legend: `Yes` = verified in docs/package/source · `Partial / Unverified` = claimed or constrained, needs live test · `No` = absent or blocked by product model.
-
-| Contender | Swap Models / BYOK | Offline Local | Chinese-English Mixed Speech | Safe Insertion (No Clipboard Hijack / Focus-Safe) | Desktop + Mobile Continuity | Open Source | Where It Wins (Bar to Match) | Where It Breaks Habits / Room to Beat |
+| Product (Maker) | Swap Models / BYOK | Offline Local | Chinese-English Mixed Speech | Safe Insertion (Focus-Safe / No Clipboard Hijack) | Desktop + Mobile | Open Source | Where It Wins (Bar to Match) | Where It Breaks Habits / Room to Beat |
 |---|---|---|---|---|---|---|---|---|
-| **[Google Eloquent](https://developers.google.com/edge/eloquent)** | No (locked to Gemma / Gemini) | Yes | Partial (Chinese added in `1.4.2`, mixed unverified) | Partial (Mac `1.6.3` copies to clipboard on failure) | No (iOS keyboard forthcoming; no Android) | No | **Free** + local Gemma 4 12B Voice Edit + auto personal dictionary | **Zero model choice / no BYOK**; failure overwrites clipboard; incomplete mobile story; not tuned for Chinese bilingual workflows |
-| **[Spokenly](https://spokenly.app/docs/models)** | Yes (ASR & LLM split; multi-API + Ollama) | Yes | Partial (Western-first; mixed unverified) | Unverified | No (no Chinese Pinyin mobile keyboard) | No | **Closest to "Voice Orca"**: clean Dictation vs. AI Processing split + per-app Modes | Closed source; not Chinese-first; domestic host apps (e.g., Feishu) and mobile Chinese typing unaddressed |
-| **[Handy](https://github.com/cjpais/Handy)** | Yes (local catalog + OpenAI/Anthropic post-process) | Yes | Yes (catalog includes Qwen3-ASR & Fun-ASR) | Partial (paste/clipboard oriented) | No (desktop only) | Yes (MIT) | **Strongest open local engine base**: process-isolated worker + strong Chinese ASR models | Rough developer-tool UX (sprawling settings, no inline caret preview, rough insertion/recovery); zero mobile apps |
-| **[OpenWhispr](https://github.com/OpenWhispr/openwhispr)** | Yes (local + cloud + BYOK) | Yes | Partial (mobile Android lacks local Chinese) | Unverified | Partial (iOS keyboard + Android floating mic) | Yes (MIT) | Clean multi-provider registry and model-specific prompt profiles | Heavy Electron desktop shell; mixed mobile ratings (`3.6★` US App Store); Android floating mic feels bolted on |
-| **[Shandianshuo](https://shandianshuo.cn/privacy-first)** | Yes (multi-model + BYOK) | Yes | Yes (Chinese-first) | Unverified | No (lacks unified 3-platform IME) | No | Rare domestic tool positioning around privacy + model choice | Closed black box; cross-platform cohesion and host insertion safety unverified |
-| **WeChat / Doubao / Qianwen IME** | No (locked to vendor stack) | Partial (offline vs. cloud boundaries opaque) | Yes (strong) | Yes (inline real-time preview benchmark) | Yes (full 3-platform Pinyin + voice) | No | **UX benchmark** for Chinese code-switching, inline captions, and seamless mobile typing | **Zero model freedom / no BYOK**; opaque privacy/data routing; bundled IME bloat |
-| **[Chatterfly](https://chatterfly.tencent.com/) / [Youdao Bug](https://bug.youdao.com/)** | No (locked to vendor stack) | Partial | Yes (strong) | Yes (built for domestic apps) | Yes (multi-platform + shared lexicon) | No | Product shape closest to unified voice + typing + shared dictionary | Completely closed vendor ecosystems; zero model or data sovereignty |
-| **Feishu Native Voice** | No (Feishu-only) | No | Yes (colleague names & hotwords) | Yes (native in-app) | Feishu-only | No | Zero friction inside Feishu with org-aware name recognition | **Trapped inside one app** — useless in Chrome, IDEs, Terminal, Notes, or WeChat |
+| **[Spokenly](https://spokenly.app/docs/models)** (Indie) | Yes (ASR & LLM split; multi-API + Ollama) | Yes | Partial (Western-first; mixed unverified) | Unverified | No (no Chinese Pinyin mobile keyboard) | No | **Closest architecture to "Voice Orca"**: separate Dictation vs. AI Processing layers + per-app Modes | Closed source; not Chinese-first; domestic host apps and mobile Chinese typing unaddressed |
+| **[Handy](https://github.com/cjpais/Handy)** (OSS) | Yes (local catalog + OpenAI/Anthropic post-process) | Yes | Yes (catalog includes Qwen3-ASR & Fun-ASR) | Partial (paste/clipboard oriented) | No (desktop only) | Yes (MIT) | **Strongest open local engine base**: process-isolated worker + strong Chinese ASR models | Rough developer-tool UX (sprawling settings, no inline caret preview, rough recovery); no mobile apps |
+| **[OpenWhispr](https://github.com/OpenWhispr/openwhispr)** (OSS) | Yes (local + cloud + BYOK) | Yes | Partial (Android lacks local Chinese) | Unverified | Partial (iOS keyboard + Android floating mic) | Yes (MIT) | Clean multi-provider registry and model-specific prompt profiles | Heavy Electron desktop shell; mixed mobile ratings (`3.6★` US App Store); Android floating mic feels bolted on |
+| **[Shandianshuo](https://shandianshuo.cn/privacy-first)** (Indie) | Yes (multi-model + BYOK) | Yes | Yes (Chinese-first) | Unverified | No (no unified 3-platform IME) | No | Rare domestic tool focused on privacy + configurable models | Closed black box; cross-platform cohesion and host insertion safety unverified |
+
+---
+
+## 2. UX Benchmarks: Vendor-Locked Ecosystems
+
+These products lock users into one company's models and cloud rules (zero BYOK), but set the bar for local polish, Chinese code-switching, and cross-platform typing.
+
+| Product (Company) | Swap Models / BYOK | Offline Local | Chinese-English Mixed Speech | Safe Insertion (Focus-Safe / No Clipboard Hijack) | Desktop + Mobile | Open Source | Where It Wins (Bar to Match) | Where It Breaks Habits / Room to Beat |
+|---|---|---|---|---|---|---|---|---|
+| **[AI Edge Eloquent](https://developers.google.com/edge/eloquent)** (Google) | No (Gemma / Gemini only) | Yes | Partial (Chinese added in `1.4.2`; mixed unverified) | Partial (Mac `1.6.3` copies to clipboard on failure) | No (iOS keyboard forthcoming; no Android) | No | **Free** + local Gemma 4 12B Voice Edit + auto personal dictionary | **No BYOK or model choice**; failure overwrites clipboard; incomplete mobile story; not tuned for Chinese bilingual work |
+| **[WeChat IME](https://z.weixin.qq.com/web/change-log/144)** (Tencent) | No (Tencent only) | Partial | Yes (strong) | Yes (Mac `2.0` inline real-time benchmark) | Yes (full 3-platform Pinyin + voice) | No | **Inline preview & Chinese code-switching UX benchmark**; seamless voice + Pinyin | **Zero model freedom / no BYOK**; opaque privacy boundaries; bundled full-IME bloat |
+| **[Doubao IME](https://ime.doubao.com/pc)** (ByteDance) | No (ByteDance only) | Partial (offline/cloud split opaque) | Yes (strong) | Yes (native IME integration) | Yes (full 3-platform Pinyin + voice) | No | Strong Chinese mixed speech, Smart Organization, and everyday convenience | **Zero model freedom / no BYOK**; opaque cloud data path; locked to ByteDance ecosystem |
+| **[Youdao Bug](https://bug.youdao.com/)** (NetEase) | No (Youdao only) | No (audio uploaded to Youdao cloud in memory) | Yes (strong) | Yes (built for domestic apps) | Yes (4 platforms + shared voice/Pinyin lexicon) | No | Closest product shape to unified cross-platform voice + Pinyin + shared dictionary | **Cloud-dependent audio upload**; account required; zero BYOK or local model option |
+
+*(Alibaba Qianwen IME and Tencent Chatterfly follow the same vendor-locked pattern as Group 2 and are omitted to keep the matrix concise.)*
 
 ---
 
 ## 3. Where ChimeIn Has Room to Win
 
-The market splits cleanly down the middle—and neither half satisfies demanding bilingual users:
+Looking across both groups exposes a clear split:
 
-- **Big-tech tools** (*WeChat, Doubao, Chatterfly, Google Eloquent*) feel polished, but **lock you into one vendor's models and opaque data rules**.
-- **Model-agnostic tools** (*Spokenly, Handy, OpenWhispr*) give you model freedom, but **fail on everyday Chinese habits and native polish**—either closed/Western-first, rough developer UX, heavy Electron shells, or fragmented mobile experiences.
+- **Group 1 (Model-Agnostic Tools)** gives you model freedom, but none nails everyday Chinese bilingual habits, native macOS feel, safe insertion, and mobile continuity together.
+- **Group 2 (Vendor-Locked Ecosystems)** nails Chinese UX and mobile typing, but strips away model choice, BYOK, offline guarantees, and transparency.
 
-ChimeIn's opportunity is combining **four things no single contender gets right together**:
+ChimeIn's wedge is combining **four things neither group delivers together**:
 
-1. **Model Freedom Without Setup Pain ("Voice Orca")**
-   Zero-config offline start out of the box; full separation of **Speech Recognition (ASR)** and **Text Processing (LLM)** for power users, with BYOK and explicit per-feature cloud consent (no silent cloud fallback).
-2. **Chinese-First Mixed-Language Fidelity**
-   Preserve English technical terms, names, numbers, and negation in bilingual speech instead of over-editing, dropping terms, or forcing manual language switches.
-3. **Habit-Respecting Insertion & Recovery**
-   Work cleanly alongside your existing keyboard/IME. Never hijack the clipboard on failure, never write into the wrong window after a focus change, and never block the next utterance when a prior draft fails.
-4. **Native, Lightweight & Transparent**
-   A fast native desktop experience (no Electron bloat) with open, inspectable privacy boundaries—and a clear path toward unified voice + typing on mobile.
+1. **Model Freedom Without Setup Pain ("Voice Orca")** — Zero-config offline start out of the box; full separation of **Speech Recognition (ASR)** and **Text Processing (LLM)** for power users, with BYOK and explicit per-feature cloud consent (no silent cloud fallback).
+2. **Chinese-First Mixed-Language Fidelity** — Preserve English technical terms, names, numbers, and negation in bilingual speech without over-editing or forcing manual language switches.
+3. **Habit-Respecting Insertion & Recovery** — Work cleanly alongside your existing keyboard/IME. Never hijack the clipboard on failure, never write into the wrong window after a focus change, and never block the next utterance when a prior draft fails.
+4. **Native, Lightweight & Transparent** — Fast native desktop experience (no Electron bloat) with open, inspectable privacy boundaries—and a clean path toward unified voice + typing on mobile.
 
 ---
 
-## 4. Next Decisive Check (Before Heavy Build-Out)
+## 4. Next Decisive Check
 
-Skip broad 80-app checklists. Run one focused live test across **5 benchmarks** (**Google Eloquent, Spokenly, Handy, WeChat IME, Feishu Voice**) on the same 20–30 bilingual utterances in **Feishu** and **Chrome**:
+Run one focused live test across **5 benchmarks** (**Spokenly, Handy, Google Eloquent, WeChat IME, Doubao IME**) on the same 20–30 bilingual utterances in real target editors (Chrome and Feishu):
 
 1. **Accuracy:** English term retention, names, numbers, and preserved negation (raw ASR vs. post-processed).
 2. **Insertion & failure hygiene:** Mid-sentence dictation + focus switch mid-recording → verify zero wrong-field writes, zero duplicate commits, and untouched clipboard.
