@@ -1,0 +1,229 @@
+//! Pure dictation session state machine.
+//!
+//! Every session owns a monotonically increasing `SessionId` and at most one
+//! write permit. All timing is driven by explicit `Instant` parameters so every
+//! transition, deadline, and race can be tested deterministically.
+
+use std::time::{Duration, Instant};
+
+pub const WRITE_PERMIT_LIMIT: Duration = Duration::from_secs(5);
+pub const INITIAL_SILENCE_LIMIT: Duration = Duration::from_secs(5);
+pub const DURATION_WARNING_AT: Duration = Duration::from_secs(50);
+pub const MAX_RECORDING_DURATION: Duration = Duration::from_secs(60);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StopReason {
+    UserRelease,
+    DurationCap,
+    MicDisconnected,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Stage {
+    Idle,
+    Recording,
+    Stopping(StopReason),
+    Transcribing(StopReason),
+    AwaitingReceipt { text: String, draft_only: bool },
+}
+
+#[derive(Debug)]
+pub struct SessionEngine {
+    id: u64,
+    stage: Stage,
+    stopped_at: Option<Instant>,
+}
+
+impl Default for SessionEngine {
+    fn default() -> Self {
+        Self {
+            id: 0,
+            stage: Stage::Idle,
+            stopped_at: None,
+        }
+    }
+}
+
+impl SessionEngine {
+    pub fn id(&self) -> u64 {
+        self.id
+    }
+
+    pub fn active(&self) -> bool {
+        !matches!(self.stage, Stage::Idle)
+    }
+
+    pub fn recording(&self) -> bool {
+        matches!(self.stage, Stage::Recording)
+    }
+
+    pub fn awaiting_receipt(&self) -> bool {
+        matches!(self.stage, Stage::AwaitingReceipt { .. })
+    }
+
+    pub fn accepts_audio(&self, id: u64) -> bool {
+        self.id == id && self.active() && !self.awaiting_receipt()
+    }
+
+    pub fn begin(&mut self) -> Option<u64> {
+        if self.active() {
+            return None;
+        }
+        self.id += 1;
+        self.stage = Stage::Recording;
+        self.stopped_at = None;
+        Some(self.id)
+    }
+
+    pub fn stop(&mut self, reason: StopReason, now: Instant) -> bool {
+        if !self.recording() {
+            return false;
+        }
+        self.stopped_at = Some(now);
+        self.stage = Stage::Stopping(reason);
+        true
+    }
+
+    pub fn finishing(&mut self, now: Instant) -> bool {
+        let reason = match self.stage {
+            Stage::Recording => StopReason::UserRelease,
+            Stage::Stopping(r) => r,
+            _ => return false,
+        };
+        self.stopped_at.get_or_insert(now);
+        self.stage = Stage::Transcribing(reason);
+        true
+    }
+
+    pub fn is_draft_only(&self) -> bool {
+        matches!(
+            self.stage,
+            Stage::Stopping(StopReason::DurationCap)
+                | Stage::Transcribing(StopReason::DurationCap)
+                | Stage::AwaitingReceipt {
+                    draft_only: true,
+                    ..
+                }
+        )
+    }
+
+    pub fn remaining(&self, now: Instant) -> Duration {
+        self.stopped_at
+            .map_or(WRITE_PERMIT_LIMIT, |t| WRITE_PERMIT_LIMIT.saturating_sub(now.saturating_duration_since(t)))
+    }
+
+    /// Consumes `Transcribing` and enters `AwaitingReceipt`.
+    /// Returns `(text, draft_only)` on the first final transcript only.
+    pub fn submit(&mut self, text: String) -> Option<(&str, bool)> {
+        let reason = match self.stage {
+            Stage::Transcribing(r) => r,
+            _ => return None,
+        };
+        let draft_only = reason == StopReason::DurationCap;
+        self.stage = Stage::AwaitingReceipt { text, draft_only };
+        match &self.stage {
+            Stage::AwaitingReceipt { text, draft_only } => Some((text.as_str(), *draft_only)),
+            _ => None,
+        }
+    }
+
+    /// Completes the session on a matching terminal host receipt or expiry.
+    pub fn ack(&mut self, id: u64) -> Option<(String, bool)> {
+        if self.id != id || !self.awaiting_receipt() {
+            return None;
+        }
+        match std::mem::replace(&mut self.stage, Stage::Idle) {
+            Stage::AwaitingReceipt { text, draft_only } => Some((text, draft_only)),
+            _ => None,
+        }
+    }
+
+    /// Cancels any session before a write has been dispatched to the host.
+    /// Once `AwaitingReceipt`, returns `false` so callers wait for real evidence
+    /// rather than falsely claiming rollback.
+    pub fn cancel(&mut self) -> bool {
+        if !self.accepts_audio(self.id) {
+            return false;
+        }
+        self.stage = Stage::Idle;
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn final_requests_exactly_one_write_and_waits_for_receipt() {
+        let t0 = Instant::now();
+        let mut s = SessionEngine::default();
+        let id = s.begin().expect("begin");
+        assert!(s.stop(StopReason::UserRelease, t0));
+        assert!(!s.stop(StopReason::UserRelease, t0));
+        assert!(s.finishing(t0));
+        assert!(!s.finishing(t0));
+        assert_eq!(s.submit("3 PM".into()), Some(("3 PM", false)));
+        assert_eq!(s.submit("duplicate".into()), None);
+        assert!(s.begin().is_none());
+        assert!(!s.accepts_audio(id));
+        assert_eq!(s.ack(id), Some(("3 PM".into(), false)));
+        assert!(s.ack(id).is_none());
+        assert!(s.begin().is_some());
+    }
+
+    #[test]
+    fn cancellation_prevents_late_audio_and_stale_receipts() {
+        let t0 = Instant::now();
+        let mut s = SessionEngine::default();
+        let id1 = s.begin().unwrap();
+        assert!(s.finishing(t0));
+        assert!(s.cancel());
+        assert!(s.submit("late".into()).is_none());
+        let id2 = s.begin().unwrap();
+        assert!(!s.accepts_audio(id1));
+        assert!(s.finishing(t0));
+        assert_eq!(s.submit("new".into()), Some(("new", false)));
+        assert!(s.ack(id1).is_none());
+        assert_eq!(s.ack(id2), Some(("new".into(), false)));
+    }
+
+    #[test]
+    fn cancellation_in_flight_does_not_claim_rollback() {
+        let t0 = Instant::now();
+        let mut s = SessionEngine::default();
+        let id = s.begin().unwrap();
+        s.finishing(t0);
+        s.submit("check".into());
+        assert!(!s.cancel());
+        assert!(s.begin().is_none());
+        assert!(s.awaiting_receipt());
+        assert_eq!(s.ack(id), Some(("check".into(), false)));
+    }
+
+    #[test]
+    fn release_sets_the_only_write_deadline() {
+        let t0 = Instant::now();
+        let mut s = SessionEngine::default();
+        s.begin().unwrap();
+        assert!(s.stop(StopReason::UserRelease, t0));
+        let t_late = t0 + WRITE_PERMIT_LIMIT;
+        assert!(s.finishing(t_late));
+        assert!(s.remaining(t_late).is_zero());
+        assert!(s.cancel());
+        s.begin().unwrap();
+        assert_eq!(s.remaining(t_late), WRITE_PERMIT_LIMIT);
+    }
+
+    #[test]
+    fn duration_cap_marks_session_draft_only() {
+        let t0 = Instant::now();
+        let mut s = SessionEngine::default();
+        let id = s.begin().unwrap();
+        assert!(s.stop(StopReason::DurationCap, t0));
+        assert!(s.is_draft_only());
+        assert!(s.finishing(t0));
+        assert_eq!(s.submit("long speech".into()), Some(("long speech", true)));
+        assert_eq!(s.ack(id), Some(("long speech".into(), true)));
+    }
+}

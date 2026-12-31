@@ -1,0 +1,276 @@
+//! Versioned local preferences and shortcut binding validation (M93-M102).
+
+use anyhow::{bail, Context, Result};
+use serde::{Deserialize, Serialize};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
+
+pub const PREFERENCES_SCHEMA_VERSION: u32 = 1;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ShortcutKind {
+    SoloModifier,
+    FunctionKey,
+    Chord,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ShortcutBinding {
+    pub kind: ShortcutKind,
+    /// macOS virtual key code (e.g., 56 = Left Shift, 60 = Right Shift, 63 = Fn).
+    pub key_code: u16,
+    /// Bitmask of required modifiers (Shift=1, Control=2, Option=4, Command=8, Function=16).
+    pub modifier_mask: u32,
+    /// Optional side for solo modifiers ("left" / "right").
+    pub side: Option<String>,
+    /// Human-readable display label (rebuilt from current keyboard layout when displayed).
+    pub label: String,
+}
+
+impl ShortcutBinding {
+    pub fn left_shift() -> Self {
+        Self {
+            kind: ShortcutKind::SoloModifier,
+            key_code: 56,
+            modifier_mask: 1,
+            side: Some("left".into()),
+            label: "Left ⇧ Shift".into(),
+        }
+    }
+
+    pub fn right_shift() -> Self {
+        Self {
+            kind: ShortcutKind::SoloModifier,
+            key_code: 60,
+            modifier_mask: 1,
+            side: Some("right".into()),
+            label: "Right ⇧ Shift".into(),
+        }
+    }
+
+    pub fn fn_key() -> Self {
+        Self {
+            kind: ShortcutKind::SoloModifier,
+            key_code: 63,
+            modifier_mask: 16,
+            side: None,
+            label: "Fn (🌐)".into(),
+        }
+    }
+
+    /// Validates that a candidate binding is legal (M97).
+    /// Rejects Return (36), Esc (53), Tab (48), unmodified text keys, and reserved macOS chords.
+    pub fn validate(&self) -> Result<()> {
+        const VK_RETURN: u16 = 36;
+        const VK_TAB: u16 = 48;
+        const VK_SPACE: u16 = 49;
+        const VK_ESC: u16 = 53;
+        const VK_Q: u16 = 12;
+        const VK_W: u16 = 13;
+        const VK_C: u16 = 8;
+        const VK_V: u16 = 9;
+        const VK_X: u16 = 7;
+        const VK_Z: u16 = 6;
+
+        if matches!(self.key_code, VK_RETURN | VK_ESC) {
+            bail!("Return and Escape cannot be bound as dictation shortcuts");
+        }
+        match self.kind {
+            ShortcutKind::SoloModifier => {
+                if self.modifier_mask == 0 {
+                    bail!("Solo modifier requires a modifier flag");
+                }
+            }
+            ShortcutKind::FunctionKey => {
+                // macOS F1-F20 key codes
+                let is_fn = matches!(
+                    self.key_code,
+                    122 | 120 | 99 | 118 | 96 | 97 | 98 | 100 | 101 | 109 | 103 | 111
+                        | 105 | 107 | 113 | 106 | 64 | 79 | 80 | 90
+                );
+                if !is_fn {
+                    bail!("Unmodified non-function key cannot be bound");
+                }
+            }
+            ShortcutKind::Chord => {
+                if self.modifier_mask == 0 {
+                    bail!("Unmodified text-producing keys cannot be bound");
+                }
+                // Reject universal Cmd+Q/W/C/V/X/Z/Tab/Space
+                let cmd_only = self.modifier_mask == 8;
+                if cmd_only
+                    && matches!(
+                        self.key_code,
+                        VK_Q | VK_W | VK_C | VK_V | VK_X | VK_Z | VK_TAB | VK_SPACE
+                    )
+                {
+                    bail!("Reserved system shortcut cannot be bound");
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub fn conflicts_with(&self, other: &Self) -> bool {
+        self.key_code == other.key_code
+            && self.modifier_mask == other.modifier_mask
+            && self.side == other.side
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Preferences {
+    pub schema_version: u32,
+    pub selected_model_id: String,
+    pub live_preview: bool,
+    pub hold_shortcut: Option<ShortcutBinding>,
+    pub hands_free_shortcut: Option<ShortcutBinding>,
+    /// `None` follows macOS System default input device.
+    pub microphone_id: Option<String>,
+    pub onboarding_completed: bool,
+}
+
+impl Default for Preferences {
+    fn default() -> Self {
+        Self {
+            schema_version: PREFERENCES_SCHEMA_VERSION,
+            selected_model_id: crate::registry::QWEN_MODEL_ID.into(),
+            live_preview: false,
+            hold_shortcut: None,
+            hands_free_shortcut: None,
+            microphone_id: None,
+            onboarding_completed: false,
+        }
+    }
+}
+
+impl Preferences {
+    pub fn default_path() -> Result<PathBuf> {
+        let home = PathBuf::from(std::env::var_os("HOME").context("HOME is not set")?);
+        Ok(home.join("Library/Application Support/com.chimein.macos/preferences.json"))
+    }
+
+    pub fn load(path: &Path) -> Result<Self> {
+        if !path.is_file() {
+            return Ok(Self::default());
+        }
+        let raw = fs::read_to_string(path)?;
+        let prefs: Self = serde_json::from_str(&raw)?;
+        Ok(prefs)
+    }
+
+    pub fn save_atomic(&self, path: &Path) -> Result<()> {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let tmp = path.with_extension("json.tmp");
+        let bytes = serde_json::to_vec_pretty(self)?;
+        fs::write(&tmp, bytes)?;
+        fs::rename(&tmp, path)?;
+        Ok(())
+    }
+
+    pub fn set_hold_shortcut(&mut self, binding: Option<ShortcutBinding>) -> Result<()> {
+        if let Some(ref b) = binding {
+            b.validate()?;
+            if let Some(ref hf) = self.hands_free_shortcut {
+                if b.conflicts_with(hf) {
+                    bail!("Hold shortcut cannot duplicate Hands-Free shortcut");
+                }
+            }
+        }
+        self.hold_shortcut = binding;
+        Ok(())
+    }
+
+    pub fn set_hands_free_shortcut(&mut self, binding: Option<ShortcutBinding>) -> Result<()> {
+        if let Some(ref b) = binding {
+            b.validate()?;
+            if let Some(ref hold) = self.hold_shortcut {
+                if b.conflicts_with(hold) {
+                    bail!("Hands-Free shortcut cannot duplicate Hold shortcut");
+                }
+            }
+        }
+        self.hands_free_shortcut = binding;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clean_install_starts_with_unbound_shortcuts_and_qwen_default() {
+        let p = Preferences::default();
+        assert_eq!(p.selected_model_id, crate::registry::QWEN_MODEL_ID);
+        assert!(!p.live_preview);
+        assert!(p.hold_shortcut.is_none());
+        assert!(p.hands_free_shortcut.is_none());
+    }
+
+    #[test]
+    fn rejects_duplicates_esc_return_and_reserved_chords() {
+        let mut p = Preferences::default();
+        p.set_hold_shortcut(Some(ShortcutBinding::left_shift())).unwrap();
+
+        // Duplicate with hold rejected
+        assert!(p
+            .set_hands_free_shortcut(Some(ShortcutBinding::left_shift()))
+            .is_err());
+
+        // Independent right shift allowed for hands-free
+        p.set_hands_free_shortcut(Some(ShortcutBinding::right_shift()))
+            .unwrap();
+
+        // Esc / Return / Cmd+Q / unmodified 'a' rejected
+        for bad in [
+            ShortcutBinding {
+                kind: ShortcutKind::Chord,
+                key_code: 53,
+                modifier_mask: 8,
+                side: None,
+                label: "Cmd+Esc".into(),
+            },
+            ShortcutBinding {
+                kind: ShortcutKind::Chord,
+                key_code: 12,
+                modifier_mask: 8,
+                side: None,
+                label: "Cmd+Q".into(),
+            },
+            ShortcutBinding {
+                kind: ShortcutKind::Chord,
+                key_code: 0,
+                modifier_mask: 0,
+                side: None,
+                label: "A".into(),
+            },
+        ] {
+            assert!(p.set_hold_shortcut(Some(bad)).is_err());
+        }
+
+        // Clearing one leaves the other intact (M101)
+        p.set_hold_shortcut(None).unwrap();
+        assert!(p.hold_shortcut.is_none());
+        assert_eq!(p.hands_free_shortcut, Some(ShortcutBinding::right_shift()));
+    }
+
+    #[test]
+    fn atomic_save_and_reload_preserves_preferences() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("preferences.json");
+        let mut p = Preferences::default();
+        p.set_hold_shortcut(Some(ShortcutBinding::left_shift())).unwrap();
+        p.microphone_id = Some("BuiltInMic".into());
+        p.onboarding_completed = true;
+        p.save_atomic(&file).unwrap();
+
+        let loaded = Preferences::load(&file).unwrap();
+        assert_eq!(loaded, p);
+    }
+}

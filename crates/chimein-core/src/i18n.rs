@@ -1,0 +1,278 @@
+//! Bilingual localization (`zh-Hans` & `en`), following macOS system locale.
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Locale {
+    ZhHans,
+    #[default]
+    En,
+}
+
+impl Locale {
+    pub fn from_tag(tag: &str) -> Self {
+        let lower = tag.to_ascii_lowercase();
+        if lower.starts_with("zh") {
+            Self::ZhHans
+        } else {
+            Self::En
+        }
+    }
+
+    pub fn from_env() -> Self {
+        for var in ["CHIMEIN_LANG", "LC_ALL", "LANG"] {
+            if let Ok(val) = std::env::var(var) {
+                if !val.is_empty() {
+                    return Self::from_tag(&val);
+                }
+            }
+        }
+        Self::En
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Strings {
+    pub locale: Locale,
+}
+
+impl Strings {
+    pub const fn new(locale: Locale) -> Self {
+        Self { locale }
+    }
+
+    pub fn is_zh(&self) -> bool {
+        self.locale == Locale::ZhHans
+    }
+
+    pub fn pick<'a>(&self, zh: &'a str, en: &'a str) -> &'a str {
+        if self.is_zh() {
+            zh
+        } else {
+            en
+        }
+    }
+
+    pub fn app_title(&self) -> &'static str {
+        "ChimeIn"
+    }
+
+    pub fn ready(&self) -> &'static str {
+        self.pick("就绪", "Ready")
+    }
+
+    pub fn loading_model(&self) -> &'static str {
+        self.pick("正在载入本地模型…", "Loading local model…")
+    }
+
+    pub fn switching_model(&self) -> &'static str {
+        self.pick("正在切换本地模型…", "Switching local model…")
+    }
+
+    pub fn model_missing(&self) -> &'static str {
+        self.pick(
+            "本地模型未下载 · 请在「模型管理」下载",
+            "Local model missing · Download in Models",
+        )
+    }
+
+    pub fn preparing(&self) -> &'static str {
+        self.pick("准备中…", "Preparing…")
+    }
+
+    pub fn listening(&self) -> &'static str {
+        self.pick("正在听…", "Listening…")
+    }
+
+    pub fn sample_playback(&self) -> &'static str {
+        self.pick("样音试听中…", "Playing sample…")
+    }
+
+    pub fn transcribing(&self) -> &'static str {
+        self.pick("正在转写…", "Transcribing…")
+    }
+
+    pub fn verifying_write(&self) -> &'static str {
+        self.pick("正在核对写入…", "Verifying insertion…")
+    }
+
+    pub fn inserted(&self) -> &'static str {
+        self.pick("已写入", "Inserted")
+    }
+
+    pub fn local_done(&self) -> &'static str {
+        self.pick("已完成 · 可复制", "Done · Ready to copy")
+    }
+
+    pub fn cancelled(&self) -> &'static str {
+        self.pick("已取消", "Cancelled")
+    }
+
+    pub fn no_speech(&self) -> &'static str {
+        self.pick("未检测到语音", "No speech detected")
+    }
+
+    pub fn mic_unavailable(&self) -> &'static str {
+        self.pick("麦克风未就绪", "Microphone unavailable")
+    }
+
+    pub fn warning_10s(&self) -> &'static str {
+        self.pick("还可录音 10 秒", "10 seconds remaining")
+    }
+
+    pub fn duration_cap_draft(&self) -> &'static str {
+        self.pick("已到 60 秒时限 · 已留草稿", "60 s limit reached · Saved as draft")
+    }
+
+    pub fn not_inserted_draft(&self) -> &'static str {
+        self.pick("未写入 · 已留草稿", "Not inserted · Draft saved")
+    }
+
+    pub fn check_original_field(&self) -> &'static str {
+        self.pick("请检查原输入框", "Check original field")
+    }
+
+    pub fn protected_input(&self) -> &'static str {
+        self.pick("安全输入已开启 · 未录音", "Secure input active · Not recorded")
+    }
+
+    pub fn needs_accessibility(&self) -> &'static str {
+        self.pick(
+            "请先在系统设置开启辅助功能",
+            "Enable Accessibility in System Settings",
+        )
+    }
+
+    pub fn copied(&self) -> &'static str {
+        self.pick("已复制", "Copied")
+    }
+
+    pub fn copy_failed(&self) -> &'static str {
+        self.pick("复制失败，请重试", "Copy failed · Try again")
+    }
+
+    pub fn timeout_no_write(&self) -> &'static str {
+        self.pick("转写超时 · 未写入", "Timed out · Not inserted")
+    }
+
+    pub fn audio_stays_local(&self) -> &'static str {
+        self.pick("音频仅留在本机 Mac", "Audio stays on this Mac")
+    }
+
+    pub fn speech_model_label(&self) -> &'static str {
+        self.pick("语音识别 (ASR) · 本地", "Speech (ASR) · Local")
+    }
+
+    pub fn text_model_label(&self) -> &'static str {
+        self.pick("文字处理 (LLM) · V1 原文直出", "Text (LLM) · Raw Passthrough")
+    }
+
+    pub fn text_model_v11_hint(&self) -> &'static str {
+        self.pick(
+            "V1 保持原始转写 · BYOK 与智能整理将在 V1.1 开放",
+            "Raw transcript in V1 · BYOK & Writing Tools unlock in V1.1",
+        )
+    }
+
+    pub fn dictation_tab(&self) -> &'static str {
+        self.pick("听写", "Dictation")
+    }
+
+    pub fn models_tab(&self) -> &'static str {
+        self.pick("模型", "Models")
+    }
+
+    pub fn privacy_tab(&self) -> &'static str {
+        self.pick("隐私", "Privacy")
+    }
+
+    pub fn shortcuts_row(&self) -> &'static str {
+        self.pick("快捷键", "Shortcuts")
+    }
+
+    pub fn set_shortcut(&self) -> &'static str {
+        self.pick("设置快捷键…", "Set shortcut…")
+    }
+
+    pub fn microphone_row(&self) -> &'static str {
+        self.pick("麦克风", "Microphone")
+    }
+
+    pub fn system_default_mic(&self) -> &'static str {
+        self.pick("跟随系统默认", "System default")
+    }
+
+    pub fn live_preview_row(&self) -> &'static str {
+        self.pick("实时预览", "Live Preview")
+    }
+
+    pub fn live_preview_hint(&self) -> &'static str {
+        self.pick(
+            "使用 Nemotron 3.5 流式模型边说边出字（会略降中英混说准确率）",
+            "Uses Nemotron 3.5 Streaming for early words (slightly lower mixed-language accuracy)",
+        )
+    }
+
+    pub fn start_recording(&self) -> &'static str {
+        self.pick("开始录音", "Start Dictation")
+    }
+
+    pub fn stop_and_finish(&self) -> &'static str {
+        self.pick("结束并定稿", "Finish")
+    }
+
+    pub fn try_sample(&self) -> &'static str {
+        self.pick("样音试听", "Try Sample")
+    }
+
+    pub fn cancel_esc(&self) -> &'static str {
+        self.pick("取消 Esc", "Cancel Esc")
+    }
+
+    pub fn practice_window(&self) -> &'static str {
+        self.pick("练习输入框", "Practice")
+    }
+
+    pub fn cross_app_setup(&self) -> &'static str {
+        self.pick("跨应用设置", "Cross-App Setup")
+    }
+
+    pub fn latest_failed_title(&self) -> &'static str {
+        self.pick("最近未写入草稿（保留 5 分钟）", "Latest Failed Draft (5 min)")
+    }
+
+    pub fn latest_success_title(&self) -> &'static str {
+        self.pick("最近成功结果（保留 60 秒）", "Most Recent Result (60 s)")
+    }
+
+    pub fn copy_btn(&self) -> &'static str {
+        self.pick("复制", "Copy")
+    }
+
+    pub fn dismiss_btn(&self) -> &'static str {
+        self.pick("清除", "Dismiss")
+    }
+
+    pub fn empty_placeholder(&self) -> &'static str {
+        self.pick(
+            "试试按住快捷键，说一句带英文术语的中文。",
+            "Hold your shortcut and speak naturally in Chinese or English.",
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolves_zh_and_en_locales_cleanly() {
+        assert_eq!(Locale::from_tag("zh-Hans-CN"), Locale::ZhHans);
+        assert_eq!(Locale::from_tag("zh_CN.UTF-8"), Locale::ZhHans);
+        assert_eq!(Locale::from_tag("en-US"), Locale::En);
+        assert_eq!(Locale::from_tag("ja-JP"), Locale::En);
+
+        let zh = Strings::new(Locale::ZhHans);
+        let en = Strings::new(Locale::En);
+        assert_ne!(zh.ready(), en.ready());
+        assert_ne!(zh.audio_stays_local(), en.audio_stays_local());
+    }
+}
