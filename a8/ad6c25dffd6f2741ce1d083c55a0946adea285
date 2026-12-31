@@ -1,0 +1,53 @@
+README.md
+  s_d5b43c9688c5b9::t_e87ed22afc91e7 29-30
+apps/macos/Info.plist
+  s_4602e31daaa385::t_9d76d7cfe1cad1 1-15
+apps/macos/README.md
+  s_259eda3d03ba9c::t_5063cc85305c19 1-48
+apps/macos/build.rs
+  s_4602e31daaa385::t_177d99265c890a 1-39
+apps/macos/package.sh
+  s_259eda3d03ba9c::t_bfb63d90f6085c 1-133
+apps/macos/swift/Composition.swift
+  s_4602e31daaa385::t_95b0a647ca8b36 1-88
+apps/macos/swift/Delivery.swift
+  s_4602e31daaa385::t_3e8a729a9de401 1-501
+apps/macos/swift/InlineInfo.plist
+  s_4602e31daaa385::t_1296441c2c870e 1-34
+apps/macos/swift/InputSource.swift
+  s_4602e31daaa385::t_7bff5b7d8808e3 1-168
+apps/macos/swift/Practice.swift
+  s_4602e31daaa385::t_077671d0b33047 1-176
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "a8ad6c25dffd6f2741ce1d083c55a0946adea285",
+  "prompts": {},
+  "sessions": {
+    "s_259eda3d03ba9c": {
+      "agent_id": {
+        "tool": "grok",
+        "id": "c214ec00-4a89-4d96-a5ce-fc2bd4cf7813",
+        "model": "unknown"
+      },
+      "human_author": "NoSugarCoffee <25247325+NoSugarCoffee@users.noreply.github.com>"
+    },
+    "s_4602e31daaa385": {
+      "agent_id": {
+        "tool": "grok",
+        "id": "ac31424c-b4c1-429d-b073-64936ff09d03",
+        "model": "unknown"
+      },
+      "human_author": "NoSugarCoffee <25247325+NoSugarCoffee@users.noreply.github.com>"
+    },
+    "s_d5b43c9688c5b9": {
+      "agent_id": {
+        "tool": "grok",
+        "id": "7dc5d1d7-6fad-4ad4-8ad3-a09a57e31116",
+        "model": "unknown"
+      },
+      "human_author": "NoSugarCoffee <25247325+NoSugarCoffee@users.noreply.github.com>"
+    }
+  }
+}
