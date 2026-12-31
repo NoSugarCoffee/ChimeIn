@@ -1,0 +1,27 @@
+assets/brand/chimein-lockup-dark.svg
+  s_dcef2034615c11::t_68dc88f17b0cad 1-12
+assets/brand/chimein-lockup-light.svg
+  s_dcef2034615c11::t_00df0c627a8e46 1-12
+assets/brand/chimein-mark-dark.svg
+  s_dcef2034615c11::t_16b5ebc24a6ef6 1-9
+assets/brand/chimein-mark-light.svg
+  s_dcef2034615c11::t_29680a7108da2f 1-9
+assets/brand/chimein-mark-mono.svg
+  s_dcef2034615c11::t_8bf3f318285bbf 1-7
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "71ab0899c32b655d8848717101d9dd9e8ff6c356",
+  "prompts": {},
+  "sessions": {
+    "s_dcef2034615c11": {
+      "agent_id": {
+        "tool": "grok",
+        "id": "dcad2955-8d6e-4493-a7fe-e0ec27bbfcfd",
+        "model": "unknown"
+      },
+      "human_author": "NoSugarCoffee <25247325+NoSugarCoffee@users.noreply.github.com>"
+    }
+  }
+}
