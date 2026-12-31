@@ -22,6 +22,7 @@ Keep one consistent, habit-friendly input experience (shortcuts, dictionary, foc
 |---|---|---|
 | **[docs/product-brief.md](docs/product-brief.md)** | Goal, core experience, design philosophy, non-goals, and success criteria. | Active |
 | **[docs/feature-map.md](docs/feature-map.md)** | Release-agnostic capability map, full settings architecture, and supporting experiment evidence. | Active |
+| **[docs/architecture.md](docs/architecture.md)** | System layering, core invariants, macOS stack decisions, and explicitly open decisions. | Active |
 | **[docs/comparable.md](docs/comparable.md)** | Two-group **Feature Comparable** (Model-Agnostic / BYOK Tools vs. Vendor-Locked Ecosystem Products, one product per row) showing where ChimeIn can win. | Active |
 | **[docs/mac-settings-study.md](docs/mac-settings-study.md)** | Accessibility-tree settings study of Doubao IME and Handy. | Active |
 | **[docs/drafts/](docs/drafts/README.md)** | Unreviewed release-specific spec, acceptance register, and UI mockups. | Draft / Unapproved |
