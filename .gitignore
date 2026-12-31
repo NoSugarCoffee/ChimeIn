@@ -1,0 +1,42 @@
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+
+# Build & Dependencies
+target/
+build/
+dist/
+node_modules/
+.build/
+DerivedData/
+*.xcarchive
+*.app/
+*.dmg
+*.ipa
+*.apk
+
+# Local Model Weights & Audio Samples
+*.gguf
+*.bin
+*.onnx
+*.mlmodelc/
+*.wav
+*.m4a
+*.mp3
+*.caf
+
+# Secrets & Local Config
+.env
+.env.*
+*.pem
+*.p12
+*.mobileprovision
+secrets/
+
+# Editors & Logs
+.vscode/
+.idea/
+*.log
+*.tmp
