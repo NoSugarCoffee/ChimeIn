@@ -45,3 +45,7 @@ secrets/
 .impeccable/mocks/
 .impeccable/review/
 .impeccable/questions/
+
+# macOS app vendored checkout & build outputs
+apps/macos/vendor/
+apps/macos/out/

@@ -26,6 +26,8 @@ Keep one consistent, habit-friendly input experience (shortcuts, dictionary, foc
 
 | Document | Purpose | Status |
 |---|---|---|
+| **[apps/macos/](apps/macos/README.md)** | Native macOS V1 app (`ChimeIn.app` + `ChimeIn Inline.app`, Rust + NSH + Swift/AppKit + `transcribe.cpp` Metal). | Active |
+| **[crates/chimein-core/](crates/chimein-core/)** | OS-agnostic pure Rust core (`SessionEngine`, `RecoveryStore`, `ModelRegistry`, `SpeechRecognizer`, `TextProcessor`, `Preferences`, `i18n`). | Active |
 | **[PRODUCT.md](PRODUCT.md)** | Product identity, target platforms, core user loops, and boundary rules. | Active |
 | **[DESIGN.md](DESIGN.md)** | Adaptive Material 3 Expressive design system (Light & Dark), Balanced Arch Chime brand mark rules, color tokens, and surface contracts. | Active |
 | **[assets/brand/](assets/brand/)** | Master brand SVGs (Light, Dark, Monochrome template, Horizontal lockups) and rasterized PNG app icons (`512px`, `1024px`). | Active |
