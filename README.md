@@ -36,4 +36,7 @@ Keep one consistent, habit-friendly input experience (shortcuts, dictionary, foc
 | **[docs/comparable.md](docs/comparable.md)** | Two-group **Feature Comparable** (Model-Agnostic / BYOK Tools vs. Vendor-Locked Ecosystem Products, one product per row) showing where ChimeIn can win. | Active |
 | **[docs/mac-settings-study.md](docs/mac-settings-study.md)** | Accessibility-tree settings study of Doubao IME and Handy. | Active |
 | **[docs/mac-v1-spec.md](docs/mac-v1-spec.md)** | Active macOS V1 milestone specification (Lean V1 local dictation + pluggable seams, bilingual `zh-Hans`/`en`, M3 visual contract, V1.1 roadmap boundary). | Active |
+| **[docs/mac-v1-tech-spec.md](docs/mac-v1-tech-spec.md)** | Detailed macOS V1 technical implementation spec (repo topology, concurrency model, C-ABI & Unix socket IPC contracts, schemas, packaging, test matrix). | Active |
 | **[docs/mac-acceptance-register.csv](docs/mac-acceptance-register.csv)** | 120-case macOS acceptance test matrix (`M01–M114` V1 gates; `M115–M120` V1.1 & mobile). | Active |
+| **[docs/upstream/HANDY_LEDGER.md](docs/upstream/HANDY_LEDGER.md)** | Upstream attribution and sync ledger for MIT-licensed modules from `cjpais/Handy` and pinned `longbridge/nsh`. | Active |
+| **[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)** | Open-source license notices (`cjpais/Handy`, `longbridge/nsh`). | Active |
