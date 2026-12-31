@@ -4,7 +4,7 @@
 
 **What would make people choose voice again tomorrow?** Start with one dependable loop. Open an existing editor, speak naturally, get the intended text once, and keep typing. When delivery fails, the next utterance must still work. Judge the result by time to usable text, including corrections.
 
-[Product brief](product-brief.md) · [Competitive comparable](comparable.md) · [Mac settings study](mac-settings-study.md) · [Draft Mac spec](drafts/mac-dictation-spec.md)
+[Product brief](product-brief.md) · [Competitive comparable](comparable.md) · [Mac settings study](mac-settings-study.md) · [macOS V1 spec](mac-v1-spec.md)
 
 [Capabilities](#scope) · [Full settings design](#settings) · [Non-Goals](#non-goals) · [Evidence](#evidence) · [Open decisions](#open-questions)
 
@@ -26,13 +26,13 @@
 | 08 · Settings | Adjust the way input works, see what is active and undo a preference change. | Put frequent choices on one surface. Reveal dependent choices in context and preserve a route back to local defaults. [Full settings design](#settings) |
 | 09 · Appearance and motion | Recognize listening, finishing and recovery states at a glance. See the transcript in only one place. | Keep the small dark waveform, immediate Live Preview layout, delayed progress and quiet exit. Follow reduced motion and preserve keyboard focus. [Motion evidence](#r8) |
 | 10 · System integration | On desktop, use the menu bar with the panel closed, manage launch and updates, and recover after sleep. On mobile, type Pinyin or English, dictate, then continue editing in one keyboard. | Handle device changes, access checks, upgrade and rollback. Use native entry points on each platform. Validate mobile handoff and cancellation on real devices before choosing a keyboard base. [Platform review](#r9) |
-| 11 · Privacy and data control | Work offline, see what stays local, authorize or revoke text sharing for each feature and control optional sync independently. | Keep audio on-device. No silent cloud fallback, clipboard takeover, automatic send or recording in protected fields. Sync and personalization need their own consent. [Data boundaries](drafts/mac-dictation-spec.md#local-first) |
+| 11 · Privacy and data control | Work offline, see what stays local, authorize or revoke text sharing for each feature and control optional sync independently. | Keep audio on-device. No silent cloud fallback, clipboard takeover, automatic send or recording in protected fields. Sync and personalization need their own consent. [Data boundaries](mac-v1-spec.md#local-first) |
 
 <a id="settings"></a>
 
 ## 2. Settings across the full product
 
-See [Cross-Platform Settings Mockup](drafts/design/mac-dictation-adaptive-settings.png). Dictation is the home screen; Writing Tools, Personal Dictionary, Personalization & Sync, Privacy, and Connections live in dedicated sub-destinations. First use, temporary results, and sample scenarios stay outside the settings hierarchy.
+See [Design System — Settings & "Voice Orca" Architecture](../DESIGN.md#62-settings--voice-orca-architecture). Dictation is the home screen; Writing Tools, Personal Dictionary, Personalization & Sync, Privacy, and Connections live in dedicated sub-destinations. First use, temporary results, and sample scenarios stay outside the settings hierarchy.
 
 **A small home screen with a clear route to every important choice.** The three everyday controls stay together. Other capabilities have an entry point when they are useful. A feature can be automatic, an action, an optional setting or a safety rule. Only a lasting preference needs a control.
 
@@ -103,7 +103,7 @@ These are destinations within one settings design. Omit unavailable features. Ke
 
 **No voice AI agent.** A user can dictate a question into an AI tool, organize a to-do list or request a translation. The input method produces editable text. It never answers the question, carries out the tasks, searches external sources, changes recipients or submits the result. Apply this boundary to every release, including custom prompts and future processing modes.
 
-[Examples and release checks](drafts/mac-dictation-spec.md#non-goals)
+[Examples and release checks](mac-v1-spec.md#non-goals)
 
 <a id="evidence"></a>
 
@@ -122,7 +122,7 @@ These are destinations within one settings design. Omit unavailable features. Ke
 
 **Decision.** Keep the three frequent choices together. Reveal tools in context and separate enduring preferences from one-time setup. Seeing a control in another product establishes precedent. Whether new users can complete the task unaided still needs testing.
 
-[Settings walkthrough](drafts/mac-dictation-spec.md) · [Control-by-control comparison](mac-settings-study.md) · [Competitive landscape](comparable.md)
+[Settings walkthrough](mac-v1-spec.md#settings) · [Control-by-control comparison](mac-settings-study.md) · [Competitive landscape](comparable.md)
 
 <a id="r2"></a>
 
@@ -132,7 +132,7 @@ These are destinations within one settings design. Omit unavailable features. Ke
 
 **Decision.** Let people record, test, replace and clear their own bindings. A test should show press and release without opening the microphone. An unavailable key needs an alternative, not a firmware change.
 
-[Binding specification](drafts/mac-dictation-spec.md#shortcuts)
+[Binding specification](mac-v1-spec.md#shortcuts)
 
 <a id="r3"></a>
 
@@ -158,7 +158,7 @@ These are destinations within one settings design. Omit unavailable features. Ke
 
 In a separate OpenWhispr comparison, one model corrected the English while translating a Chinese phrase that should have stayed in Chinese. The comparison used normalized matching, a different scoring method. A separate Harper check returned no alert on 10 of 16 designated correction examples.
 
-**Can one set of weights cover both tasks?** On the 29 Parakeet transcripts that still needed a correction, Dictation Polish 1.7B repaired 21 with its native prompt and 23 with the English template. Qwen3 4B repaired 27. With that English template, 1.7B's list score dropped from 8/10 to 5/10. Treat light cleanup and dedicated proofreading as distinct operations. Offer one optional local text model first. Test a separate quality option for proofing without requiring a third local download. [Optional provider policy](drafts/mac-dictation-spec.md#local-first)
+**Can one set of weights cover both tasks?** On the 29 Parakeet transcripts that still needed a correction, Dictation Polish 1.7B repaired 21 with its native prompt and 23 with the English template. Qwen3 4B repaired 27. With that English template, 1.7B's list score dropped from 8/10 to 5/10. Treat light cleanup and dedicated proofreading as distinct operations. Offer one optional local text model first. Test a separate quality option for proofing without requiring a third local download. [Optional provider policy](mac-v1-spec.md#local-first)
 
 **Takeaway.** Test a reversible correction preset against raw text and score over-editing separately. Do not use a clean grammar-check result to decide that a sentence needs no correction.
 
@@ -176,7 +176,7 @@ In a separate OpenWhispr comparison, one model corrected the English while trans
 
 **Local model experiment.** On the test Mac, Dictation Polish 1.7B handled 8/8 explicit corrections and 8/10 list examples. AgenticASR-Refiner formatted 9/10 lists at lower latency but sometimes invented a time of day. Neither consistently preserved mixed-language speech. *Six local model configurations evaluated on Mac.*
 
-**Translation experiment.** Test “翻译一下” as the only explicit command candidate. Translation changes the language. Never infer it from mixed speech. Keep automatic cleanup reversible and preserve the original. [Design and examples](drafts/mac-dictation-spec.md#smart-organization).
+**Translation experiment.** Test “翻译一下” as the only explicit command candidate. Translation changes the language. Never infer it from mixed speech. Keep automatic cleanup reversible and preserve the original. [Design and examples](mac-v1-spec.md#smart-organization).
 
 *Trailing command test cases archived locally.*
 
@@ -198,7 +198,7 @@ In a separate OpenWhispr comparison, one model corrected the English while trans
 
 **Decision.** Replace the latest failed slot only when another failed final exists. Never clear another app’s input field. Recheck permissions in the running app after upgrade. Neither requirement is certified by the prototype.
 
-[Recovery contract](drafts/mac-dictation-spec.md#s4)
+[Recovery contract](mac-v1-spec.md#s4)
 
 <a id="r8"></a>
 
@@ -226,4 +226,4 @@ In a separate OpenWhispr comparison, one model corrected the English while trans
 2. **Which optional features deserve to ship first?** Check whether users prefer seeing words early enough to tolerate revisions. Disable an unreliable preview independently of basic dictation.
 3. **When should writing assistance enter scope?** Collect examples where correct recognition still leaves meaningful editing work. Use those examples to choose the first reversible transformation.
 
-[Draft Mac spec](drafts/mac-dictation-spec.md#s8) · [Draft acceptance register](drafts/mac-acceptance-register.csv)
+[macOS V1 spec](mac-v1-spec.md#s8) · [Acceptance register](mac-acceptance-register.csv)

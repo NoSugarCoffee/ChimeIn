@@ -35,4 +35,5 @@ Keep one consistent, habit-friendly input experience (shortcuts, dictionary, foc
 | **[docs/adr/](docs/adr/)** | Architecture Decision Records (`ADR-0001`–`ADR-0004`) capturing hard-to-reverse trade-offs. | Active |
 | **[docs/comparable.md](docs/comparable.md)** | Two-group **Feature Comparable** (Model-Agnostic / BYOK Tools vs. Vendor-Locked Ecosystem Products, one product per row) showing where ChimeIn can win. | Active |
 | **[docs/mac-settings-study.md](docs/mac-settings-study.md)** | Accessibility-tree settings study of Doubao IME and Handy. | Active |
-| **[docs/drafts/](docs/drafts/README.md)** | Unreviewed release-specific spec, acceptance register, and UI mockups. | Draft / Unapproved |
+| **[docs/mac-v1-spec.md](docs/mac-v1-spec.md)** | Active macOS V1 milestone specification (Lean V1 local dictation + pluggable seams, bilingual `zh-Hans`/`en`, M3 visual contract, V1.1 roadmap boundary). | Active |
+| **[docs/mac-acceptance-register.csv](docs/mac-acceptance-register.csv)** | 120-case macOS acceptance test matrix (`M01–M114` V1 gates; `M115–M120` V1.1 & mobile). | Active |

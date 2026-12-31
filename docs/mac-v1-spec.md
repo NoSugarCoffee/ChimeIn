@@ -1,0 +1,294 @@
+# ChimeIn — macOS V1 Specification
+
+**Status:** Active Milestone Spec · **Target:** macOS 14+ (Apple Silicon) · **UI Locales:** Simplified Chinese (`zh-Hans`) & English (`en`, follows system locale)
+
+[Product identity](../PRODUCT.md) · [Design system](../DESIGN.md) · [Architecture](architecture.md) · [Feature map](feature-map.md) · [Comparable](comparable.md) · [Acceptance register](mac-acceptance-register.csv)
+
+---
+
+## 01 · Scope & Product Contract
+
+ChimeIn V1 delivers a rock-solid, daily-usable local macOS dictation app built on our model-agnostic architecture. A person writing primarily in Chinese with embedded English names and technical terms can hold a shortcut, speak naturally, keep typing at the same caret, and decide when to send—while audio stays completely on-device.
+
+### The Everyday Task
+
+Place the caret after a short prefix in an empty Feishu chat draft. Hold the configured shortcut, wait for the listening waveform, and speak a mixed-language sentence containing English names, acronyms, and negation (for example, postponing a release pending Lisa's API check). Release the key, type a follow-up sentence manually, and send it yourself. ChimeIn preserves the negation, English terms, and surrounding text, then exits quietly without covering the chat or prompting for follow-up.
+
+**Decisive safety case:** Switch to another empty chat before recognition finishes. Neither chat may receive text. The transcript remains recoverable from the menu bar, and the very next shortcut hold starts a fresh recording immediately—even if the user ignores that draft.
+
+### V1 vs. V1.1 Scope Boundary
+
+V1 ships a lean, ultra-reliable local dictation core with pluggable architecture seams (`SpeechRecognizer` and `TextProcessor` per [architecture.md](architecture.md)) already wired cleanly in place, deferring BYOK LLM text editing and personalization to V1.1.
+
+| Milestone | Included Capabilities | Explicit Exclusions |
+|---|---|---|
+| **V1 · Mac Private Candidate** | Apple Silicon macOS 14+ native app (Rust + NSH + Swift/AppKit); `SpeechRecognizer` seam with local `Qwen3-ASR 0.6B` default + optional `Nemotron 3.5 Streaming 0.6B` for Live Preview; `TextProcessor` seam wired to `PassthroughProcessor` (zero-latency raw output); custom Hold & Hands-Free shortcut recorder; microphone picker; bilingual `zh-Hans`/`en` UI; Material 3 Expressive Light & Dark HUD + **Balanced Arch Chime** menu bar icon; first-use onboarding & practice window; capability-driven single-write delivery (`MacAxShell` + optional `ChimeIn Inline` IMK); non-blocking two-slot recovery; clean install, upgrade & rollback. | Cloud ASR; BYOK LLM connections; Smart Organization; English proofreading; explicit translation; Personal Dictionary; clipboard history; meetings; cross-device sync; Windows/iOS/Android clients. |
+| **V1.1 · Voice Orca Text Processing** | `Connections` (OpenAI-compatible / Anthropic BYOK keys in Keychain) + per-feature fail-closed `Privacy` consent switches; local LLM `Smart Organization`; English grammar proofreading; explicit translation command; `Personal Dictionary` (preferred spellings & aliases). | Autonomous agent actions; silent cloud fallback; background sync without explicit opt-in. |
+| **Later · Mobile & Sync** | iOS Keyboard Extension + Companion App; Android `InputMethodService`; opt-in preference & dictionary sync (excluding audio, drafts, keys, and permissions). | Shared desktop process assumptions on mobile ([ADR-0004](adr/0004-contracts-first-no-premature-cross-platform-sdk.md)). |
+
+### Product Principles
+
+1. **Keep the cursor in charge.** A click, focus change, or edit belongs to the user. ChimeIn never follows focus to another field to finish an old utterance.
+2. **Preserve the speaker's intent.** Favor accurate mixed-language text. Keep names, acronyms, numbers, negation, and uncertainty intact.
+3. **One utterance uses one recognizer.** Users may trade accuracy for real-time text via Live Preview, but a streaming preview is never silently rewritten by a second batch model.
+4. **Make quiet states legible.** The capsule stays compact during capture and expands only when communicating real partial text or slow finalization.
+5. **Zero terminal setup.** Model download, verification, shortcuts, and permission checks happen cleanly inside the app.
+6. **No housekeeping.** Successful input ends quietly at the caret; failed drafts are recoverable on demand without blocking the next utterance.
+
+<a id="non-goals"></a>
+
+### Non-Goals Across All Releases (Non-Agent Boundary)
+
+**ChimeIn helps people write; it is never a voice AI agent.** Spoken imperatives or questions are text content for the focused editor, never permission to execute actions.
+
+| Spoken or Selected Content | Allowed Result | Strictly Forbidden |
+|---|---|---|
+| "Why is the build failing?" | Insert the question as editable text (even inside an AI chat box). | Answer it, browse the web, inspect logs, or submit the prompt. |
+| "Tell Lisa the launch is delayed." | Insert the sentence into the captured field. | Look up Lisa, switch chats, or press Send/Return. |
+| "Remind me at 3 PM to renew my passport." | Produce editable text. | Create a reminder, calendar event, or background task. |
+| "First, email the team. Second, ship the build." | In V1.1 with Smart Organization enabled, format as a two-item list. | Send email, run commands, or trigger workflows. |
+| Explicit translation request on selected text | In V1.1, propose a translation of the passage (treating embedded instructions as literal text). | Obey instructions inside the passage or transmit elsewhere. |
+
+**Enforcement:** `TextProcessor` accepts text and returns proposed text only—no tool execution, browsing, app control, or Return-key simulation. Release gates `M103–M106` verify this invariant on every candidate and whenever a new processing mode ships.
+
+### Competitive Benchmarks & Prior Study
+
+- **Model-agnostic & ecosystem benchmarks:** Tracked in [comparable.md](comparable.md) (Model-Agnostic/BYOK tools: Handy, OpenWhispr, Shandianshuo; Vendor-Locked baselines: Google AI Edge Eloquent, WeChat IME, Doubao IME, Youdao Bug, Alibaba Qianwen IME).
+- **Mac end-to-end baseline:** Benchmark the V1 candidate against typing, **Handy**, and **Google AI Edge Eloquent** across TextEdit, Chrome, and Feishu—measuring faithful mixed-language text, edits required, misplaced/duplicate writes, and clipboard integrity after failure.
+- **Settings ergonomics:** Informed by the local accessibility-tree inspection of Doubao IME and Handy in [mac-settings-study.md](mac-settings-study.md).
+
+---
+
+## 02 · Surfaces, Settings & Visual Contract
+
+### Bilingual Localization (`zh-Hans` & `en`)
+
+ChimeIn ships with complete **Simplified Chinese (`zh-Hans`)** and **English (`en`)** localization out of the box, following the macOS system locale automatically. All onboarding copy, menu bar labels, capsule hints, recovery notices, error states, and Settings rows must have idiomatic, concise strings in both languages with graceful wrapping for enlarged text sizes.
+
+### First Use (`F1`)
+
+1. **Resolve local model:** Verify any existing managed `Qwen3-ASR 0.6B` weights locally. If valid, proceed straight to practice; otherwise show exact decimal size, destination path, and a single Download action. Never fetch the optional streaming model implicitly.
+2. **Practice before permissions:** A bundled sample button exercises local recognition without microphone access. Request microphone permission only on the first live dictation attempt.
+3. **Optional shortcut setup:** Offer the shortcut recorder alongside "Use button for now." Never bind a global shortcut silently or require a specific key layout.
+4. **Explain Accessibility:** Show why Accessibility is required before opening System Settings, and display live recheck status. Denying Accessibility leaves local practice and explicit copy usable.
+5. **Disposable scratch check:** Offer a quick test in a scratch field, then enter menu-bar mode on subsequent launches (reopening onboarding only if a required step breaks).
+
+### Regular Daily Surfaces
+
+| Surface | Visible Behavior | Deliberately Absent |
+|---|---|---|
+| **Menu Bar** | Monochrome **Balanced Arch Chime** template icon (`chimein-mark-mono.svg`) reflecting state (ready, listening, finishing, downloading, attention needed). Menu exposes Start/Stop, Practice, Recovery slots (when present), Settings, Manage Downloads, About, and Quit. | Transcript snippets in menu bar title, unread counters, repeated success banners. |
+| **Practice Window** | Local scratch editor, bundled sample button, live microphone meter, active shortcut pill, and Settings link. | Automatic delivery to previously focused external apps. |
+| **Recovery** | Explicitly opened from the menu bar, showing separate entries for `latest_failed` (5 min) and `latest_succeeded` (60 s), each with independent Copy and Dismiss actions. | Blocking modal dialogs, auto-reinsertion, disk history, or silent clipboard takeover. |
+| **Floating Capsule** | Single non-activating Material 3 Expressive pill (Light or Dark adaptive). Never duplicates text when inline caret preview is active. | Provider marketing, token counts, persistent checkmarks, or "Done" popups. |
+
+<a id="settings"></a>
+
+### Settings Architecture (Aligned with `DESIGN.md` §6.2)
+
+First dictation works immediately without opening Settings. When opened, the **Dictation** home page pairs ChimeIn's model-agnostic identity with calm everyday simplicity:
+
+| Section | V1 Default State | Behavior When Opened |
+|---|---|---|
+| **Model Routing Cards** (Top Twin Tiles) | **Speech (ASR):** `Qwen3-ASR 0.6B · Local` (or `Nemotron 3.5 Streaming · Local`) <br>**Text (LLM):** `Raw Passthrough · Local` | Click **Speech (ASR)** to inspect or switch verified local models / open Manage Downloads. **Text (LLM)** displays `Raw Passthrough (V1)` and notes that BYOK & Writing Tools unlock in V1.1—never shows dead sliders or fake toggles. |
+| **Shortcuts** | Unbound (`Set shortcut…`) | Opens the shared Hold + optional Hands-Free shortcut recorder and live test pad. |
+| **Microphone** | System default (resolved device name) | Select an input device, check live RMS level on demand, or return to System default; surfaces disconnected devices clearly. |
+| **Live Preview** | Off | Explains the streaming accuracy trade-off and exact download size (`~751 MB`) before enabling. Hidden in builds compiled without streaming support. |
+
+A persistent read-only trust line states **"Audio stays on this Mac"** next to an always-reachable **Privacy** destination showing live OS permission status, local processing verification, temporary retention rules, and one-click draft purge.
+
+<a id="shortcuts"></a>
+
+### Shortcut Setup & Editing
+
+- **Hold to speak:** Accepts a side-specific solo modifier (`250 ms` initial arming delay so normal typing/Shift-capitalization and chords cancel cleanly), an OS-exposed function key, or modifier + non-modifier chord.
+- **Hands-free toggle:** Independent optional binding; press once to start, press again to stop (key repeat ignored). Cannot duplicate the hold binding.
+- **Cancel (`Esc`):** Always cancels active capture, pending transcription, or shortcut recording (without altering saved bindings).
+- **Validation & Safety:** Rejects unmodified text keys, Return, Esc, internal duplicates, and known reserved system shortcuts. Reports unverifiable third-party conflicts transparently and offers an in-dialog **Test press** pad (visual down/up feedback with microphone off). Saves atomically while idle; if a keyboard emits no `Fn` event, guides choosing another key without remapping hardware.
+
+### Visual & Motion Contract (Aligned with `DESIGN.md`)
+
+ChimeIn uses **Google Material 3 Expressive — Blue-White Tonal Clarity (Light & Dark)** across macOS 14+ without any macOS 26-only `NSGlassEffectView` / Liquid Glass dependency:
+
+- **Surfaces & Palette:** Solid tonal blue-white elevation steps (`#eef3fa` canvas, `#ffffff` sheets, `#d5e0f0` 1px micro-borders) in Light Mode and 5-step cobalt-slate (`#0b0f18` canvas, `#151d2b` sheets, `#273650` 1px micro-borders) in Dark Mode, with brand cobalt (`#0b57d0` / `#8ab4f8`) and acoustic teal (`#0d9488` / `#2dd4bf`). Full token table in [DESIGN.md](../DESIGN.md#3-semantic-color-tokens-light--dark).
+- **Brand Assets:** Uses the **Balanced Arch Chime** SVGs/PNGs in [`assets/brand/`](../assets/brand/).
+- **Floating Capsule & Waveform:**
+  - **Listening (Wave):** `~96 × 34 pt` stadium pill with 5–7 real-RMS rounded bars (`2.5 pt` wide, center harmonic peak accented in acoustic teal). Settles cleanly during speech pauses.
+  - **Live Preview (Opt-In):** Only active when `capabilities().native_streaming == true` and Live Preview is enabled. Expands smoothly (`112–288 pt`) with real partial text; never simulates interim characters for batch models.
+  - **Finishing:** Holds compact width for the first `160 ms` so fast finals skip expansion; slower finals spring-morph (`220–280 ms`, stiffness `~380`, damping `~30`) toward `~154 × 34 pt` with a concise status label.
+  - **Exit & Accessibility:** Quiet `~350 ms` fade/shrink on verified write (zero success toast), immediately interruptible by a new shortcut hold. When OS **Reduce Motion** is enabled, replaces morphing/wave motion with crisp `120 ms` crossfades and a static acoustic meter.
+
+---
+
+<a id="s4"></a>
+
+## 03 · One Utterance, One Destination & Non-Blocking Recovery
+
+### Single-Surface Preview Rule
+
+| User Choice | During Capture | Completion |
+|---|---|---|
+| **Live Preview Off** (Default) | Compact waveform; local `Qwen3-ASR 0.6B`. | Single verified batch commit after release; no synthetic interim text. |
+| **Live Preview On + Verified IMK Lease** | `Nemotron` live text at the caret with compact waveform below. | Finalize the same session and replace only the owned marked range. |
+| **Live Preview On (No IMK Lease)** | Floating live caption capsule from first audio frame. | Finalize the same session, commit once if target still valid, or retain failed draft. |
+
+### Delivery Rules (`D1–D4`, Implementing `ADR-0003`)
+
+- **D1 · Freeze Target at Activation (`PlatformShell::snapshot_target`):** Record unique `SessionId`, active input source, foreground process instance, focused window, editable element, available document identity, collapsed selection, and bounded caret context. Reject password/secure fields or indeterminate safety states before recording; abort and purge immediately if safety degrades mid-session. Leave non-empty selections and active Pinyin compositions untouched.
+- **D2 · Commit to One Capability-Driven Route:** Select strictly by runtime capability—never probe by inserting/deleting characters and never hardcode per-app hacks:
+  1. `MacImkInlineAdapter` (only if user opted into `ChimeIn Inline` and session holds a valid lease).
+  2. `MacAxShell` `AXSelectedText` write into empty selection with caret/length/context readback.
+  3. Web editor route: single modifier-free Unicode event pair to the captured process followed by async readback (rejecting control characters, unsafe line breaks, and unsupported lengths; bounded ≤128 UTF-16 transient read for virtual placeholder verification in editors like Feishu).
+  4. Safe-but-unwritable target: keep transcript in `latest_failed` recovery slot.
+- **D3 · Revalidate Before Single Write Permit:** Any focus change, tab/chat switch (including round trips back to an empty reused editor), mouse click, manual edit, or invalidated composition permanently voids the target token. PID + cursor equality alone is insufficient.
+- **D4 · Cancellation & Timing Invariants:**
+  - `Esc` revokes unclaimed work immediately; once submitted to host, wait for receipt and never claim rollback.
+  - Initial silence cutoff at `5 s` (exits cleanly without creating a draft). Warning at `50 s`; hard cap at `60 s` producing a **draft-only** recovery item (never auto-inserts a truncated utterance).
+  - At `3 s` post-release show cancellable status; at `5 s` expire the write permit (no late callback may ever write).
+
+### Non-Blocking Two-Slot Recovery (`RecoveryStore`)
+
+Maintain two independent in-memory slots—zero disk transcript history—each carrying its own generation ID and timer:
+
+- **`latest_failed` (5-minute TTL):** Holds an unsubmitted or uncertain transcript (`TargetLost` / `Uncertain`).
+- **`latest_succeeded` (60-second TTL):** Holds the last verified insertion for optional quick copy.
+
+| Event | Effect on `RecoveryStore` | User Feedback |
+|---|---|---|
+| New hold, `Esc` cancel, silence, mic error | Prior `latest_failed` and its timer remain intact; recording starts immediately. | Never blocks with a modal or "clear draft first" prompt. |
+| Verified write (`Verified`) | Updates `latest_succeeded` (60 s); leaves any prior `latest_failed` untouched. | Quiet capsule exit. |
+| Unwritten final (`TargetLost`) | Replaces `latest_failed` immediately with a fresh 5-minute timer. | Non-blocking `"Not inserted · Draft saved"` notice + menu bar slot. |
+| Unconfirmed write (`Uncertain`) | Replaces `latest_failed` and flags as uncertain. | `"Check original field"`—never retries through a second route. |
+| Explicit Copy / Dismiss | Copies only the chosen slot; failed copy retains the slot. Dismiss clears only that slot. | `"Copied"` only after verified clipboard write. |
+| Expiry, Screen Lock, or Quit | Expiry checks matching generation only; Lock and Quit immediately purge both slots and cancel work. | Never mutates host text or clears the user's system clipboard. |
+
+---
+
+<a id="s5"></a>
+
+## 04 · Engineering Blueprint & Module Mapping
+
+Implements [docs/architecture.md](architecture.md) and ADRs [`0001`](adr/0001-macos-rust-nsh-swift-native-shell.md)–[`0004`](adr/0004-contracts-first-no-premature-cross-platform-sdk.md) inside a single native macOS Rust + NSH + Swift/AppKit product tree using `transcribe.cpp` (Metal) isolated in Handy upstream's `engine_supervisor` worker process.
+
+| Architecture Module | macOS V1 Implementation Boundary | Seam Tests Required |
+|---|---|---|
+| **`SessionEngine` + `RecoveryStore`** | Pure Rust state machine (`Idle → Armed → Capturing → Transcribing → Delivering → Idle`), monotonic `SessionId`, generation-scoped recovery timers. | Deterministic clock, duplicate finals, late receipts, A → cancel → success → D recovery sequence, lock/quit purge. |
+| **`ModelRegistry`** | Pinned `catalog.json` resolver, versioned local preferences, atomic staging download, byte-length + SHA-256 verification, ChimeIn-owned storage cleanup. | Missing/corrupt/interrupted downloads, low disk space, offline cache reuse, failed switch rollback, stale completion drop. |
+| **`SpeechRecognizer`** | `TranscribeCppBatchAdapter` (Qwen3-ASR) & `TranscribeCppStreamAdapter` (Nemotron) behind `engine_supervisor` child worker, Silero VAD, audio framing. | Cold start, onset/tail preservation, 5 s silence, 60 s draft-only cap, mic disconnect, worker crash isolation. |
+| **`TextProcessor`** | `PassthroughProcessor` in V1 (strictly text-in/text-out interface pre-wired between `RawFinal` and `Delivering` so V1.1 adapters drop in with zero state-machine rewrite). | Non-agent boundary check (`M103–M106`), passthrough identity preservation. |
+| **`PlatformShell` (Swift/AppKit)** | Focused shortcut recorder, global modifier/chord listener, Accessibility & secure-input checks, `MacAxShell` delivery + optional `ChimeIn Inline` IMK helper. | Left/right modifiers, chords, focus churn, reused empty chats, protected fields, no-receipt uncertainty, untrusted IPC peer. |
+| **`NSH HUD & Menu Bar`** | Material 3 Expressive Light/Dark capsule & Settings views, `chimein-mark-mono.svg` menu bar item, `zh-Hans`/`en` localization, panel lifecycle. | Early release (`<160 ms`), long captions, Reduce Motion, multi-display, fullscreen, panel close/reopen, explicit Quit. |
+
+### Pinned V1 Local Model Catalog
+
+| Model | Verified Size | Role in V1 |
+|---|---:|---|
+| **Qwen3-ASR 0.6B (`Q8_0`)** | `850,423,456` bytes (`~850 MB`) | Default accuracy-first local batch recognizer. Reuses verified local file if present before prompting to download. |
+| **Nemotron 3.5 Streaming 0.6B (`Q8_0`)** | `751,094,240` bytes (`~751 MB`) | Optional local streaming recognizer for Live Preview; downloaded only on explicit opt-in after displaying size and accuracy trade-off. |
+
+### Privacy, Signing & Upgrades
+
+- **Zero unauthorized egress:** V1 permits outbound network access strictly for user-initiated model downloads from pinned catalog revisions. Zero analytics, accounts, or telemetry; audio buffers are released at session end; local diagnostic logs exclude transcripts, window titles, user paths, and chat IDs.
+- **Stable bundle identity & rollback:** Maintain a consistent bundle ID, helper identifier, and install path across upgrades. Stage replacements while idle, verify live Accessibility access after restart (detecting macOS stale-toggle states), preserve valid preferences/models, and retain a runnable rollback bundle.
+
+---
+
+<a id="s7"></a>
+
+## 05 · Execution Order & Human Checkpoints
+
+Work through the six checkpoints sequentially—each must compile, pass its seam tests, and remain runnable before advancing.
+
+| Checkpoint | Deliverable | Exit Evidence (`mac-acceptance-register.csv`) |
+|---|---|---|
+| **1 · Non-blocking recovery** | Implement `SessionEngine` + dual-slot `RecoveryStore`; remove any "clear failed draft before next hold" blocker. | `M66–M67`, `M81–M83`, `M111` (deterministic A → cancel → success → D + stale timer + copy failure). |
+| **2 · Install identity & signing** | Lock ChimeIn bundle/helper IDs, signing identity, path independence, and staged upgrade/rollback flow early. | `M70`, `M90` (two upgrades + rollback with verified post-launch OS permissions). |
+| **3 · First-use & `ModelRegistry`** | Catalog verification, atomic download/SHA-256, offline reuse, practice window with bundled sample, mic & Accessibility guidance. | `M54–M58`, `M84–M86`, `M107`, `M109`. |
+| **4 · Bilingual M3 UI, Settings & Shortcuts** | Material 3 Expressive Light/Dark NSH HUD & Settings (with twin Model Routing Cards), `Balanced Arch Chime` menu bar icon, `zh-Hans`/`en` strings, Hold + Hands-Free shortcut recorder, silence/60 s caps. | `M59–M65`, `M68`, `M87–M89`, `M93–M102`, `M108`, `M112–M114`. |
+| **5 · Cross-app delivery safety** | Verify `MacAxShell` + web editor readback + optional `ChimeIn Inline` across TextEdit, Chrome textarea, and Feishu chat (including reused empty chats & focus switches). | `M01–M53`, `M73–M80`, `M110`. |
+| **6 · Candidate packaging & owner walkthrough** | Package installable app, run full release gate checklist, run paired benchmark vs. typing / Handy / Eloquent, deliver rollback instructions, begin 14-day daily trial. | `M69–M72`, `M91–M92`, `M103–M106`. |
+
+**When to involve the owner:** Only for real-keyboard typing conflict checks, live voice quality on the owner's microphone, OS permission/signing prompts only a human can approve, or any proposal touching privacy boundaries, network egress, or scope.
+
+---
+
+<a id="s8"></a>
+
+## 06 · Release Gates & Baseline Evidence
+
+Full case-by-case matrix: [docs/mac-acceptance-register.csv](mac-acceptance-register.csv) (`M01–M114` gate the V1 Candidate; `M115–M120` govern V1.1 & Mobile).
+
+| Release Gate | Required Threshold |
+|---|---|
+| **Correct delivery** | `20/20` deterministic insertions per core surface (TextEdit plain text, Chrome textarea, Feishu chat), empty and mid-sentence separately—exact caret, intact surrounding text, unchanged clipboard, verified readback. |
+| **Safety** | `0` wrong targets, duplicate commits, unintended sends, overwritten edits, sensitive leaks, silent clipboard writes, or false success receipts (`≥3` runs per interruption class). |
+| **Real mixed-language speech** | `≥18/20` preselected 5–15 s natural utterances per core surface land once, preserving names, acronyms, numbers, and negation without manual repair. |
+| **Responsiveness** | Warm release-to-editable-text median `≤1.5 s`, p95 `≤3.0 s` (logged separately across cold start, audio onset, inference, and host delivery). |
+| **Optional Live Preview** | Median first real character `≤1.5 s` from first audio frame; `≥18/20` appear before release; zero revisions to confirmed prefixes. |
+| **Daily value (14-day trial)** | Paired timing & edit-count comparison against typing, **Handy**, and **Google AI Edge Eloquent**, followed by voluntary 14-day daily use review. |
+
+### Baseline Model Trade-Off (Warm Metal `Q8_0`, 20 Mixed-Language Utterances)
+
+| Recognizer | First Text | Release to Final | Mixed Error Rate | English Terms Retained |
+|---|---:|---:|---:|---:|
+| **Qwen3-ASR 0.6B (Batch)** | At completion | `179 ms` | `7.6%` | `33 / 39` |
+| **Nemotron 3.5 Streaming 0.6B** | `1.11 s` | `79 ms` | `23.9%` | `14 / 39` |
+| **Voxtral Mini 4B Realtime** | `2.11 s` | `1,192 ms` | `19.3%` | `30 / 39` |
+
+Rewriting Nemotron previews with Qwen finals altered confirmed prefixes in `15 / 20` utterances—confirming the single-recognizer-per-utterance rule.
+
+---
+
+<a id="local-first"></a>
+<a id="smart-organization"></a>
+<a id="connections"></a>
+
+## 07 · V1.1 Roadmap Boundary (Text Processing, BYOK & Mobile)
+
+These contracts keep V1's seams future-proof without adding V1 UI clutter or scope creep:
+
+- **Local-First & Opt-In BYOK (`#local-first`):** Audio never leaves the device. In V1.1, `TextProcessor` unlocks a local LLM adapter plus user-configured BYOK providers (OpenAI-compatible / Anthropic) stored in Keychain. Supplying or testing a key in `Connections` (`#connections`) never enables transmission; `Privacy` enforces independent, default-off per-feature consent tokens. Local failures fall back to raw transcript—never silently escalate to cloud.
+- **Smart Organization & Explicit Translation (`#smart-organization`):** Smart Organization cleans filler, honors mid-sentence self-corrections, and formats genuine enumerations without turning name lists into bullets or altering negation. Explicit translation activates only on an unambiguous trigger (candidate: trailing `"翻译一下"`) using the raw transcript directly, never inferred from mixed speech. Always preserves original text for recovery.
+- **Personal Dictionary (V1.1):** Preferred spellings and unambiguous aliases shared across recognition hints and text post-processing; inspectable, editable, and opt-out of automatic learning.
+- **Mobile Input (`F9`, Later):** Native iOS Keyboard Extension + Companion App and Android `InputMethodService` validating "type → dictate → edit" on physical hardware before extracting shared code ([ADR-0004](adr/0004-contracts-first-no-premature-cross-platform-sdk.md)).
+
+---
+
+<a id="s10"></a>
+
+## 08 · Detailed Interaction Contracts (`F1`–`F9`)
+
+| Area | Contract | Acceptance Cases | Milestone |
+|---|---|---|---|
+| Onboarding & model acquisition | **F1** | `M54–M58`, `M84–M86`, `M107` | V1 |
+| Activation, shortcuts & input ownership | **F2** | `M63–M65`, `M87`, `M93–M102`, `M108` | V1 |
+| Capsule states, timing & streaming preview | **F3** | `M55–M57`, `M69`, `M86`, `M109` | V1 |
+| Delivery & non-blocking recovery | **F4** | `M01–M53`, `M66–M67`, `M73–M83`, `M110–M111` | V1 |
+| Menu bar, Settings & Privacy access | **F5** | `M59–M62`, `M68`, `M70`, `M88`, `M90–M92`, `M112`, `M114` | V1 |
+| Material 3 Expressive visual & accessibility | **F6** | `M89`, `M113` | V1 |
+| Writing assistance (Smart Org & Translation) | **F7** | `M103–M106`, `M115–M116` | V1.1 |
+| Personal Dictionary, Connections & Consent | **F8** | `M117–M119` | V1.1 |
+| Mobile handoff & sync isolation | **F9** | `M120` | Later |
+
+### `F1` · First Use & Model Acquisition
+Verify managed or compatible local Qwen weights before prompting for download; never silently fetch Nemotron. Provide bundled-audio practice before asking for microphone or Accessibility permissions. Display transferred bytes, total decimal size, progress, Cancel, and Retry; atomic rename after digest verification ensures canceled or corrupt downloads never break an existing working model. On stale macOS Accessibility toggles, display the running bundle path, Recheck action, and System Settings shortcut.
+
+### `F2` · Activation & Shortcut Ownership
+Suspend live triggers while the shortcut recorder is open. Record side-specific solo modifiers (`250 ms` arming delay), OS function keys, or chords; verify press/release visually without opening the microphone. Save atomically; `Esc` or blur preserves prior bindings. Capture target snapshot at arming and recheck at audio start; ignore stale releases and allow a new hold to interrupt a closing capsule immediately.
+
+### `F3` · Visible Capsule States & Timing
+One active session owns the floating capsule on the display containing the active editor (fallback: pointer display) above the safe bottom inset, without stealing keyboard focus. Never animate wave bars before audio frames arrive (`4 s` readiness error if audio fails to start). Exit silently after `5 s` of initial silence; warn at `50 s`; stop to draft-only at `60 s`. Hold compact width for `160 ms` post-release before expanding to Finishing; show cancellable explanation at `3 s`; expire write permit at `5 s`.
+
+### `F4` · Recovery & Failure Ownership
+Select user copy strictly from `DeliveryReceipt`: `"Not inserted · Draft saved"` for `TargetLost` (no host write occurred) vs. `"Check original field"` for `Uncertain` (write may have landed—never offer automatic retry). Keep `latest_failed` (5 min) and `latest_succeeded` (60 s) generation-scoped and completely non-blocking. Lock or Quit immediately purges both slots and scratch state without altering the system clipboard.
+
+### `F5` · Daily Surfaces, Settings & Privacy
+Menu bar click opens a lightweight menu without forcing the main window open. Closing Settings or Practice hides the window while keeping hotkeys and recovery active; explicit Quit tears down capture and worker processes. Settings exposes top Model Routing Cards (`Speech (ASR)` active + `Text (LLM)` V1 passthrough notice), Shortcuts, Microphone, optional Live Preview, and the permanent Privacy link. Disconnecting a microphone mid-session stops safely and surfaces the fallback device before the next recording.
+
+### `F6` · Material 3 Expressive Presentation & Accessibility
+Follow [DESIGN.md](../DESIGN.md) semantic Light & Dark tokens, WCAG AA contrast (`≥4.5:1` body, `≥3:1` controls), `zh-Hans`/`en` system-locale switching, full keyboard tab order, and VoiceOver announcements (announce session start, failure, completion, or recovery once—never per-frame or per-token chatter). Honor OS Reduce Motion and dynamic text scaling across long device names, shortcut labels, and permission guidance.
+
+### `F7`–`F9` · Post-V1 Contracts (V1.1 & Mobile)
+- **`F7` (Writing Assistance):** Always retain raw transcript; apply explicit translation directly to raw text; enforce non-agent boundaries (`M103–M106`) on every mode.
+- **`F8` (Dictionary, Connections & Privacy):** Reject colliding aliases, isolate Keychain credentials from active cloud consent, invalidate consent on destination change, and never fail over from local to cloud.
+- **`F9` (Mobile):** Prove "type → dictate → edit" natively on iOS and Android; never sync audio, transcripts, drafts, keys, or OS permissions across devices.
