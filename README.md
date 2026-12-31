@@ -49,10 +49,10 @@ ChimeIn separates the **input experience** from the **underlying models**:
 
 ### Architecture & Decisions
 - **[Architecture & Product Decisions](docs/architecture/decisions.md)** — Settled decisions covering positioning, model-agnostic layering, BYOK & iOS App Store compliance, Mac V1 stack, and mobile strategy.
-- **[Cross-Platform Source Review](docs/architecture/cross-platform-review.md)** — Deep source-level evaluation of Handy, Dictus, OpenWhispr, MSIME, and UTUVO Type across macOS, iOS, and Android.
+- **[Cross-Platform Source Review](docs/architecture/cross-platform-review.md)** — Source-level evaluation of Handy, OpenWhispr, MSIME, and UTUVO Type across macOS, iOS, and Android.
 
 ### Competitive Research & Benchmarks
-- **[Competitive Landscape](docs/research/competitive-landscape.md)** — Synthesis of 80 products and capabilities across big tech, model-agnostic tools, and open-source clients, plus the 14-product head-to-head trial plan.
+- **[Competitive Landscape](docs/research/competitive-landscape.md)** — Synthesis of 80 products and capabilities across big tech, model-agnostic tools, and open-source clients, plus the 13-product head-to-head trial plan.
 - **[Google AI Edge Eloquent Review](docs/research/google-eloquent-review.md)** — Deep comparison against our primary Mac benchmark and verification plan.
 - **[Mac Settings Study](docs/research/mac-settings-study.md)** — Accessibility-tree UI study of Doubao IME and Handy settings design.
 

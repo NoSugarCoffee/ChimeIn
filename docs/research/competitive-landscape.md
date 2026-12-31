@@ -36,7 +36,6 @@ Under ChimeIn's **"model-agnostic, local-first input platform"** positioning, ou
 | **[Shandianshuo (闪电说)](https://shandianshuo.cn/privacy-first)** | Yes | Yes | Yes | Unverified | Domestic Chinese competitor emphasizing privacy-first and configurable models. |
 | **[Superwhisper](https://superwhisper.com/docs/billing/plans)** | Yes | Yes | Yes | Closed | Mature macOS/iOS UX and modes; paid subscription model. |
 | **[TypeFree (灵言)](https://github.com/dengxuezhao/TypeFree)** | Yes | Yes | Yes | Open | Mac, Windows, Android; lacks official unified iOS client. |
-| **[Dictus](https://github.com/getdictus/dictus-desktop)** | Local only | Local GGUF / Apple Intelligence / OpenAI / Anthropic | Yes | MIT | Handy fork + independent iOS/Android clients; weaker Chinese ASR than Handy upstream. See [Cross-Platform Source Review](../architecture/cross-platform-review.md). |
 
 ---
 
@@ -52,11 +51,11 @@ No single competitor combines all five commitments cleanly:
 
 ---
 
-## 4. Head-to-Head Trial Plan (14 Primary Benchmarks)
+## 4. Head-to-Head Trial Plan (13 Primary Benchmarks)
 
 Before major engineering investment beyond macOS V1 core, run matched live trials across the priority cohort:
 
-- **Model-agnostic cohort:** Handy, Spokenly, OpenWhispr, Shandianshuo, Dictus.
+- **Model-agnostic cohort:** Handy, Spokenly, OpenWhispr, Shandianshuo.
 - **Big-tech & host-native cohort:** Google Eloquent, WeChat IME, Chatterfly, Youdao Bug, Doubao IME, Qianwen IME, Feishu native voice, Wispr Flow, Claude Quick Write.
 
 ### Core Test Matrix

@@ -51,16 +51,16 @@ iOS **allows** BYOK architecture when designed around three App Store review req
 
 ## 4. macOS V1 Engineering Foundation
 
-**Decision:** Build macOS V1 on **Handy upstream** paired with a **native macOS shell** (Rust + Swift) and **`transcribe.cpp` 0.6.0 (Metal)**. Do not fork Dictus desktop or migrate to Electron.
+**Decision:** Build macOS V1 on **Handy upstream** paired with a **native macOS shell** (Rust + Swift) and **`transcribe.cpp` 0.6.0 (Metal)**. Do not migrate the desktop shell to Electron.
 
-- **Why Handy upstream over Dictus desktop:**
-  - Handy upstream's model catalog already includes **Qwen3-ASR** and **Fun-ASR**, both critical for Chinese-English mixed speech (absent in Dictus desktop).
-  - Handy upstream's `chinese_script.rs` normalizes Simplified/Traditional Chinese by inspecting output text—handling mixed utterances even when detected as English—whereas Dictus only converts when a user manually locks a Chinese variant.
+- **Why Handy upstream:**
+  - Handy upstream's model catalog already includes **Qwen3-ASR** and **Fun-ASR**, both critical for Chinese-English mixed speech.
+  - Handy upstream's `chinese_script.rs` normalizes Simplified/Traditional Chinese by inspecting output text, handling mixed utterances even when detected as English.
   - Handy's `audio_toolkit` and `engine_supervisor` cleanly isolate model loading and inference in a child process with timeout, crash recovery, and CPU fallback, without pulling in Tauri UI dependencies.
 - **Model defaults for V1 (single recognizer per utterance):**
   - **Default (Accuracy-first batch):** Local **Qwen3-ASR 0.6B** (`7.6%` mixed error rate, `33/39` English terms retained, `179 ms` warm median finalization in internal 20-utterance bilingual tests).
   - **Optional Live Preview (Streaming):** Local **Nemotron 3.5** (`1.11 s` first visible text, `23.9%` mixed error rate, `14/39` English terms retained), offered strictly as an opt-in trade-off. Never silently replace streaming prefixes with a second batch model's output.
-- **Hallucination mitigation:** Trim trailing audio **0.5 seconds after the last detected speech** (proven in Dictus's Whisper research to drop Chinese closing-phrase hallucinations from `5/15` to `0/15`) and add it to macOS regression tests.
+- **Hallucination mitigation:** Trim trailing silence **0.5 seconds after the last detected speech** to prevent closing-phrase hallucinations, and cover this in macOS regression tests.
 - **Delivery contract:** Capability-based insertion (verified readback, single write permit per utterance, strict focus/caret ownership checks). No clipboard-based fallback that corrupts user data.
 
 ---
@@ -69,12 +69,12 @@ iOS **allows** BYOK architecture when designed around three App Store review req
 
 **Decision:** Ship macOS V1 first. Do **not** force a premature cross-platform shared core. Validate mobile interaction patterns on physical devices before committing to a mobile base.
 
-- **No proven single-repo shared core:** Source review across Handy, Dictus, OpenWhispr, and MSIME confirms that desktop subprocess supervisors do not map directly to mobile keyboards, and Dictus itself writes Rust (desktop), Swift (iOS), and Kotlin (Android) independently. Share product contracts (terminology, recovery semantics, privacy boundaries), not premature cross-platform runtime wrappers.
-- **iOS direction (adopt selectively from Dictus & MSIME):**
+- **No proven single-repo shared core:** Source review across Handy, OpenWhispr, and MSIME confirms that desktop subprocess supervisors do not map directly to mobile keyboards. Share product contracts (terminology, recovery semantics, privacy boundaries), not premature cross-platform runtime wrappers.
+- **iOS direction:**
   - **Adopt:** Warm-engine background keep-alive—keyboard extension signals the companion app over IPC and only switches to the companion app if no response arrives within `500 ms`; user-configurable keep-alive timeout (default `10 min`, from immediate release to unlimited) with transparent microphone/battery notice.
-  - **Reject by default:** Private-API method swizzling to auto-return to host apps (used in Dictus's `HostAppResolver.swift`). Fragile across iOS updates, carries App Review risk, and fails on apps like Safari and Claude; guide users to swipe back instead.
+  - **Reject by default:** Private-API method swizzling to auto-return to host apps. It is fragile across iOS updates, carries App Review risk, and fails on apps without public URL schemes; guide users to swipe back instead.
 - **Android direction (validate voice-only IME first):**
-  - Prioritize validating a **dedicated voice-only `InputMethodService`** (like Dictus's `DictusVoiceImeService`) invoked from the microphone key of users' existing Pinyin keyboards, writing text and automatically switching back. This avoids building a full Pinyin engine before validating voice demand.
+  - Prioritize validating a **dedicated voice-only `InputMethodService`** invoked from the microphone key of users' existing Pinyin keyboards, writing text and automatically switching back. This avoids building a full Pinyin engine before validating voice demand.
   - Keep **MSIME (水杉)** as the reference architecture (GPL-3.0-only—study cleanly without copying into MIT code) if full integrated Pinyin + spacebar voice becomes mandatory on both mobile platforms.
 
 ---
