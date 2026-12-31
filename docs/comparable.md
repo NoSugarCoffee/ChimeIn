@@ -12,7 +12,6 @@ These tools let users swap ASR and/or text-processing models and bring their own
 
 | Product (Maker) | Swap Models / BYOK | Offline Local | Chinese-English Mixed Speech | Safe Insertion (Focus-Safe / No Clipboard Hijack) | Desktop + Mobile | Open Source | Where It Wins (Bar to Match) | Where It Breaks Habits / Room to Beat |
 |---|---|---|---|---|---|---|---|---|
-| **[Spokenly](https://spokenly.app/docs/models)** (Indie) | Yes (ASR & LLM split; multi-API + Ollama) | Yes | Partial (Western-first; mixed unverified) | Unverified | No (no Chinese Pinyin mobile keyboard) | No | **Closest architecture to "Voice Orca"**: separate Dictation vs. AI Processing layers + per-app Modes | Closed source; not Chinese-first; domestic host apps and mobile Chinese typing unaddressed |
 | **[Handy](https://github.com/cjpais/Handy)** (OSS) | Yes (local catalog + OpenAI/Anthropic post-process) | Yes | Yes (catalog includes Qwen3-ASR & Fun-ASR) | Partial (paste/clipboard oriented) | No (desktop only) | Yes (MIT) | **Strongest open local engine base**: process-isolated worker + strong Chinese ASR models | Rough developer-tool UX (sprawling settings, no inline caret preview, rough recovery); no mobile apps |
 | **[OpenWhispr](https://github.com/OpenWhispr/openwhispr)** (OSS) | Yes (local + cloud + BYOK) | Yes | Partial (Android lacks local Chinese) | Unverified | Partial (iOS keyboard + Android floating mic) | Yes (MIT) | Clean multi-provider registry and model-specific prompt profiles | Heavy Electron desktop shell; mixed mobile ratings (`3.6★` US App Store); Android floating mic feels bolted on |
 | **[Shandianshuo](https://shandianshuo.cn/privacy-first)** (Indie) | Yes (multi-model + BYOK) | Yes | Yes (Chinese-first) | Unverified | No (no unified 3-platform IME) | No | Rare domestic tool focused on privacy + configurable models | Closed black box; cross-platform cohesion and host insertion safety unverified |
@@ -52,8 +51,8 @@ ChimeIn's wedge is combining **four things neither group delivers together**:
 
 ## 4. Next Decisive Check
 
-Run one focused live test across **5 benchmarks** (**Spokenly, Handy, Google Eloquent, WeChat IME, Doubao IME**) on the same 20–30 bilingual utterances in real target editors (Chrome and Feishu):
+Run one focused live test across **4 benchmarks** (**Handy, Google Eloquent, WeChat IME, Doubao IME**) on the same 20–30 bilingual utterances in real target editors (Chrome and Feishu):
 
 1. **Accuracy:** English term retention, names, numbers, and preserved negation (raw ASR vs. post-processed).
 2. **Insertion & failure hygiene:** Mid-sentence dictation + focus switch mid-recording → verify zero wrong-field writes, zero duplicate commits, and untouched clipboard.
-3. **Model switching (Spokenly / Handy):** Confirm how cleanly ASR and LLM swap without breaking shortcuts, dictionary, or offline fallback.
+3. **Model switching (Handy):** Confirm how cleanly ASR and LLM swap without breaking shortcuts, dictionary, or offline fallback.
