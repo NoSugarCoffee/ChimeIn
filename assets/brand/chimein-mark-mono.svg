@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" fill="none" role="img" aria-label="ChimeIn Template Icon (Monochrome)">
+  <path d="M14 21c6-5 30-5 36 0" stroke="currentColor" stroke-width="5.6" stroke-linecap="round"/>
+  <rect x="17" y="26" width="6.4" height="16" rx="3.2" fill="currentColor"/>
+  <rect x="28.8" y="25" width="6.4" height="19.5" rx="3.2" fill="currentColor"/>
+  <rect x="40.6" y="26" width="6.4" height="16" rx="3.2" fill="currentColor"/>
+  <circle cx="32" cy="51.5" r="3.8" fill="currentColor"/>
+</svg>

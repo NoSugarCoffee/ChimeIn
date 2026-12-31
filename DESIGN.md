@@ -1,0 +1,126 @@
+# ChimeIn — Design System (`DESIGN.md`)
+
+**Visual Direction:** Google Material 3 Expressive — Blue-White Tonal Clarity (Light & Dark)  
+**Platforms:** Adaptive across **macOS** (Rust + NSH + Swift/AppKit), **iOS** (SwiftUI + Keyboard Extension), and **Android** (Jetpack Compose Material 3 + IME)  
+**Seed Reference:** `seed:4869b79ac7ffe4d3` (Google M3 Adaptive)
+
+---
+
+## 1. Design Thesis
+
+**Invisible when idle, calm and unmistakable when active, consistent across every screen you type on.**
+
+ChimeIn adopts **Material 3 Expressive**'s blue-white tonal clarity across desktop and mobile: cool glacier-blue surface elevation steps, crisp white working sheets, a first-class 5-step cobalt-slate Dark Mode, spring-physics capsule morphing, and explicit visual honesty about what runs on-device versus opt-in cloud BYOK.
+
+- **One brand language, native OS ergonomics:** macOS (NSH Canvas + AppKit), iOS (SwiftUI HIG), and Android (Jetpack Compose M3) share identical semantic color roles, capsule states, waveform grammar, and brand marks while honoring each platform's native navigation, gestures, and controls.
+- **No decorative clutter:** Zero retro hardware knobs, zero fake glassmorphism over unreadable backgrounds, zero blocking modals on failed insertion, and zero unverified live-text promises.
+
+---
+
+## 2. Brand Mark & Logo Assets
+
+All master brand files live in [`assets/brand/`](assets/brand/).
+
+| Asset | File | Use Case |
+|---|---|---|
+| **App Icon (Light)** | [`chimein-mark-light.svg`](assets/brand/chimein-mark-light.svg) · [`chimein-icon-512.png`](assets/brand/chimein-icon-512.png) · [`chimein-icon-1024.png`](assets/brand/chimein-icon-1024.png) | macOS/iOS/Android app icon, light surfaces, documentation |
+| **App Icon (Dark)** | [`chimein-mark-dark.svg`](assets/brand/chimein-mark-dark.svg) · [`chimein-icon-dark-512.png`](assets/brand/chimein-icon-dark-512.png) | Dark-mode surfaces, dark launcher themes |
+| **Menu Bar / Template Icon** | [`chimein-mark-mono.svg`](assets/brand/chimein-mark-mono.svg) | macOS menu bar template icon (`currentColor`), monochrome badges |
+| **Horizontal Lockups** | [`chimein-lockup-light.svg`](assets/brand/chimein-lockup-light.svg) · [`chimein-lockup-dark.svg`](assets/brand/chimein-lockup-dark.svg) | README header, onboarding header, about dialog |
+
+### Mark Anatomy & Rules
+- **Concept & Story ("Balanced Arch Chime"):** A minimalist wind chime whose silhouette doubles as a centered voice waveform — a gentle top arch suspending three balanced resonant tubes (center slightly longer, like a classic wind chime) above a crisp acoustic-teal striker dot that captures the moment speech chimes into your cursor.
+- **Geometry:** Rounded squircle container (`rx=18` on a `64×64` grid, ~28% corner radius) with a `1.5px` micro-border, an arched canopy (`stroke-width=4.4`, rounded caps), three rounded chime tubes (`5.6px` wide, `15 / 18.5 / 15` heights), and a centered striker dot (`r=3.4`) in `status.local` (`#0d9488` light / `#2dd4bf` dark).
+- **Clear space:** Maintain at least `25%` of the icon width around the mark on all sides.
+- **Minimum sizes:** `16×16 pt` for macOS menu bar monochrome template (`chimein-mark-mono.svg`, optically thickened for crisp 18px legibility); `24×24 pt` for the full-color mark.
+
+---
+
+## 3. Semantic Color Tokens (Light & Dark)
+
+Never hardcode raw hex values inside UI views; bind every surface, border, text label, and waveform bar to semantic Material 3 roles. All foreground/background pairings meet **WCAG AA ≥ 4.5:1** for body copy and **≥ 3:1** for large text and controls.
+
+### Surface & Elevation Hierarchy
+
+| Role | Light Mode | Dark Mode | Purpose |
+|---|---|---|---|
+| `surface.canvas` | `#eef3fa` | `#0b0f18` | Outer app backdrop / window canvas (never harsh `#000000`) |
+| `surface.rail` | `#f4f7fc` | `#111724` | Sidebar navigation rail and top chrome |
+| `surface.card` | `#ffffff` | `#151d2b` | Primary working sheets, settings groups, note previews |
+| `surface.cardElevated` | `#f8fafd` | `#1b2436` | Secondary inset tiles, model cards, practice editor box |
+| `surface.containerHigh` | `#edf4ff` | `#152c4d` | Selected model slot, active tonal card |
+| `border.subtle` | `#e1e8f2` | `#202b40` | Hairline 1px section dividers |
+| `border.card` | `#d5e0f0` | `#273650` | Crisp 1px micro-borders around sheets and tiles |
+| `border.focus` | `#0b57d0` | `#8ab4f8` | Active focus ring (`2px`, `2px` offset) |
+
+### Brand, Text & Semantic States
+
+| Role | Light Mode | Dark Mode | Purpose |
+|---|---|---|---|
+| `text.primary` | `#182436` | `#f1f5fb` | Headings, primary labels, dictated body text |
+| `text.secondary` | `#4b5b73` | `#9fb0c9` | Helper copy, model subtitles, timestamps |
+| `accent.primary` | `#0b57d0` | `#8ab4f8` | Primary buttons, active switches, highlighted English terms |
+| `accent.onPrimary` | `#ffffff` | `#0b254a` | Text/icons placed directly on `accent.primary` |
+| `accent.tonalContainer` | `#d3e3fd` | `#12386b` | Active nav pill, selected keyboard spacebar, live caption pill |
+| `accent.onTonalContainer` | `#0842a0` | `#c2e0ff` | Text/icons inside `accent.tonalContainer` |
+| `status.local` (Acoustic Teal) | `#0d9488` | `#2dd4bf` | On-device audio badge, verified insertion, waveform harmonic peak |
+| `status.localBg` | `#e8f5ef` | `rgba(45,212,191,0.12)` | On-device trust badge background |
+| `status.recovery` (Amber) | `#b45309` | `#fbbf24` | Non-blocking 5-minute failed-draft recovery indicator |
+| `status.recoveryBg` | `#fefce8` | `rgba(251,191,36,0.12)` | Recovery notice surface |
+| `status.error` | `#b91c1c` | `#f87171` | Permission denied, corrupted download, BYOK auth failure |
+
+---
+
+## 4. Typography & Bilingual Rhythm
+
+ChimeIn displays mixed Chinese and English continuously; font pairing prioritizes clean baseline alignment between CJK glyphs, Latin technical terms, and tabular latency/size figures.
+
+- **Display / Headings:** `Plus Jakarta Sans` (fallback: SF Pro Display / Roboto) + `PingFang SC` / `Noto Sans SC`. Weight `700`, tracking `-0.025em`.
+- **UI Body & Dictated Text:** Platform system sans (`SF Pro` on macOS/iOS, `Roboto` on Android, `Inter` on web) + `PingFang SC` / `Noto Sans SC`. Body `14–15px` desktop (`17pt` iOS Dynamic Type, `16sp` Android), line-height `1.55–1.65`.
+- **Metrics, Shortcuts & Model IDs:** `JetBrains Mono` / system monospace with `font-variant-numeric: tabular-nums` (`11.5–12.5px`) strictly for real measurements (`179 ms`, `0.6B`), key bindings (`Left ⇧ Shift`), and status codes—never as decorative styling.
+
+---
+
+## 5. Shape, Elevation & Motion (Material 3 Expressive)
+
+### Deliberate Shape Contrast
+- **Interactive pills & capsules:** `999px` (full stadium) — floating voice capsule, segmented nav, active sidebar items, switches, primary CTA.
+- **Sheets & window panels:** `20–24px` outer containers, `14–16px` inset tiles and model cards, `6–8px` shortcut keycaps.
+- **Depth:** Combine tonal surface steps + `1px` micro-borders + subtle offset shadows (`0 10px 24px -10px rgba(11, 87, 208, 0.28)` in Light; `0 12px 28px -10px rgba(0, 0, 0, 0.65)` in Dark). Never use zero-offset colored neon glows.
+
+### Spring Morphing & Motion Contract
+- **One signature motion:** The floating voice capsule morphs smoothly between states using critically damped spring physics (Material 3 Expressive spatial spring: stiffness ~`380`, damping ~`30`, settling within `220–280 ms`).
+- **Waveform cadence:** Real microphone RMS energy drives 5–7 rounded bars (`2.5px` wide, `1.25px` radius, `2.5–3px` gap) with the center harmonic peak accented in `status.local` (`#0d9488` / `#2dd4bf`). Bars settle cleanly to a quiet baseline during speech pauses.
+- **Reduce Motion:** When OS Reduce Motion / Remove Animations is enabled, replace morphing and wave motion with crisp `120 ms` crossfades and a static acoustic meter indicator.
+
+---
+
+## 6. Core Surface Specifications
+
+### 6.1 Floating Voice Capsule (The 200×/Day Surface)
+
+Never steals keyboard focus (`NSWindow` non-activating panel on macOS). Displays live captions in **at most one place** (inline caret OR floating capsule, never both).
+
+| State | Visual Form | Behavior & Contrast |
+|---|---|---|
+| **Idle** | Hidden (`0px`) | Completely invisible; menu bar shows monochrome `chimein-mark-mono.svg`. |
+| **Listening (Wave Only)** | Compact pill (`~96 × 34 pt`) | Light editors: crisp white pill (`#ffffff`, `1px #bfd6fa`, cobalt/teal bars) OR optional high-contrast dark navy pill. Dark IDEs: cobalt-slate pill (`#182234`, `1px #3c5d91`, luminous sky/teal bars). |
+| **Live Caption (Opt-In)** | Pill expands horizontally (`112–288 pt`, single/two-line scroll) | Only active when `capabilities().native_streaming == true` and Live Preview is on. Never fakes interim words for batch models. |
+| **Processing (Finishing)** | Waits `160 ms` before expanding | Fast finals (`<160 ms`) skip expansion entirely; slower finals morph smoothly to a compact progress pill (`~154 × 34 pt`). |
+| **Done (Verified)** | Quiet exit (`~350 ms` fade/shrink) | No intrusive success toast or checkmark popup. Immediately accepts the next shortcut press even mid-exit. |
+| **Failed / Focus Changed** | Non-blocking amber notice + menu bar slot | Preserves draft for 5 minutes without overwriting clipboard; never blocks the next hold-to-talk trigger. |
+
+### 6.2 Settings & "Voice Orca" Architecture
+
+- **Everyday home stays minimal:** Top twin **Model Routing Tiles** (`Speech (ASR) · Local` + `Text (LLM) · Opt-In BYOK`) paired with the three everyday controls (`Shortcut`, `Microphone`, `Live Preview`).
+- **Dedicated secondary destinations:** `Models` (catalog, exact byte size, SHA-256 progress, delete), `Writing Tools`, `Personal Dictionary`, `Connections` (BYOK providers & Keychain keys—saving a key transmits nothing), and `Privacy` (always-visible on-device status + per-feature cloud consent switches).
+
+---
+
+## 7. Cross-Platform Adaptation
+
+| Platform | Native Toolkit | Structural Guarantees |
+|---|---|---|
+| **macOS** | Rust + **NSH** (Canvas HUD & native windows) + Swift/AppKit | Non-activating floating HUD, menu-bar status item, macOS 14+ compatibility without macOS 26-only private glass dependencies, full keyboard navigation. |
+| **iOS** | **SwiftUI** + Keyboard Extension + Companion App | Strict safe-area insets (Dynamic Island / Home Indicator), `44×44 pt` minimum touch targets, Dynamic Type (`SF Pro`), system Next Keyboard globe control, edge-swipe back preserved. |
+| **Android** | **Jetpack Compose (Material 3)** + `InputMethodService` | Native M3 color roles & Dynamic Color fallback, `48×48 dp` minimum touch targets, edge-to-edge IME insets, predictive Back gesture, long-press spacebar voice trigger. |

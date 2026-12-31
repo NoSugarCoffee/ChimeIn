@@ -40,3 +40,8 @@ secrets/
 .idea/
 *.log
 *.tmp
+
+# Impeccable temporary design previews
+.impeccable/mocks/
+.impeccable/review/
+.impeccable/questions/

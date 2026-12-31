@@ -1,4 +1,10 @@
-# ChimeIn
+<p align="left">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/chimein-lockup-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="assets/brand/chimein-lockup-light.svg">
+    <img alt="ChimeIn" src="assets/brand/chimein-lockup-light.svg" height="44">
+  </picture>
+</p>
 
 **A model-agnostic, local-first voice input platform — the "Orca" for voice input.**
 
@@ -20,6 +26,9 @@ Keep one consistent, habit-friendly input experience (shortcuts, dictionary, foc
 
 | Document | Purpose | Status |
 |---|---|---|
+| **[PRODUCT.md](PRODUCT.md)** | Product identity, target platforms, core user loops, and boundary rules. | Active |
+| **[DESIGN.md](DESIGN.md)** | Adaptive Material 3 Expressive design system (Light & Dark), Balanced Arch Chime brand mark rules, color tokens, and surface contracts. | Active |
+| **[assets/brand/](assets/brand/)** | Master brand SVGs (Light, Dark, Monochrome template, Horizontal lockups) and rasterized PNG app icons (`512px`, `1024px`). | Active |
 | **[docs/product-brief.md](docs/product-brief.md)** | Goal, core experience, design philosophy, non-goals, and success criteria. | Active |
 | **[docs/feature-map.md](docs/feature-map.md)** | Release-agnostic capability map, full settings architecture, and supporting experiment evidence. | Active |
 | **[docs/architecture.md](docs/architecture.md)** | System architecture design: deep modules & seams, session state machine, data/privacy lifecycle, failure modes, and testability plan. | Active |
