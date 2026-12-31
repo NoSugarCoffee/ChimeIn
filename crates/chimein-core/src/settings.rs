@@ -1,5 +1,6 @@
 //! Versioned local preferences and shortcut binding validation (M93-M102).
 
+use crate::{connections::PrivacyConsent, writing::WritingConfig};
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -131,6 +132,10 @@ pub struct Preferences {
     /// `None` follows macOS System default input device.
     pub microphone_id: Option<String>,
     pub onboarding_completed: bool,
+    #[serde(default)]
+    pub writing: WritingConfig,
+    #[serde(default)]
+    pub privacy_consent: PrivacyConsent,
 }
 
 impl Default for Preferences {
@@ -143,6 +148,8 @@ impl Default for Preferences {
             hands_free_shortcut: None,
             microphone_id: None,
             onboarding_completed: false,
+            writing: WritingConfig::default(),
+            privacy_consent: PrivacyConsent::default(),
         }
     }
 }

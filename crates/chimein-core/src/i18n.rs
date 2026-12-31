@@ -176,12 +176,52 @@ impl Strings {
         self.pick("听写", "Dictation")
     }
 
+    pub fn writing_tab(&self) -> &'static str {
+        self.pick("写作", "Writing")
+    }
+
+    pub fn dictionary_tab(&self) -> &'static str {
+        self.pick("词典", "Dictionary")
+    }
+
     pub fn models_tab(&self) -> &'static str {
         self.pick("模型", "Models")
     }
 
     pub fn privacy_tab(&self) -> &'static str {
         self.pick("隐私", "Privacy")
+    }
+
+    pub fn text_model_active_label(&self) -> &'static str {
+        self.pick("文字处理 (LLM)", "Text (LLM)")
+    }
+
+    pub fn smart_org_label(&self) -> &'static str {
+        self.pick("智能整理（去口癖 / 改口 / 列表）", "Smart Organization (fillers, corrections, lists)")
+    }
+
+    pub fn proofread_en_label(&self) -> &'static str {
+        self.pick("英文语法轻度纠错", "English Grammar Proofreading")
+    }
+
+    pub fn explicit_translate_label(&self) -> &'static str {
+        self.pick("显式语音翻译（句尾说「翻译一下」）", "Explicit Translation (trailing \"translate this\" / 「翻译一下」)")
+    }
+
+    pub fn connections_heading(&self) -> &'static str {
+        self.pick("模型连接（BYOK / 本地 LLM）", "Connections (BYOK / Local LLM)")
+    }
+
+    pub fn add_connection_btn(&self) -> &'static str {
+        self.pick("＋ 添加连接", "+ Add Connection")
+    }
+
+    pub fn add_term_btn(&self) -> &'static str {
+        self.pick("＋ 添加词条", "+ Add Term")
+    }
+
+    pub fn original_transcript_label(&self) -> &'static str {
+        self.pick("原始转写（可随时复制还原）", "Original Transcript (reversible)")
     }
 
     pub fn shortcuts_row(&self) -> &'static str {
