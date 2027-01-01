@@ -87,7 +87,7 @@ Drive the live GUI through `cua-driver` using accessibility element tokens (`ele
    - Models tab: `AXButton (Use Model)` / `AXButton (Active)`, `AXButton (Download)` / `AXButton (Redownload)`, managed-only `AXButton (Remove)`, `← Back to Dictation`
    - Privacy tab: `AXButton (Revoke All)`, `AXButton (Recheck)`, `AXButton (Clear Drafts)`, `AXButton (Open Settings)`, `AXButton (Open Accessibility)`
    - Menu bar status item: `AXMenuBarItem [help="ChimeIn"]`. Verify [live language switching](./features/window-and-menubar.md) under `语言 / Language` with both languages and Follow System.
-4. Native AppKit windows (`+ Add Term`, `+ Add Connection`, `Practice`, `Cross-App Setup`, `Hold`, `Toggle`) open as separate windows under the same `$PID`. Discover their `window_id` with `cua-driver call list_windows "{\"pid\":$PID,\"session\":\"$SESSION\"}"`, then fill fields and click `Add` / `Save` / `Cancel` via `element_token`.
+4. Shortcut buttons under Dictation start with `Hold to speak:` and `Toggle dictation:`. Capture and clear them [inline](./features/dictation-and-hud.md) in the main window. Native AppKit windows (`+ Add Term`, `+ Add Connection`, `Practice`, `Cross-App Setup`) open as separate windows under the same `$PID`. Discover their `window_id` with `cua-driver call list_windows "{\"pid\":$PID,\"session\":\"$SESSION\"}"`, then fill fields and click `Add` / `Save` / `Cancel` via `element_token`.
 5. Run CLI runtime probes (model catalog SHA-256, Metal Qwen3-ASR / Nemotron transcription, 20-cycle stress test, IMK server smoke check) via the helper:
    ```bash
    .agents/skills/verify-chimein/scripts/verify-chimein.sh cli "$RUN_DIR" --check-catalog

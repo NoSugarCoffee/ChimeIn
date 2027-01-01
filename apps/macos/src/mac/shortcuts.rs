@@ -1,4 +1,5 @@
 use super::*;
+use crate::shortcut_ui::Action;
 use chimein_core::settings::{Preferences, ShortcutBinding as Binding, ShortcutKind};
 use chimein_macos::{
     hold::{guard_key_down, HeldKey},
@@ -7,7 +8,7 @@ use chimein_macos::{
 use objc2_core_graphics::{
     CGEventFlags, CGEventSource as Source, CGEventSourceStateID as SourceId, CGEventType,
 };
-use std::{cell::Cell, time::Duration};
+use std::time::Duration;
 
 const SESSION: SourceId = SourceId::CombinedSessionState;
 pub fn clicks() -> u32 {
@@ -119,10 +120,16 @@ fn solo(code: u16) -> Option<Binding> {
         label: format!("{side} {name}"),
     })
 }
-fn capture_key(e: &NSEvent) -> Option<Binding> {
-    let key_code = e.keyCode();
-    let modifier_mask = mask(e.modifierFlags().0) & 15;
+fn capture_key(
+    key_code: u16,
+    flags: usize,
+    characters: impl FnOnce() -> Option<String>,
+) -> Option<Binding> {
+    let modifier_mask = mask(flags) & 15;
     let function = Binding::function_number(key_code);
+    if modifier_mask == 1 && function.is_none() {
+        return None;
+    }
     let kind = if modifier_mask != 0 {
         ShortcutKind::Chord
     } else if function.is_some() {
@@ -140,8 +147,8 @@ fn capture_key(e: &NSEvent) -> Option<Binding> {
     } else if key_code == 49 {
         "Space".into()
     } else {
-        e.charactersIgnoringModifiers()
-            .map(|s| s.to_string().to_uppercase())
+        characters()
+            .map(|s| s.to_uppercase())
             .filter(|s| !s.trim().is_empty())
             .unwrap_or_else(|| format!("Key{key_code}"))
     });
@@ -226,6 +233,12 @@ impl Keys {
         if ty == NSEventType::FlagsChanged {
             self.held = None;
         }
+        if self.armed
+            && (ty != NSEventType::FlagsChanged
+                || self.toggle.as_ref().is_none_or(|b| code != b.key_code))
+        {
+            self.armed = false;
+        }
         if repeat {
             return None;
         }
@@ -283,7 +296,7 @@ impl Keys {
 }
 thread_local! {
     static KEYS:RefCell<Keys>=RefCell::new(Keys::default());
-    static RECORDING:Cell<bool>=const{Cell::new(false)};
+    static RECORDER: RefCell<Option<Recorder>> = const { RefCell::new(None) };
     static MONITORS:RefCell<Vec<Monitor>>=const{RefCell::new(Vec::new())};
 }
 pub fn label(zh: bool) -> String {
@@ -360,7 +373,7 @@ fn trigger(m: MainThreadMarker, toggle: bool, watch: bool) {
     }
 }
 fn handle(m: MainThreadMarker, e: &NSEvent) -> bool {
-    if RECORDING.get() {
+    if RECORDER.with_borrow(Option::is_some) {
         return false;
     }
     let ty = e.r#type();
@@ -417,263 +430,147 @@ pub fn apply(prefs: &Preferences) {
             k.toggle = toggle;
         });
         MONITORS.take();
-        if !demo() {
-            let mut monitors = Vec::new();
-            if enabled {
-                monitors.extend(Monitor::global(event_mask(), |m, e| {
-                    handle(m, e);
-                }));
-            }
-            monitors.extend(Monitor::local(event_mask(), handle));
-            MONITORS.set(monitors);
+        let mut monitors = Vec::new();
+        let live = !demo();
+        if live && enabled {
+            monitors.extend(Monitor::global(event_mask(), |m, e| {
+                handle(m, e);
+            }));
         }
+        let clicks =
+            NSEventMask::LeftMouseDown | NSEventMask::RightMouseDown | NSEventMask::OtherMouseDown;
+        monitors.extend(Monitor::local(event_mask() | clicks, move |m, e| {
+            if matches!(
+                e.r#type(),
+                NSEventType::LeftMouseDown
+                    | NSEventType::RightMouseDown
+                    | NSEventType::OtherMouseDown
+            ) {
+                blur();
+                return false;
+            }
+            if RECORDER.with_borrow(Option::is_some) {
+                return capture(e);
+            }
+            live && handle(m, e)
+        }));
+        MONITORS.set(monitors);
     })
 }
 
+#[derive(Default)]
 struct Recorder {
-    zh: bool,
-    current: Option<Binding>,
-    other: Option<Binding>,
-    pending: Option<Binding>,
-    recording: bool,
-    display: Retained<NSTextField>,
-    feedback: Retained<NSTextField>,
-    button: Retained<NSButton>,
+    candidate: Option<Binding>,
+    key: Option<u16>,
+    started: bool,
+    invalid: bool,
 }
+
 impl Recorder {
-    fn show(&self, text: &str, color: Retained<NSColor>) {
-        self.feedback.setTextColor(Some(&color));
-        self.feedback.setStringValue(&ns(text))
-    }
-    fn set_recording(&mut self, active: bool) {
-        self.pending = None;
-        self.recording = active;
-        self.button.setTitle(&ns(if active {
-            pick(self.zh, "请按键…", "Press key…")
-        } else {
-            pick(self.zh, "开始录制", "Record")
-        }));
-        if active {
-            self.show(
-                pick(
-                    self.zh,
-                    "请按下并松开想绑定的键（Esc 退出录制）",
-                    "Press and release your shortcut (Esc to cancel)",
-                ),
-                NSColor::systemBlueColor(),
-            )
+    fn event(
+        &mut self,
+        ty: NSEventType,
+        code: u16,
+        flags: usize,
+        repeat: bool,
+        characters: impl FnOnce() -> Option<String>,
+    ) -> Option<Action> {
+        if repeat {
+            return None;
         }
-    }
-    fn select(&mut self, b: Option<Binding>, preset: bool) {
-        self.set_recording(false);
-        let Some(b) = b else {
-            self.show(
-                pick(
-                    self.zh,
-                    "不支持单独绑定普通字符键",
-                    "Unmodified text keys cannot be bound.",
-                ),
-                NSColor::systemRedColor(),
-            );
-            return;
-        };
-        if let Err(e) = b.validate_with(self.other.as_ref()) {
-            self.show(
-                pick(
-                    self.zh,
-                    "快捷键无效、已被系统保留或与另一项听写快捷键重复",
-                    &e.to_string(),
-                ),
-                NSColor::systemRedColor(),
-            );
-            return;
-        }
-        self.display.setStringValue(&ns(&b.label));
-        self.show(
-            &format!(
-                "{} {} · {}",
-                if preset {
-                    pick(self.zh, "已选择", "Selected")
-                } else {
-                    pick(self.zh, "已捕获", "Captured")
-                },
-                b.label,
-                pick(self.zh, "请试按确认", "Test press to confirm")
-            ),
-            NSColor::systemGreenColor(),
-        );
-        self.current = Some(b)
-    }
-    fn event(&mut self, e: &NSEvent) -> bool {
-        let ty = e.r#type();
-        let code = e.keyCode();
-        let flags = e.modifierFlags().0;
-        if self.recording {
-            if ty == NSEventType::KeyDown && code == 53 {
-                self.set_recording(false);
-                self.show(
-                    pick(self.zh, "已取消录制", "Recording cancelled"),
-                    NSColor::secondaryLabelColor(),
-                );
-            } else if ty == NSEventType::FlagsChanged {
-                if let Some(b) = solo(code) {
-                    if solo_down(&b, flags) {
-                        self.pending = Some(b)
-                    } else if self.pending.as_ref() == Some(&b) {
-                        self.select(Some(b), false)
-                    }
-                }
-            } else if ty == NSEventType::KeyDown {
-                self.select(capture_key(e), false)
+        let mods = mask(flags);
+        if ty == NSEventType::KeyDown {
+            if code == 53 || (code == 48 && mods & !1 == 0) {
+                return Some(Action::Cancel);
             }
-            return true;
+            self.started = true;
+            if self.key.is_some()
+                || self
+                    .candidate
+                    .as_ref()
+                    .is_some_and(|b| b.kind != ShortcutKind::SoloModifier)
+            {
+                self.invalid = true;
+            }
+            self.key = Some(code);
+            self.candidate = capture_key(code, flags, characters);
+            self.invalid |= self.candidate.is_none();
+        } else if ty == NSEventType::KeyUp {
+            if self.key != Some(code) {
+                return None;
+            }
+            self.key = None;
+        } else if ty == NSEventType::FlagsChanged {
+            let b = solo(code)?;
+            if solo_down(&b, flags) {
+                if !self.started && mods == b.modifier_mask {
+                    self.candidate = Some(b);
+                } else if self.key.is_none() {
+                    self.candidate = None;
+                }
+                self.started = true;
+            }
         }
-        let Some(b) = self.current.as_ref().filter(|b| b.key_code == code) else {
-            return false;
-        };
-        let is_solo = b.kind == ShortcutKind::SoloModifier;
-        let down = if is_solo && ty == NSEventType::FlagsChanged {
-            solo_down(b, flags)
-        } else if ty == NSEventType::KeyDown && matches_down(b, code, flags) {
-            true
-        } else if !is_solo && ty == NSEventType::KeyUp {
-            false
-        } else {
-            return false;
-        };
-        if down {
-            self.show(
-                &format!(
-                    "{} {}",
-                    pick(self.zh, "试按：已按下", "Test: Pressed"),
-                    b.label
-                ),
-                NSColor::systemBlueColor(),
-            )
-        } else {
-            self.show(
-                &format!(
-                    "{} {} ✓",
-                    pick(self.zh, "试按：已松开", "Test: Released"),
-                    b.label
-                ),
-                NSColor::systemGreenColor(),
-            )
+        if self.started
+            && self.key.is_none()
+            && mods & 15 == 0
+            && !(ty == NSEventType::FlagsChanged && mods & 16 != 0)
+        {
+            let result = if self.invalid {
+                None
+            } else {
+                self.candidate.take()
+            };
+            return Some(Action::Release(result));
         }
-        !is_solo
+        self.candidate
+            .as_ref()
+            .map(|b| Action::Preview(b.label.clone()))
     }
 }
 
-struct Recording;
-impl Drop for Recording {
-    fn drop(&mut self) {
-        RECORDING.set(false)
+fn capture(e: &NSEvent) -> bool {
+    let ty = e.r#type();
+    let code = e.keyCode();
+    let flags = e.modifierFlags().0;
+    let action = RECORDER.with_borrow_mut(|recorder| {
+        recorder.as_mut()?.event(
+            ty,
+            code,
+            flags,
+            ty == NSEventType::KeyDown && e.isARepeat(),
+            || e.charactersIgnoringModifiers().map(|s| s.to_string()),
+        )
+    });
+    if let Some(action) = action {
+        if !matches!(action, Action::Preview(_)) {
+            RECORDER.take();
+        }
+        send(Message::Shortcut(action));
+    }
+    !(ty == NSEventType::KeyDown && code == 48 && mask(flags) & !1 == 0)
+}
+
+pub fn blur() {
+    if RECORDER.take().is_some() {
+        send(Message::Shortcut(Action::Cancel));
     }
 }
-pub fn record(hands_free: bool, zh: bool) {
-    on_main(move |m| {
-        if RECORDING.replace(true) {
+
+pub fn record() {
+    on_main(|m| {
+        if !demo() && NSApplication::sharedApplication(m).keyWindow().is_none() {
+            send(Message::Shortcut(Action::Cancel));
             return;
         }
-        let _recording = Recording;
         reset();
-        let (current, other) = KEYS.with_borrow(|k| {
-            if hands_free {
-                (k.toggle.clone(), k.hold.clone())
-            } else {
-                (k.hold.clone(), k.toggle.clone())
-            }
-        });
-        let p = |cn, en| pick(zh, cn, en);
-        let a=dialogs::alert(m,if hands_free{p("设置免提切换快捷键","Set Hands-Free Shortcut")}else{p("设置长按听写快捷键","Set Hold-to-Speak Shortcut")},p("点击「开始录制」后按下目标按键（支持左/右修饰键、Fn、F 功能键或组合键）。可在下方试按确认，不开启麦克风。按 Esc 取消录制。","Click Record, then press a side-specific modifier, Fn, function key, or chord. Test press below without opening the microphone. Press Esc to stop recording."),&[p("保存","Save"),p("清除绑定","Clear"),p("取消","Cancel")]);
-        let view = NSView::initWithFrame(NSView::alloc(m), rect(0., 0., 320., 112.));
-        let display = NSTextField::labelWithString(
-            &ns(current
-                .as_ref()
-                .map(|b| b.label.as_str())
-                .unwrap_or(p("未绑定", "Not set"))),
-            m,
-        );
-        display.setFrame(rect(0., 78., 205., 26.));
-        view.addSubview(&display);
-        let button = unsafe {
-            NSButton::buttonWithTitle_target_action(&ns(p("开始录制", "Record")), None, None, m)
-        };
-        button.setFrame(rect(210., 76., 110., 28.));
-        view.addSubview(&button);
-        let feedback = NSTextField::labelWithString(
-            &ns(p(
-                "试按区域：按下已选快捷键会显示按下/松开状态",
-                "Test area: press your shortcut to see Down / Up feedback",
-            )),
-            m,
-        );
-        feedback.setFrame(rect(0., 42., 320., 28.));
-        feedback.setFont(Some(&NSFont::systemFontOfSize(11.5)));
-        feedback.setLineBreakMode(NSLineBreakMode::ByWordWrapping);
-        view.addSubview(&feedback);
-        let presets = dialogs::popup(
-            m,
-            rect(0., 4., 320., 26.),
-            &[
-                p(
-                    "快速预设（或直接点击上方录制任意键）…",
-                    "Quick presets (or click Record above)…",
-                ),
-                "Left ⇧ Shift",
-                "Right ⇧ Shift",
-                "Fn (🌐)",
-            ],
-        );
-        view.addSubview(&presets);
-        a.setAccessoryView(Some(&view));
-        let recorder = Rc::new(RefCell::new(Recorder {
-            zh,
-            current,
-            other,
-            pending: None,
-            recording: false,
-            display,
-            feedback,
-            button: button.clone(),
-        }));
-        let r = recorder.clone();
-        let start = Action::new(m, move |_| {
-            let mut r = r.borrow_mut();
-            let active = !r.recording;
-            r.set_recording(active)
-        });
-        let r = recorder.clone();
-        let choices = presets.clone();
-        let preset = Action::new(m, move |_| {
-            let b = match choices.indexOfSelectedItem() {
-                1 => Binding::left_shift(),
-                2 => Binding::right_shift(),
-                3 => Binding::fn_key(),
-                _ => return,
-            };
-            r.borrow_mut().select(Some(b), true)
-        });
-        unsafe {
-            button.setTarget(Some(&start));
-            button.setAction(Some(sel!(invoke:)));
-            presets.setTarget(Some(&preset));
-            presets.setAction(Some(sel!(invoke:)));
-        }
-        let r = recorder.clone();
-        let _monitor = Monitor::local(event_mask(), move |_, e| r.borrow_mut().event(e));
-        let res = a.runModal();
-        let binding = if res == NSAlertFirstButtonReturn {
-            recorder.borrow().current.clone()
-        } else if res == NSAlertSecondButtonReturn {
-            None
-        } else {
-            return;
-        };
-        send(Message::ShortcutSaved {
-            is_hands_free: hands_free,
-            binding,
-        })
+        RECORDER.set(Some(Recorder::default()));
+    })
+}
+
+pub fn cancel_recording() {
+    on_main(|_| {
+        RECORDER.take();
     })
 }
 
@@ -781,6 +678,150 @@ mod tests {
             }
             .validate()
             .is_err())
+        }
+    }
+
+    fn input(r: &mut Recorder, ty: NSEventType, code: u16, flags: usize) -> Option<Action> {
+        r.event(ty, code, flags, false, || Some("d".into()))
+    }
+
+    #[test]
+    fn solo_capture_requires_release_and_preserves_the_side() {
+        for code in [54, 55, 56, 60, 58, 61, 59, 62, 63] {
+            let binding = solo(code).unwrap();
+            let flags = if code == 63 {
+                1 << 23
+            } else {
+                (binding.modifier_mask as usize) << 17 | sides(code).0
+            };
+            let mut r = Recorder::default();
+            assert!(
+                matches!(input(&mut r, NSEventType::FlagsChanged, code, flags), Some(Action::Preview(label)) if label == binding.label)
+            );
+            assert!(
+                matches!(input(&mut r, NSEventType::FlagsChanged, code, 0), Some(Action::Release(Some(b))) if b == binding)
+            );
+        }
+    }
+
+    #[test]
+    fn chord_waits_for_both_releases_in_either_order() {
+        let option = 1 << 19;
+        for modifier_first in [true, false] {
+            let mut r = Recorder::default();
+            input(&mut r, NSEventType::FlagsChanged, 58, option);
+            assert!(
+                matches!(input(&mut r, NSEventType::KeyDown, 2, option), Some(Action::Preview(label)) if label == "⌥ D")
+            );
+            assert!(r
+                .event(NSEventType::KeyDown, 2, option, true, || unreachable!())
+                .is_none());
+            let result = if modifier_first {
+                assert!(matches!(
+                    input(&mut r, NSEventType::FlagsChanged, 58, 0),
+                    Some(Action::Preview(_))
+                ));
+                input(&mut r, NSEventType::KeyUp, 2, 0)
+            } else {
+                assert!(matches!(
+                    input(&mut r, NSEventType::KeyUp, 2, option),
+                    Some(Action::Preview(_))
+                ));
+                input(&mut r, NSEventType::FlagsChanged, 58, 0)
+            };
+            assert!(
+                matches!(result, Some(Action::Release(Some(b))) if b.key_code == 2 && b.modifier_mask == 4)
+            );
+        }
+    }
+
+    #[test]
+    fn function_repeat_typing_and_cancellation() {
+        let mut r = Recorder::default();
+        let flags = 1 << 23;
+        assert!(
+            matches!(input(&mut r, NSEventType::KeyDown, 97, flags), Some(Action::Preview(label)) if label == "F6")
+        );
+        assert!(r
+            .event(NSEventType::KeyDown, 97, flags, true, || unreachable!())
+            .is_none());
+        assert!(
+            matches!(input(&mut r, NSEventType::KeyUp, 97, flags), Some(Action::Release(Some(b))) if b.kind == ShortcutKind::FunctionKey)
+        );
+        for flags in [0, 1 << 17] {
+            let mut r = Recorder::default();
+            input(&mut r, NSEventType::KeyDown, 2, flags);
+            assert!(matches!(
+                input(&mut r, NSEventType::KeyUp, 2, 0),
+                Some(Action::Release(None))
+            ));
+        }
+        for code in [48, 53] {
+            let mut r = Recorder::default();
+            input(&mut r, NSEventType::FlagsChanged, 56, 1 << 17);
+            assert!(matches!(
+                input(&mut r, NSEventType::KeyDown, code, 1 << 17),
+                Some(Action::Cancel)
+            ));
+        }
+    }
+
+    #[test]
+    fn solo_toggle_ignores_typing_and_other_modifiers() {
+        let mut k = Keys {
+            toggle: Some(Binding::left_shift()),
+            ..Default::default()
+        };
+        let shift = 1 << 17;
+        for (ty, code, flags, repeat) in [
+            (NSEventType::KeyDown, 2, shift, false),
+            (NSEventType::KeyDown, 2, shift, true),
+            (NSEventType::FlagsChanged, 58, shift | (1 << 19), false),
+        ] {
+            assert_eq!(
+                k.event(NSEventType::FlagsChanged, 56, shift, false, 1.),
+                None
+            );
+            assert_eq!(k.event(ty, code, flags, repeat, 2.), None);
+            assert_eq!(k.event(NSEventType::FlagsChanged, 56, 0, false, 3.), None);
+        }
+        k.event(NSEventType::FlagsChanged, 56, shift, false, 4.);
+        assert_eq!(
+            k.event(NSEventType::FlagsChanged, 56, 0, false, 5.),
+            Some(Trigger::Toggle)
+        );
+    }
+
+    #[test]
+    fn recorded_hold_starts_once_and_keeps_its_identity_during_repeat() {
+        for (code, flags) in [(97, 1 << 23), (2, 1 << 19)] {
+            let mut r = Recorder::default();
+            input(&mut r, NSEventType::KeyDown, code, flags);
+            let Some(Action::Release(Some(binding))) = input(&mut r, NSEventType::KeyUp, code, 0)
+            else {
+                panic!("expected a binding")
+            };
+            let mut k = Keys {
+                hold: Some(binding),
+                ..Default::default()
+            };
+            assert_eq!(
+                k.event(NSEventType::KeyDown, code, flags, false, 1.),
+                Some(Trigger::Start)
+            );
+            let held = k.held.unwrap();
+            for i in 2..14 {
+                assert_eq!(
+                    k.event(NSEventType::KeyDown, code, flags, true, i as f64),
+                    None
+                );
+                assert!(k.held == Some(held));
+            }
+            assert_eq!(
+                k.event(NSEventType::KeyUp, code, flags, false, 14.),
+                Some(Trigger::Stop)
+            );
+            assert!(k.held.is_none());
         }
     }
 }

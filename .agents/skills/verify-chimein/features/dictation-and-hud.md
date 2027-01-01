@@ -19,7 +19,7 @@ Dictation lets a user capture Chinese-English mixed speech locally on Apple Sili
 
 - Open the `Dictation` tab in the main `ChimeIn` window and choose `Try Sample` or `Start Dictation`.
 - Toggle `Live Preview` (`Off` / `On`) or choose the `Speech to text ⇄` card on the `Dictation` tab.
-- Use Hold or Toggle in Dictation to open the shortcut recorder. Choose Microphone to cycle devices. Hold the configured shortcut or tap the hands-free shortcut in the guest scratch editor or Practice.
+- Select the current shortcut or Set shortcut… next to Hold to speak or Toggle dictation. Release the keys to save in place. Use the adjacent × to clear one binding. Choose Microphone to cycle devices. Hold the configured shortcut or tap the hands-free shortcut in the guest scratch editor or Practice.
 - Trigger `Start Dictation` from the `ChimeIn` menu bar status icon. Inspect each recovery slot in both Settings and the menu.
 - Run `ChimeIn --probe --batch` or `ChimeIn --probe` from a terminal.
 
@@ -30,6 +30,7 @@ Preconditions:
 - `verify-chimein.sh launch "$RUN_DIR"` and `verify-chimein.sh doctor "$RUN_DIR"` both succeeded with `PID`, `WINDOW_ID`, and `SESSION`.
 - Both Qwen3-ASR 0.6B and Nemotron 3.5 Streaming 0.6B weights are present in the shared local HuggingFace cache (`--check-catalog` shows `OK` for both).
 
+- **Edit shortcuts inline (U049–U071, S001–S004).** Inspect the two AX buttons beginning with `Hold to speak:` and `Toggle dictation:`. Activate one by token or keyboard. The same window shows `Press keys…`. Check the candidate while held, release in both orders and inspect the file before and after release. Re-select the same keycap to test a saved gesture without audio. No new window, HUD, permission prompt or text insertion may appear. Esc, Tab, leaving Dictation or losing the key window cancels editing. Compare both saved values after rejection, cancellation, failed writes, clearing and restart. Inspect labels, focus rings and inline feedback in both languages at 480 pt width. Record synthetic event results separately from the physical Voice fixture in U074.
 - **First-use smoke.** In a fresh guest with Qwen cached, run `python3 apps/macos/tests/first_dictation.py` separately. It drives both Back buttons, the rail and a local sample. Inspect the AX artifact and collect screenshots separately. In U021 and N031 require real recognition, independent of the static Example and Cleaned labels.
 - **Inspect baseline Dictation tab.** Read the main window state. Run `cua-driver call get_window_state "{\"pid\":$PID,\"window_id\":$WID,\"session\":\"$SESSION\",\"include_screenshot\":false,\"max_elements\":120}"`. `AXStaticText = "Ready"`, `AXButton (Try Sample)`, and a button starting with `Speech to text ⇄ Qwen3-ASR 0.6B · Ready` appear.
 - **Run Wave sample and capture HUD.** Click `AXButton (Try Sample)` by its fresh `element_token` via `cua-driver call click`, then immediately run `.agents/skills/verify-chimein/scripts/verify-chimein.sh hud-capture "$RUN_DIR" "$RUN_DIR/artifacts/dictation-and-hud/hud-wave.png" 6`. The helper prints `HUD_CAPTURED ... layer=25` and the image shows the rounded Material 3 pill with 7 waveform bars (cobalt blue + acoustic teal center).
