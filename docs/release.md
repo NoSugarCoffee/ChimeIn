@@ -43,7 +43,7 @@ Use a clean checkout at the proposed commit. Set `TAG` to the exact proposed tag
 
 The script runs locked workspace and macOS tests, reuses [package.sh](../apps/macos/package.sh) in release mode and forces ad-hoc signing (`-`) even on a developer Mac. A cold build downloads pinned NSH and Cargo dependencies. Missing Silero weights come from the [pinned Handy revision](upstream/HANDY_LEDGER.md) and must match the script's SHA-256. Use a fresh checkout for review because packaging reuses ignored build inputs under `apps/macos/out` and replaces its local app. No install, developer account, notarization or release write is involved.
 
-Each success prints a fresh `dist/<tag>-<sha>.<suffix>` directory with `ChimeIn-<tag>-macos-arm64-adhoc.zip`, `ReleaseNotes.md` and `SHA256SUMS`. Run `shasum -a 256 -c SHA256SUMS` there. The script reopens the ZIP and checks both bundle IDs, versions, arm64 executables, Silero digest, and ad-hoc signatures for the app, helper and bundled dylibs. Notes include only the matching changelog section, build, SHA and platform. Review them for accuracy.
+Each success prints a fresh `dist/<tag>-<sha>.<suffix>` directory with `ChimeIn-<tag>-macos-arm64-adhoc.zip`, `ReleaseNotes.md` and `SHA256SUMS`. Run `shasum -a 256 -c SHA256SUMS` there. The script reopens the ZIP and checks both bundle IDs, versions, arm64 executables, absence of /Users runtime search paths, Silero digest, and ad-hoc signatures for the app, helper and bundled dylibs. Notes include only the matching changelog section, build, SHA and platform. Review them for accuracy.
 
 For CI, run **macOS release checks** manually on **main** in NoSugarCoffee/ChimeIn with the proposed tag. The candidate job checks out the dispatch SHA and retains the rehearsal files as a workflow artifact for seven days. No branch push, PR or tag triggers that job. There is no publishing job.
 
@@ -51,15 +51,15 @@ For CI, run **macOS release checks** manually on **main** in NoSugarCoffee/Chime
 
 1. Record owner approval for the exact tag, build, main SHA, release channel and notes. Verify a fresh checkout against upstream main, tags and GitHub Releases including drafts. Stop on any collision or missing CI evidence. Rehearse that SHA. Complete the [product gates](mac-v1-spec.md#s8) and applicable [acceptance cases](mac-acceptance-register.csv), including real permissions, IMK, clean install, upgrade and rollback. Confirm third-party notices and redistribution rights for every bundled resource.
 2. Use a trusted signing Mac with the approved Developer ID Application identity and a Keychain profile for notarization. Local Apple Development signatures support development and TCC continuity. Neither they nor ad-hoc signatures qualify for distribution. Keep credentials out of source, logs, workflow inputs and artifacts.
-3. In a fresh directory on that Mac, stage a copy of the verified app from the exact rehearsal ZIP. Sign all nested code inside out, then the outer app. Set `IDENTITY` to the approved certificate identifier and `PROFILE` to the Keychain profile name. Run each step only after the previous one succeeds.
+3. Use Bash with `set -euo pipefail` for the signing and notarization commands. In a fresh directory on that Mac, stage a copy of the verified app from the exact rehearsal ZIP. Sign all nested code inside out, then the outer app. Set `IDENTITY` to the approved certificate identifier and `PROFILE` to the Keychain profile name. Run each step only after the previous one succeeds.
 
 ```bash
 app=ChimeIn.app
 helper="$app/Contents/Resources/ChimeIn Inline.app"
 for item in "$helper" "$app"/Contents/Frameworks/*.dylib "$app"; do
   [[ -e "$item" ]] || continue
-  codesign --force --options runtime --timestamp --sign "$IDENTITY" "$item" || break
-  codesign --verify --deep --strict "$item" || break
+  codesign --force --options runtime --timestamp --sign "$IDENTITY" "$item"
+  codesign --verify --deep --strict "$item"
   codesign -dvvv "$item"
 done
 ```

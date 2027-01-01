@@ -58,7 +58,13 @@ for item in "$helper" "$app"/Contents/Frameworks/*.dylib "$app"; do
 done
 for bundle in "$app" "$helper"; do
   executable=$(plutil -extract CFBundleExecutable raw "$bundle/Contents/Info.plist")
-  lipo "$bundle/Contents/MacOS/$executable" -verify_arch arm64
+  binary="$bundle/Contents/MacOS/$executable"
+  lipo "$binary" -verify_arch arm64
+  commands=$(otool -l "$binary")
+  if grep -E '^[[:space:]]*path /Users/' <<< "$commands"; then
+    echo "Unexpected user-specific runtime search path" >&2
+    exit 1
+  fi
 done
 check_source
 printf '%s\n' "$notes" > "$work/ReleaseNotes.md"

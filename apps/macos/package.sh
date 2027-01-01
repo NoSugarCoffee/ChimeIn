@@ -105,6 +105,9 @@ rm -rf "$BUNDLE"
 mkdir -p "$DEST"/{Resources,Frameworks,MacOS}
 cp Info.plist "$DEST/Info.plist"
 cp "$BIN_PATH" "$DEST/MacOS/chimein"
+if otool -l "$DEST/MacOS/chimein" | grep -F "path $PWD/out (offset " >/dev/null; then
+  install_name_tool -delete_rpath "$PWD/out" "$DEST/MacOS/chimein"
+fi
 cp out/libChimeInShell.dylib "$DEST/Frameworks/libChimeInShell.dylib"
 cp out/silero.gguf out/sample.wav out/ChimeIn.icns out/menu-template@2x.png "$DEST/Resources/"
 

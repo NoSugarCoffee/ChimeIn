@@ -26,7 +26,6 @@ Keep one consistent, habit-friendly input experience (shortcuts, dictionary, foc
 
 | Document | Purpose | Status |
 |---|---|---|
-| **[macOS releases](docs/release.md)** | Version changes, candidate builds, distribution approval and rollback. | Active |
 | **[apps/macos/](apps/macos/README.md)** | Native macOS V1 app (`ChimeIn.app` + `ChimeIn Inline.app`, Rust + NSH + Swift/AppKit + `transcribe.cpp` Metal). | Active |
 | **[crates/chimein-core/](crates/chimein-core/)** | OS-agnostic pure Rust core (`SessionEngine`, `RecoveryStore`, `ModelRegistry`, `SpeechRecognizer`, `TextProcessor`, `Preferences`, `i18n`). | Active |
 | **[PRODUCT.md](PRODUCT.md)** | Product identity, target platforms, core user loops, and boundary rules. | Active |
