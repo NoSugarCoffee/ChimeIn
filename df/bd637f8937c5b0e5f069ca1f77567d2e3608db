@@ -1,0 +1,33 @@
+docs/mac-v1-spec.md
+  s_7663c5f125ec32::t_0810adb1091068 137,141-142
+.agents/skills/verify-chimein/features/dictation-and-hud.md
+  s_7663c5f125ec32::t_0810adb1091068 9,35-36
+docs/feature-map.md
+  s_7663c5f125ec32::t_0810adb1091068 23
+apps/macos/swift/Shell.swift
+  s_7663c5f125ec32::t_4be0f9c4de9de7 446
+apps/macos/tests/NativeChecks.swift
+  s_7663c5f125ec32::t_76eb5bc256a11e 189,196,237-238,276-279,312
+apps/macos/swift/Delivery.swift
+  s_7663c5f125ec32::t_e8e8e245fba294 328
+  s_7663c5f125ec32::t_4be0f9c4de9de7 228,233-235,281
+apps/macos/swift/Target.swift
+  s_7663c5f125ec32::t_e8e8e245fba294 17-20,22-32,34-37,40-41,44-55,57-61,63-64,66,147,158,167,169,174,176-177,180,185-189,211,228-236,240,244-246,249-259,262-266,272-274,279,303-305,310,312-313,341,347,358-360,362-364,366,381,384
+  s_7663c5f125ec32::t_4be0f9c4de9de7 21,42-43,65,67-71,73,183-184,237-239,241-243,247-248,290-292,306,344,353-354,361,365
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "dfbd637f8937c5b0e5f069ca1f77567d2e3608db",
+  "prompts": {},
+  "sessions": {
+    "s_7663c5f125ec32": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2cf22-a6ac-70c0-ab9d-c9a741db5fcd",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "NoSugarCoffee <25247325+NoSugarCoffee@users.noreply.github.com>"
+    }
+  }
+}
