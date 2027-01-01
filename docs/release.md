@@ -17,10 +17,54 @@ Use SemVer major for incompatible changes, minor for compatible features, patch 
 
 The core library follows the root workspace version independently. Update both lockfiles when the path dependency changes. The unpublished release utility has its own fixed version. Product milestones, schema numbers, models and vendored dependencies have separate lifecycles.
 
-## Prepare a version change
+## Automatic macOS version PRs
+
+Use a Conventional Commit PR title. The squash subject must preserve that exact title. The version job validates the title at open, edit, synchronize, reopen and ready-for-review. A scope is optional and uses lowercase letters, digits, dots, slashes, underscores or hyphens. Use a lowercase type, optional scope, optional `!`, a colon, a space and a summary.
+
+| Squash message | Result |
+|---|---|
+| `fix(macos): restore input` or `perf: reduce latency` | Patch |
+| `feat(dictation): support a new device` | Minor |
+| `refactor(core)!: change format` or a separate `BREAKING CHANGE: explain the impact` footer in the squash commit | Major, including before 1.0 |
+| `build`, `chore`, `ci`, `docs`, `refactor`, `style`, `test` without a breaking marker | No bump |
+| `revert` | The analyzer handles recognized Git reverts and filters reverted pairs |
+
+For a breaking PR, prefer `!` in the title. Preserve the footer in the squash message if using a footer. A PR description alone has no effect on the resulting Git history. The merge automation passes the validated title as `--subject` even for single-commit PRs. Reserve `chore(release): bump macOS to VERSION` for generated PRs.
+
+The [official semantic-release commit analyzer](https://github.com/semantic-release/commit-analyzer) runs with the Conventional Commits preset. Only the highest change in a batch counts. The initial `through` commit in the macOS manifest is [the version tool baseline](https://github.com/NoSugarCoffee/ChimeIn/commit/434f6c8f030839f6792756e9bede692364aced8e) at 0.2.0 build 2. No tags are needed. Each version change records the exact source SHA it covers. The next run analyzes first-parent commits after that SHA, so changes merged while a version PR is open remain eligible. The tool excludes its own generated squash messages. The full semantic-release lifecycle, tag creation, package publication and GitHub Releases stay disabled.
+
+### Maintainer operation
+
+The external Orca maintainer listens for merges into main and waits for the corresponding main push CI. It needs a full, clean clone with tags, Node 26.13+, npm, stable Rust, a Git author and a local `gh` login with repository read, Actions read, branch push and PR creation access. Use the existing authorized login. GitHub Actions stays read-only for this workflow. GitHub documents that [PRs created with GITHUB_TOKEN require approval to run checks](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow). Keep the event listener and normal PR merge automation enabled separately from this repository.
+
+After a merge, or to retry a missed event, run on the latest clean main checkout.
+
+```bash
+./scripts/auto-version.sh
+```
+
+The script runs in a temporary clone. It rechecks upstream main, both the CI and macOS release checks push runs for that exact SHA, and open version PRs before pushing. It uses the same Rust writer as manual changes. Reviewed Unreleased text takes priority, with analyzed commit subjects as a fallback. Review generated notes before distribution. Each build gets one `automation/macos-build-N` branch. The PR follows normal checks and squash approval. Only its merge persists the changes on main. No direct main push is permitted.
+
+| Result | Exit | Action |
+|---|---:|---|
+| `NO_CHANGE SHA` | 0 | No release-worthy changes |
+| `CREATED URL` | 0 | Wait for normal PR CI and squash |
+| `WAIT reason` | 2 | Refresh a stale checkout, wait for pending main checks or the existing PR, or finish a manual prerelease |
+| `ERROR detail` | 1 | Resolve the failure and retry from clean main |
+
+An interrupted push can be resumed if the branch has the same parent and tree. Inspect any divergent branch, failed CI or closed PR before retrying. Never force-push a conflicting version. If a second merge lands during a run, process the latest successful main and let the next version-PR merge trigger reconciliation. Keep version edits separate from product changes.
+
+For a local test using a disposable Git remote and a simulated GitHub API, run the following from the root.
+
+```bash
+npm ci --prefix tools/release/semantic --legacy-peer-deps --ignore-scripts --no-audit --no-fund
+node --test tools/release/semantic/auto.test.mjs
+```
+
+## Prepare a manual version change
 
 1. Add user-visible changes under `## Unreleased` in [CHANGELOG.md](../CHANGELOG.md). Include compatibility, upgrade steps, privacy or permission changes and known issues when relevant. Use bullet points and reserve level-two headings for versions. Preserve published entries.
-2. Start with current main and all tags. After agreeing on the version, run the following with `VERSION` set to the bare SemVer. For stable promotion, summarize changes since the previous stable release, including changes already covered by prereleases.
+2. For prereleases and explicitly coordinated manual changes, start a new branch from current main with all tags and run the tool before making any branch commits. After agreeing on the version, run the following with `VERSION` set to the bare SemVer. For stable promotion, summarize changes since the previous stable release, including changes already covered by prereleases.
 
 ```bash
 cargo run --locked -p chimein-release -- check

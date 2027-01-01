@@ -16,8 +16,27 @@ fn fixture() -> TempDir {
         .status()
         .unwrap()
         .success());
+    assert!(Command::new("git")
+        .args([
+            "-c",
+            "user.name=Fixture",
+            "-c",
+            "user.email=test@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "core.hooksPath=/dev/null",
+            "commit",
+            "--allow-empty",
+            "-qm",
+            "baseline"
+        ])
+        .current_dir(root)
+        .status()
+        .unwrap()
+        .success());
     fs::create_dir_all(root.join("apps/macos")).unwrap();
-    fs::write(root.join(MANIFEST), "[package]\nname = \"chimein-macos\"\nversion = \"1.0.0\"\n[package.metadata.chimein]\nbuild = 7\n").unwrap();
+    fs::write(root.join(MANIFEST), "[package]\nname = \"chimein-macos\"\nversion = \"1.0.0\"\n[package.metadata.chimein]\nbuild = 7\nthrough = \"1111111111111111111111111111111111111111\"\n").unwrap();
     fs::write(root.join(LOCK), "[[package]]\nname = \"unrelated\"\nversion = \"1.0.0\"\n[[package]]\nname = \"chimein-macos\"\nversion = \"1.0.0\"\n").unwrap();
     for (path, id) in [
         (APP, "com.chimein.macos"),
