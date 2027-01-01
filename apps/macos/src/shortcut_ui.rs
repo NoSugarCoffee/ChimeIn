@@ -1,6 +1,8 @@
 use crate::settings::*;
 use crate::{mac::shortcuts, send, Message, Palette, Strings};
-use chimein_core::settings::{Preferences, ShortcutBinding as Binding};
+use chimein_core::settings::{
+    Preferences, ShortcutBinding as Binding, ShortcutValidationError,
+};
 use nsh_core::prelude::*;
 use std::path::Path;
 
@@ -21,34 +23,50 @@ impl Mode {
 
 pub enum Action {
     Begin(Mode),
-    Preview(String),
-    Release(Option<Binding>),
+    Preview(Binding),
+    Commit(Result<Binding, ShortcutValidationError>),
     Clear(Mode),
     Cancel,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Error {
-    Unsupported,
+    UnsafeKey,
     Conflict,
     Reserved,
+    InvalidCombination,
     Save,
+}
+
+impl From<ShortcutValidationError> for Error {
+    fn from(value: ShortcutValidationError) -> Self {
+        match value {
+            ShortcutValidationError::UnsafeKey => Self::UnsafeKey,
+            ShortcutValidationError::Reserved => Self::Reserved,
+            ShortcutValidationError::InvalidCombination => Self::InvalidCombination,
+            ShortcutValidationError::Conflict => Self::Conflict,
+        }
+    }
 }
 
 impl Error {
     fn label(self, s: Strings) -> &'static str {
         match self {
-            Self::Unsupported => s.pick(
-                "请用单个修饰键、功能键或组合键，避免影响打字。",
-                "Use a modifier, function key or chord that won’t interrupt typing.",
+            Self::UnsafeKey => s.pick(
+                "不能单独绑定打字键或仅 ⇧ 组合，请搭配 ⌃/⌥/⌘ 或使用修饰键组合。",
+                "Bare typing keys or Shift-only chords can’t be bound. Add ⌃/⌥/⌘ or use a modifier combo.",
             ),
             Self::Conflict => s.pick(
-                "另一种听写方式已使用这个快捷键。",
-                "The other dictation mode already uses this shortcut.",
+                "另一种听写方式已使用相同或重叠的快捷键。",
+                "The other dictation mode already uses this or an overlapping shortcut.",
             ),
             Self::Reserved => s.pick(
-                "该按键或组合键已保留，请换一个。",
-                "That key or combination is reserved. Try another.",
+                "该按键或系统快捷键已保留，请换一个组合。",
+                "That key or system shortcut is reserved. Try another.",
+            ),
+            Self::InvalidCombination => s.pick(
+                "请使用单个修饰键、多修饰键组合、功能键或修饰键 + 按键。",
+                "Use a modifier, multi-modifier combo, function key, or modifier + key.",
             ),
             Self::Save => s.pick(
                 "保存失败。请检查设置文件是否可写。",
@@ -66,7 +84,11 @@ fn save(
 ) -> Result<(), Error> {
     let mut next = prefs.clone();
     if let Some(b) = &binding {
-        b.validate().map_err(|_| Error::Reserved)?;
+        let other = match mode {
+            Mode::Hold => next.hands_free_shortcut.as_ref(),
+            Mode::Toggle => next.hold_shortcut.as_ref(),
+        };
+        b.validate_binding_with(other).map_err(Error::from)?;
     }
     match mode {
         Mode::Hold => next.set_hold_shortcut(binding),
@@ -81,20 +103,20 @@ fn save(
 
 #[derive(Clone, Copy)]
 pub struct Panel {
-    hold: Signal<Option<String>>,
-    toggle: Signal<Option<String>>,
+    hold: Signal<Option<Binding>>,
+    toggle: Signal<Option<Binding>>,
     editing: Signal<Option<Mode>>,
-    preview: Signal<String>,
+    preview: Signal<Option<Binding>>,
     error: Signal<Option<(Mode, Error)>>,
 }
 
 impl Panel {
     pub fn new(prefs: &Preferences) -> Self {
         Self {
-            hold: signal(prefs.hold_shortcut.as_ref().map(|b| b.label.clone())),
-            toggle: signal(prefs.hands_free_shortcut.as_ref().map(|b| b.label.clone())),
+            hold: signal(prefs.hold_shortcut.clone()),
+            toggle: signal(prefs.hands_free_shortcut.clone()),
             editing: signal(None),
-            preview: signal(String::new()),
+            preview: signal(None),
             error: signal(None),
         }
     }
@@ -103,9 +125,14 @@ impl Panel {
         self.hold.get().is_some() || self.toggle.get().is_some()
     }
 
+    pub fn is_editing(self) -> bool {
+        self.editing.get_untracked().is_some()
+    }
+
     pub fn cancel(self) {
         if self.editing.get_untracked().is_some() {
             self.editing.set(None);
+            self.preview.set(None);
             shortcuts::cancel_recording();
         }
     }
@@ -117,62 +144,60 @@ impl Panel {
                 if self.editing.get_untracked() == Some(mode) {
                     self.cancel();
                 } else {
-                    self.preview.set(String::new());
+                    self.preview.set(None);
                     self.editing.set(Some(mode));
                     shortcuts::record();
                 }
                 return;
             }
             Action::Cancel => return self.cancel(),
-            Action::Preview(label) => return self.preview.set(label),
+            Action::Preview(binding) => return self.preview.set(Some(binding)),
             Action::Clear(mode) => {
                 self.cancel();
                 (mode, None)
             }
-            Action::Release(binding) => {
+            Action::Commit(result) => {
                 let Some(mode) = self.editing.get_untracked() else {
                     return;
                 };
                 self.editing.set(None);
-                let Some(binding) = binding else {
-                    self.error.set(Some((mode, Error::Unsupported)));
-                    return;
-                };
-                (mode, Some(binding))
+                self.preview.set(None);
+                match result {
+                    Ok(binding) => (mode, Some(binding)),
+                    Err(err) => {
+                        self.error.set(Some((mode, err.into())));
+                        return;
+                    }
+                }
             }
         };
         match save(prefs, path, mode, binding) {
             Ok(()) => {
                 self.error.set(None);
                 shortcuts::apply(prefs);
-                self.hold
-                    .set(prefs.hold_shortcut.as_ref().map(|b| b.label.clone()));
-                self.toggle
-                    .set(prefs.hands_free_shortcut.as_ref().map(|b| b.label.clone()));
+                self.hold.set(prefs.hold_shortcut.clone());
+                self.toggle.set(prefs.hands_free_shortcut.clone());
             }
             Err(reason) => self.error.set(Some((mode, reason))),
         }
     }
 
     pub fn render(self, s: Strings, pal: Palette, active: Signal<bool>) -> impl IntoElement {
-        let entry = move |mode: Mode, saved: Signal<Option<String>>| {
+        let entry = move |mode: Mode, saved: Signal<Option<Binding>>| {
             let title = mode.label(s);
             let recording = move || self.editing.get() == Some(mode);
             let value = move || {
-                let label = if recording() {
-                    let label = self.preview.get();
-                    if label.is_empty() {
-                        return s.pick("请按键…", "Press keys…").to_owned();
-                    }
-                    label
-                } else {
-                    saved.get().unwrap_or_else(|| s.set_shortcut().to_owned())
-                };
-                if s.is_zh() {
-                    label.replace("Left ", "左 ").replace("Right ", "右 ")
-                } else {
-                    label
+                if recording() {
+                    return self
+                        .preview
+                        .get()
+                        .map(|b| b.display_label(s.locale))
+                        .unwrap_or_else(|| s.pick("请按键…", "Press keys…").to_owned());
                 }
+                saved
+                    .get()
+                    .map(|b| b.display_label(s.locale))
+                    .unwrap_or_else(|| s.set_shortcut().to_owned())
             };
             let clear = match mode {
                 Mode::Hold => s.pick("清除按住说话快捷键", "Clear hold shortcut"),
@@ -183,8 +208,8 @@ impl Panel {
             })
             .accessibility_label(move || Some(format!("{title}: {}", value()).into()))
             .accessibility_hint(s.pick(
-                "按下并松开快捷键以保存，Esc 取消。",
-                "Press and release a shortcut to save. Escape cancels.",
+                "按下修饰键松开保存，或按修饰键 + 按键立即保存，Esc 取消。",
+                "Release modifiers to save, or press a modifier + key to save immediately. Escape cancels.",
             ))
             .disabled(move || active.get())
             .border_color(move || {
@@ -209,8 +234,8 @@ impl Panel {
             row(label(pal, title), controls)
         };
         let instructions = s.pick(
-            "松开保存，Esc 取消。请自行检查与其他应用的冲突。若 Fn 无响应，请换键。",
-            "Release to save, Esc to cancel. Check other apps for conflicts. If Fn doesn’t respond, try another key.",
+            "支持单修饰键、多修饰键（如 ⌃+⌥）或组合键（如 ⌥+Space、F5）。Esc 取消。",
+            "Supports single modifier, multi-modifier (e.g. ⌃+⌥), or chord (e.g. ⌥+Space, F5). Esc cancels.",
         );
         view()
             .child(entry(Mode::Hold, self.hold))
@@ -240,6 +265,7 @@ impl Panel {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chimein_core::settings::{MOD_CONTROL, MOD_OPTION, MOD_SHIFT};
     use std::fs;
 
     #[test]
@@ -249,12 +275,29 @@ mod tests {
         let file = dir.join("preferences.json");
         let path = Some(file.as_path());
         let mut prefs = Preferences::default();
-        save(&mut prefs, path, Mode::Hold, Some(Binding::left_shift())).unwrap();
-        save(&mut prefs, path, Mode::Toggle, Some(Binding::right_shift())).unwrap();
+        let ctrl_opt = Binding::modifier_combo(MOD_CONTROL | MOD_OPTION).unwrap();
+        let opt_space = Binding::chord(49, MOD_OPTION, None).unwrap();
+        save(&mut prefs, path, Mode::Hold, Some(ctrl_opt.clone())).unwrap();
+        save(&mut prefs, path, Mode::Toggle, Some(opt_space.clone())).unwrap();
         let original = prefs.clone();
         assert_eq!(
-            save(&mut prefs, path, Mode::Toggle, Some(Binding::left_shift())),
+            save(&mut prefs, path, Mode::Toggle, Some(ctrl_opt.clone())),
             Err(Error::Conflict)
+        );
+        assert_eq!(
+            save(
+                &mut prefs,
+                path,
+                Mode::Hold,
+                Some(Binding {
+                    kind: chimein_core::settings::ShortcutKind::Chord,
+                    key_code: 49,
+                    modifier_mask: MOD_SHIFT,
+                    side: None,
+                    label: "⇧+Space".into(),
+                })
+            ),
+            Err(Error::UnsafeKey)
         );
         assert_eq!(save(&mut prefs, None, Mode::Hold, None), Err(Error::Save));
         fs::create_dir(file.with_extension("json.tmp")).unwrap();
