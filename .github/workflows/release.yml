@@ -2,6 +2,7 @@ name: macOS release checks
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, edited, ready_for_review]
   push:
     branches: ['**']
   workflow_dispatch:
@@ -22,6 +23,14 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+      - name: Validate squash title
+        if: github.event_name == 'pull_request'
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: node tools/release/semantic/title.mjs
       - name: Check versions against the previous branch tip or PR base
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
@@ -32,6 +41,11 @@ jobs:
           cargo run --locked -p chimein-release -- check "$BASE"
           cargo test --locked -p chimein-release
           bash -n scripts/prepare-macos.sh
+          bash -n scripts/auto-version.sh
+      - name: Test semantic version PRs in a local Git fixture
+        run: |
+          npm ci --prefix tools/release/semantic --ignore-scripts --legacy-peer-deps --no-fund --no-audit
+          node --test tools/release/semantic/auto.test.mjs
 
   candidate:
     if: github.event_name == 'workflow_dispatch' && github.repository == 'NoSugarCoffee/ChimeIn' && github.ref == 'refs/heads/main'

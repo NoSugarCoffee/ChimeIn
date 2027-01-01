@@ -1,6 +1,6 @@
 use anyhow::{bail, ensure, Context, Result};
 use semver::Version;
-use std::{env, fs, path::Path, process::Command};
+use std::{env, fs, io, path::Path, process::Command};
 use toml_edit::{value, DocumentMut, Table};
 
 const MANIFEST: &str = "apps/macos/Cargo.toml";
@@ -88,10 +88,26 @@ impl Release {
         Ok(())
     }
 
-    fn check_base(&self, sha: &str) -> Result<()> {
+    fn check_base(&self, sha: &str, through: &str) -> Result<()> {
         check_sha(sha)?;
         let doc = git(&["show", &format!("{sha}:{MANIFEST}")])?.parse::<DocumentMut>()?;
-        let base = if doc["package"].get("metadata").is_some() {
+        git(&["merge-base", "--is-ancestor", through, "HEAD"])?;
+        let base = if let Some(metadata) = doc["package"].get("metadata") {
+            if let Some(last) = metadata
+                .get("chimein")
+                .and_then(|item| item.get("through"))
+                .and_then(|item| item.as_str())
+            {
+                check_sha(last)?;
+                if self.version == Self::read(&doc)?.version {
+                    ensure!(
+                        last == through,
+                        "cannot move the release cursor without a version change"
+                    );
+                } else {
+                    git(&["merge-base", "--is-ancestor", last, through])?;
+                }
+            }
             Self::read(&doc)?
         } else {
             let xml = git(&["show", &format!("{sha}:apps/macos/Info.plist")])?;
@@ -183,6 +199,11 @@ fn sections(log: &str, current: &Version) -> Result<(String, String)> {
 fn run(root: &Path, args: &[String]) -> Result<()> {
     let mut manifest = fs::read_to_string(root.join(MANIFEST))?.parse::<DocumentMut>()?;
     let release = Release::read(&manifest)?;
+    let through = manifest["package"]["metadata"]["chimein"]
+        .get("through")
+        .and_then(|item| item.as_str())
+        .context("missing release cursor")?;
+    check_sha(through)?;
     let mut lock = fs::read_to_string(root.join(LOCK))?.parse::<DocumentMut>()?;
     let app = locked_app(&mut lock)?;
     ensure!(
@@ -200,8 +221,12 @@ fn run(root: &Path, args: &[String]) -> Result<()> {
     let (pending, notes) = sections(&log, &release.version)?;
 
     match args {
+        [cmd] if cmd == "state" => {
+            println!("{} {} {through}", release.version, release.build);
+            return Ok(());
+        }
         [cmd] if cmd == "check" => (),
-        [cmd, base] if cmd == "check" => release.check_base(base)?,
+        [cmd, base] if cmd == "check" => release.check_base(base, through)?,
         [cmd, path] if cmd == "bundle" => {
             let contents = Path::new(path).join("Contents");
             release.check_plist(&contents.join("Info.plist"), APP)?;
@@ -224,7 +249,7 @@ fn run(root: &Path, args: &[String]) -> Result<()> {
             println!("# ChimeIn {tag} for macOS\n\nBuild {} · {sha} · Apple Silicon, macOS 14+\n\n{notes}", release.build);
             return Ok(());
         }
-        [cmd, text] if cmd == "set" => {
+        [cmd, text] if cmd == "set" || cmd == "auto-set" => {
             let next = Release {
                 version: version(text)?,
                 build: release.build + 1,
@@ -234,7 +259,17 @@ fn run(root: &Path, args: &[String]) -> Result<()> {
                 "expected a newer version and available build number"
             );
             next.check_tag(&format!("v{text}"))?;
-            ensure!(!pending.is_empty(), "add notes under Unreleased first");
+            let log = if cmd == "auto-set" && pending.is_empty() {
+                let generated = io::read_to_string(io::stdin())?;
+                ensure!(!generated.trim().is_empty(), "missing generated notes");
+                log.replacen("\n## Unreleased\n", &format!("\n## Unreleased\n\n{}\n", generated.trim()), 1)
+            } else {
+                ensure!(!pending.is_empty(), "add notes under Unreleased first");
+                log
+            };
+            let head = git(&["rev-parse", "HEAD"])?;
+            check_sha(head.trim())?;
+            manifest["package"]["metadata"]["chimein"]["through"] = value(head.trim());
             manifest["package"]["version"] = value(text.as_str());
             manifest["package"]["metadata"]["chimein"]["build"] = value(next.build);
             app["version"] = value(text.as_str());
@@ -275,7 +310,7 @@ fn run(root: &Path, args: &[String]) -> Result<()> {
             }
             return run(root, &["check".into()]);
         }
-        _ => bail!("expected check [BASE_SHA] | set VERSION | notes TAG SHA | bundle APP"),
+        _ => bail!("expected check [BASE_SHA] | state | set VERSION | auto-set VERSION | notes TAG SHA | bundle APP"),
     }
     println!(
         "v{} (macOS {}, build {})",
