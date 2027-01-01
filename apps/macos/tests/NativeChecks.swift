@@ -167,6 +167,11 @@ import Carbon
     drain()
     precondition(lastState == DeliveryState.draft.rawValue && practice.string == original)
 
+    chimeinDeliveryStart(304, false, 0, true, captureState)
+    chimeinDeliveryEvent(304, 1, "", 5000)
+    drain()
+    precondition(lastState == DeliveryState.draft.rawValue && practice.string == original)
+
     chimeinDeliveryStart(303, false, 0, true, captureState)
     chimeinDeliveryEvent(302, 2, "", 0)
     chimeinDeliveryEvent(302, 1, "迟到", 5000)
@@ -179,6 +184,56 @@ import Carbon
     precondition(NSPasteboard.general.changeCount == board, "Clipboard untouched")
 
     print("PASS: 24/24 composition cancel, single commit, queued cancel, expiry, stale ticket, clipboard")
+  }
+
+  static func checkRoutes() {
+    func route(
+      _ role: String = kAXTextAreaRole, inline: Bool = false, writable: Bool = true,
+      readable: Bool = true, selection: Int? = 0, selectedText: Int? = nil,
+      marked: Bool = false, web: Bool = false, focused: Bool? = true,
+      editable: Bool? = nil, valueWritable: Bool = false
+    ) -> WriteRoute {
+      WriteRoute.choose(
+        role: role, inline: inline, writable: writable, readable: readable,
+        selectionLength: selection, marked: marked, web: web, selectedTextLength: selectedText,
+        focused: focused, editable: editable, valueWritable: valueWritable)
+    }
+
+    precondition(route() == .accessibility)
+    precondition(route(kAXTextFieldRole, web: true) == .webText)
+    precondition(route(inline: true, writable: false, readable: false, selection: nil) == .inputSource)
+    precondition(route(inline: true, marked: true) == .draft)
+    precondition(route(inline: true, selection: 3) == .draft)
+    precondition(route(readable: false) == .unicode, "Missing count or context")
+    precondition(route(writable: false, valueWritable: true) == .unicode, "Text input with no range setter")
+    precondition(route(writable: false, web: true, editable: true) == .unicode)
+    precondition(route(selection: nil, selectedText: 0) == .unicode)
+    precondition(
+      route(kAXGroupRole, writable: false, readable: false, selection: nil,
+        selectedText: 0, editable: true) == .unicode, "Custom editable surface")
+    precondition(route(kAXGroupRole, writable: false, valueWritable: true) == .draft)
+    precondition(route(kAXButtonRole, writable: false) == .draft)
+    precondition(route(writable: false) == .draft)
+    precondition(route(readable: false, focused: nil) == .draft)
+    precondition(route(focused: false) == .draft)
+    precondition(route(editable: false) == .draft)
+    precondition(route(selection: nil) == .draft)
+    precondition(route(selection: nil, selectedText: 2) == .draft)
+    precondition(route(selection: 1) == .draft)
+    precondition(route(marked: true) == .draft)
+
+    // Only an exact UTF-16 readback can promote an event to a verified insertion.
+    let text = "确认 API 🌙 👩🏽‍💻"
+    let before = InsertionSnapshot(count: 0, selection: NSRange(location: 0, length: 0)) { _ in "" }!
+    let after = NSRange(location: text.utf16.count, length: 0)
+    precondition(before.confirms(text, count: after.location, selection: after) { _ in text })
+    precondition(!before.confirms(text, count: after.location, selection: after) { _ in nil })
+    precondition(!before.confirms(text, count: after.location, selection: after) { _ in "other" })
+    let permit = WritePermit()
+    permit.begin(123)
+    precondition(permit.claim(123, before: .now() + 1))
+    precondition(!permit.claim(123, before: .now() + 1))
+    print("PASS: AX, web, IMK, focused Unicode fallback, unsafe targets, readback and single permit")
   }
 
   static func checkVirtualPromptAndWebText() {
@@ -218,7 +273,10 @@ import Carbon
       precondition(!Destination.blocked())
     }
 
-    for bad in ["", "hello\r", "提交\n", "Tab\t", "\u{1b}", String(repeating: "x", count: 8193)] {
+    for bad in [
+      "", "hello\r", "提交\n", "a\r\nb", "Tab\t", "\u{0}", "\u{1b}", "\u{7f}", "\u{85}",
+      "\u{2028}", "\u{2029}", "\u{f700}", String(repeating: "x", count: 8193),
+    ] {
       precondition(WebText(bad) == nil)
     }
     let mixed = "明天 12:30 确认 👩🏽‍💻 Lisa 的 API。"
@@ -251,6 +309,7 @@ import Carbon
     checkHoldShortcuts()
     checkHandsFreeAndValidation()
     checkCompositionAndDelivery()
+    checkRoutes()
     checkVirtualPromptAndWebText()
     print("ALL SWIFT NATIVE CHECKS PASSED")
   }

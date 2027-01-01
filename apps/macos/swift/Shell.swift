@@ -443,18 +443,7 @@ private func installShortcuts(_ pair: ShortcutPair) {
   }
   if let hf = pair.hands_free {
     activeHandsFree = HandsFreeShortcut(binding: hf) {
-      if IsSecureEventInputEnabled() {
-        emit(9)
-        return
-      }
-      if NSWorkspace.shared.frontmostApplication?.processIdentifier != getpid()
-        && !AXIsProcessTrusted()
-      {
-        emit(10)
-        return
-      }
-      let token = snapshotHotkey() ?? 0
-      emit(4, token)
+      _ = startExternalCapture(eventCode: 4)
     }
   } else {
     activeHandsFree = nil

@@ -423,7 +423,8 @@ fn deliver(session: u64, event: i32, text: &str) {
 }
 
 fn deliver_with_budget(session: u64, event: i32, text: &str, budget_ms: u64) {
-    let buf = CString::new(text.replace('\0', "")).unwrap_or_default();
+    // The bridge rejects an empty final. Never splice together text across a NUL.
+    let buf = CString::new(text).unwrap_or_default();
     unsafe { chimein_delivery_event(session, event, buf.as_ptr(), budget_ms) }
 }
 

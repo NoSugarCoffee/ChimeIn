@@ -6,6 +6,7 @@ Dictation lets a user capture Chinese-English mixed speech locally on Apple Sili
 
 - `dictation-sample-wave` runs the bundled mixed Chinese-English sample through Qwen3-ASR 0.6B and renders the 7-bar floating Wave HUD capsule.
 - `dictation-sample-live` enables Live Preview (auto-switching to Nemotron 3.5 Streaming 0.6B) and renders live streaming captions in the floating `ChimeIn HUD` capsule.
+- `dictation-cross-app` inserts once in the original editor and keeps a draft if insertion is blocked or cannot be confirmed.
 - `dictation-recovery-slot` populates the 60-second Most Recent Result slot with `Copy` and `Dismiss` actions while leaving next dictation unblocked.
 - `dictation-model-switch` switches between Qwen3-ASR 0.6B (Batch) and Nemotron 3.5 Streaming directly from the Speech (ASR) card.
 - `dictation-cli-probes` proves real Metal batch (`--probe --batch`) and streaming (`--probe`) transcription on the bundled sample.
@@ -31,6 +32,8 @@ Preconditions:
 - **Dismiss recent result.** Click `AXButton (Dismiss)` by its fresh `element_token`. The empty placeholder `"Hold your shortcut and speak naturally in Chinese or English."` returns.
 - **Enable Live Preview and capture Live HUD.** Click the Live Preview toggle `AXButton (Off)`. Wait until `AXStaticText = "Ready"` returns and the ASR card reads `Nemotron 3.5 Streaming ⇄`. Click `AXButton (Try Sample)` and run `.agents/skills/verify-chimein/scripts/verify-chimein.sh hud-capture "$RUN_DIR" "$RUN_DIR/artifacts/dictation-and-hud/hud-live.png" 6`. The HUD image shows the Live Preview pill with unclipped `"Listening…"` or streaming Chinese captions and 3 compact animated bars.
 - **Cross-check persisted preference.** Read `"$RUN_DIR/data/preferences.json"`. It contains `"selected_model_id": "nemotron-3.5-streaming-0.6b"` and `"live_preview": true`.
+- **Check external delivery.** In a disposable editor with a configured shortcut, dictate one mixed-language line. Use `cua-driver call get_window_state "{\"pid\":$EDITOR_PID,\"window_id\":$EDITOR_WID,\"session\":\"$SESSION\",\"include_screenshot\":false}"` and `verify-chimein.sh capture "$RUN_DIR" "$EDITOR_WID" "$RUN_DIR/artifacts/dictation-and-hud/editor.png"` before and after. Compare the actual buffer with the expected single insertion. Repeat with a custom editor or a terminal running an isolated byte recorder directly. Never target a shell. If the host cannot confirm the write, expect `Check original field` and one recoverable draft.
+- **Interrupt delivery.** Switch to a second empty scratch field before finalization. Check both fields remain unchanged and the failed draft is available. A password field must receive nothing.
 - **Run Metal CLI probes.** Run `.agents/skills/verify-chimein/scripts/verify-chimein.sh cli "$RUN_DIR" --probe --batch` and `... --probe`, saving outputs to `$RUN_DIR/artifacts/dictation-and-hud/probes.log`. Both exit `0` with `backend=MTL0` and non-empty `Done { text: ... }`.
 
 ## Gotchas

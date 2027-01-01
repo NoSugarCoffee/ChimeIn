@@ -134,12 +134,12 @@ ChimeIn uses **Google Material 3 Expressive — Blue-White Tonal Clarity (Light 
 
 ### Delivery Rules (`D1–D4`, Implementing `ADR-0003`)
 
-- **D1 · Freeze Target at Activation (`PlatformShell::snapshot_target`):** Record unique `SessionId`, active input source, foreground process instance, focused window, editable element, available document identity, collapsed selection, and bounded caret context. Reject password/secure fields or indeterminate safety states before recording; abort and purge immediately if safety degrades mid-session. Leave non-empty selections and active Pinyin compositions untouched.
+- **D1 · Freeze Target at Activation (`PlatformShell::snapshot_target`):** Record unique `SessionId`, active input source, foreground process instance, focused window, editable element, available document identity, evidence of an empty selection, and any available caret offset, character count and bounded context. Reject password/secure fields or indeterminate safety states before recording; abort and purge immediately if safety degrades mid-session. Leave non-empty selections and active Pinyin compositions untouched.
 - **D2 · Commit to One Capability-Driven Route:** Select strictly by runtime capability—never probe by inserting/deleting characters and never hardcode per-app hacks:
   1. `MacImkInlineAdapter` (only if user opted into `ChimeIn Inline` and session holds a valid lease).
   2. `MacAxShell` `AXSelectedText` write into empty selection with caret/length/context readback.
-  3. Web editor route: single modifier-free Unicode event pair to the captured process followed by async readback (rejecting control characters, unsafe line breaks, and unsupported lengths; bounded ≤128 UTF-16 transient read for virtual placeholder verification in editors like Feishu).
-  4. Safe-but-unwritable target: keep transcript in `latest_failed` recovery slot.
+  3. Use a single modifier-free Unicode event pair directed to the captured process for web text or a focused editable surface without reliable AX replacement. The fallback requires explicit field focus, an empty selection (collapsed range or empty selected text), and a text setter, explicit editability, or a writable value on a standard text control. Never replace the entire value. Reject control characters, line breaks, function keys and payloads above 8192 UTF-16 units. Keep the clipboard untouched.
+  4. Verify events asynchronously against the original caret, count and surrounding text. A transient value read is limited to fields reporting at most 128 UTF-16 units. Without sufficient evidence, report `Uncertain` and retain a draft without retrying. If eligibility or safety cannot be established before the write, skip delivery.
 - **D3 · Revalidate Before Single Write Permit:** Any focus change, tab/chat switch (including round trips back to an empty reused editor), mouse click, manual edit, or invalidated composition permanently voids the target token. PID + cursor equality alone is insufficient.
 - **D4 · Cancellation & Timing Invariants:**
   - `Esc` revokes unclaimed work immediately; once submitted to host, wait for receipt and never claim rollback.

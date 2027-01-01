@@ -13,28 +13,64 @@ private func element(_ value: CFTypeRef?) -> AXUIElement? {
   guard let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
   return (value as! AXUIElement)
 }
-private func rangeOf(_ field: AXUIElement, _ name: String = kAXSelectedTextRangeAttribute)
-  -> NSRange?
-{
-  guard let v = attribute(field, name),
-    CFGetTypeID(v) == AXValueGetTypeID()
-  else { return nil }
+
+// Unsupported optional attributes are common. A timeout, malformed response or
+// denied request must never turn into permission to use a weaker route.
+private enum FieldError: Error { case unknown }
+
+private func optionalAttribute<T>(_ field: AXUIElement, _ name: String) throws -> T? {
+  var value: CFTypeRef?
+  switch AXUIElementCopyAttributeValue(field, name as CFString, &value) {
+  case .attributeUnsupported, .noValue: return nil
+  case .success:
+    guard let typed = value as? T else { throw FieldError.unknown }
+    return typed
+  default: throw FieldError.unknown
+  }
+}
+
+private func textRange(_ value: CFTypeRef) throws -> NSRange {
   var range = CFRange()
-  guard AXValueGetValue(v as! AXValue, .cfRange, &range), range.location >= 0,
-    range.location < 100_000_000, range.length >= 0
-  else { return nil }
+  guard CFGetTypeID(value) == AXValueGetTypeID(),
+    AXValueGetValue(value as! AXValue, .cfRange, &range),
+    range.location >= 0, range.length >= 0
+  else { throw FieldError.unknown }
   return NSRange(location: range.location, length: range.length)
 }
-private func writable(_ field: AXUIElement) -> Bool {
+
+private func selection(_ field: AXUIElement) throws -> NSRange? {
+  let single: CFTypeRef? = try optionalAttribute(field, kAXSelectedTextRangeAttribute)
+  let ranges: [CFTypeRef]? = try optionalAttribute(field, kAXSelectedTextRangesAttribute)
+  var caret = try single.map(textRange)
+  if let ranges, !ranges.isEmpty {
+    guard ranges.count == 1 else { throw FieldError.unknown }
+    let only = try textRange(ranges[0])
+    guard caret == nil || caret == only else { throw FieldError.unknown }
+    caret = only
+  }
+  if let caret, caret.location >= 100_000_000 { throw FieldError.unknown }
+  return caret
+}
+
+private func writable(_ field: AXUIElement, _ name: String) throws -> Bool {
   var can = DarwinBoolean(false)
-  return AXUIElementIsAttributeSettable(field, kAXSelectedTextAttribute as CFString, &can)
-    == .success && can.boolValue
+  switch AXUIElementIsAttributeSettable(field, name as CFString, &can) {
+  case .success: return can.boolValue
+  case .attributeUnsupported, .noValue: return false
+  default: throw FieldError.unknown
+  }
 }
-private func sensitive(_ field: AXUIElement) -> Bool {
-  let sub = attribute(field, kAXSubroleAttribute) as? String
-  if sub == kAXSecureTextFieldSubrole { return true }
-  return (attribute(field, "AXProtectedContent") as? Bool) == true
+
+private func sensitive(_ field: AXUIElement) throws -> Bool {
+  let subrole: String? = try optionalAttribute(field, kAXSubroleAttribute)
+  if subrole == kAXSecureTextFieldSubrole { return true }
+  return try optionalAttribute(field, "AXProtectedContent") == true
 }
+
+private func enabled(_ field: AXUIElement) throws -> Bool {
+  try optionalAttribute(field, kAXEnabledAttribute) != false
+}
+
 private func same(_ object: CFTypeRef?, _ expected: AXUIElement) -> Bool {
   guard let object = element(object) else { return false }
   return CFEqual(object, expected)
@@ -108,7 +144,7 @@ struct InsertionSnapshot: Equatable {
   }
 }
 
-private func readRange(_ field: AXUIElement, _ range: NSRange, web: Bool) -> String? {
+private func readRange(_ field: AXUIElement, _ range: NSRange) -> String? {
   if range.length == 0 { return "" }
   var r = CFRange(location: range.location, length: range.length)
   guard let request = AXValueCreate(.cfRange, &r) else { return nil }
@@ -119,7 +155,7 @@ private func readRange(_ field: AXUIElement, _ range: NSRange, web: Bool) -> Str
   {
     return value
   }
-  guard web, let count = attribute(field, kAXNumberOfCharactersAttribute) as? Int,
+  guard let count = attribute(field, kAXNumberOfCharactersAttribute) as? Int,
     count <= 128, NSMaxRange(range) <= count,
     let value = attribute(field, kAXValueAttribute) as? String,
     value.utf16.count == count
@@ -128,22 +164,29 @@ private func readRange(_ field: AXUIElement, _ range: NSRange, web: Bool) -> Str
 }
 
 enum WriteRoute {
-  case inputSource, accessibility, webText, draft
+  case inputSource, accessibility, webText, unicode, draft
 
-  static func isEditor(_ role: String) -> Bool {
-    [kAXTextAreaRole, kAXTextFieldRole, kAXComboBoxRole].contains(role)
-  }
+  var postsText: Bool { self == .webText || self == .unicode }
 
   static func choose(
     role: String, inline: Bool, writable: Bool, readable: Bool,
-    selectionLength: Int?, marked: Bool, web: Bool = false
+    selectionLength: Int?, marked: Bool, web: Bool = false, selectedTextLength: Int? = nil,
+    focused: Bool? = nil, editable: Bool? = nil, valueWritable: Bool = false
   ) -> Self {
-    guard !marked, selectionLength == nil || selectionLength == 0,
-      isEditor(role)
+    let standard = [kAXTextAreaRole, kAXTextFieldRole, kAXComboBoxRole].contains(role)
+    guard !marked, focused != false, editable != false,
+      (selectionLength ?? 0) == 0, (selectedTextLength ?? 0) == 0
     else { return .draft }
-    if inline { return .inputSource }
-    guard selectionLength == 0, writable, readable else { return .draft }
-    return web ? .webText : .accessibility
+    if inline { return standard || writable || editable == true ? .inputSource : .draft }
+    guard selectionLength == 0 || selectedTextLength == 0 else { return .draft }
+    if selectionLength == 0 && writable && readable && (standard || focused == true) {
+      return web ? .webText : .accessibility
+    }
+    // AXValue is evidence of editability only for a text control. Never replace
+    // the field's entire value, even if it advertises a setter.
+    guard focused == true, writable || editable == true || (standard && valueWritable)
+    else { return .draft }
+    return .unicode
   }
 
   func isInlinePreview(live: Bool) -> Bool { live && self == .inputSource }
@@ -165,6 +208,7 @@ struct WebText {
     guard !units.isEmpty, units.count <= 8192,
       !text.unicodeScalars.contains(where: {
         $0.properties.generalCategory == .control || CharacterSet.newlines.contains($0)
+          || (0xF700...0xF8FF).contains($0.value)  // AppKit function keys
       }),
       let down = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: true),
       let up = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: false)
@@ -181,18 +225,58 @@ struct WebText {
   }
 }
 
+// Freeze the route and every available edit invariant, even when a full
+// readback snapshot is impossible. Never upgrade or downgrade after arming.
+private struct EditorState: Equatable {
+  let route: WriteRoute
+  let caret: NSRange?
+  let count: Int?
+  let snapshot: InsertionSnapshot?
+
+  init(_ field: AXUIElement, role: String, inline: Bool, web: Bool) throws {
+    let focused: Bool? = try optionalAttribute(field, kAXFocusedAttribute)
+    let editable: Bool? = try optionalAttribute(field, "AXEditable")
+    var marked = false
+    for name in ["AXMarkedTextRange", "AXTextInputMarkedRange"] {
+      if let value: CFTypeRef = try optionalAttribute(field, name), try textRange(value).length != 0 {
+        marked = true
+        break
+      }
+    }
+    caret = try selection(field)
+    let selected: String? = caret == nil ? try optionalAttribute(field, kAXSelectedTextAttribute) : nil
+    count = try optionalAttribute(field, kAXNumberOfCharactersAttribute)
+    if let count, !(0...100_000_000).contains(count) || (caret?.location ?? 0) > count {
+      throw FieldError.unknown
+    }
+    if let count, let caret {
+      snapshot = InsertionSnapshot(count: count, selection: caret) { readRange(field, $0) }
+    } else {
+      snapshot = nil
+    }
+    let canReplace = try writable(field, kAXSelectedTextAttribute)
+    route = try WriteRoute.choose(
+      role: role, inline: inline, writable: canReplace, readable: snapshot != nil,
+      selectionLength: caret?.length, marked: marked, web: web,
+      selectedTextLength: selected?.utf16.count, focused: focused, editable: editable,
+      valueWritable: !canReplace && writable(field, kAXValueAttribute))
+    guard route != .draft else { throw FieldError.unknown }
+  }
+}
+
 struct Destination {
   let pid: pid_t
   let app: AXUIElement
   let window: AXUIElement
   let field: AXUIElement
-  let caret: NSRange?
-  let route: WriteRoute
+  private let state: EditorState
+  var route: WriteRoute { state.route }
+  var canReadBack: Bool { state.snapshot != nil }
   private let source: String
   private let doc: String?
   private let identifier: String?
   private let title: String?
-  private let before: InsertionSnapshot?
+  private let process: NSRunningApplication
   private let role: String
   private let web: Bool
 
@@ -203,7 +287,9 @@ struct Destination {
     }
     let app = AXUIElementCreateApplication(front.processIdentifier)
     AXUIElementSetMessagingTimeout(app, 0.35)
-    if let field = element(attribute(app, kAXFocusedUIElementAttribute)) { return sensitive(field) }
+    if let field = element(attribute(app, kAXFocusedUIElementAttribute)) {
+      return (try? sensitive(field)) == true
+    }
     return requireFocus
   }
 
@@ -214,34 +300,26 @@ struct Destination {
     let a = AXUIElementCreateApplication(front.processIdentifier)
     AXUIElementSetMessagingTimeout(a, 0.35)
     guard let w = element(attribute(a, kAXFocusedWindowAttribute)),
-      let f = element(attribute(a, kAXFocusedUIElementAttribute)), !sensitive(f),
-      let role = attribute(f, kAXRoleAttribute) as? String,
-      WriteRoute.isEditor(role), same(attribute(f, kAXWindowAttribute), w),
-      (attribute(f, kAXEnabledAttribute) as? Bool) != false
+      let f = element(attribute(a, kAXFocusedUIElementAttribute)),
+      (try? sensitive(f)) == false, let role = attribute(f, kAXRoleAttribute) as? String,
+      role != kAXSecureTextFieldSubrole, same(attribute(f, kAXWindowAttribute), w),
+      (try? enabled(f)) == true
     else { return nil }
-    let s = rangeOf(f)
     let inline = inputID == inlineBundleID + ".voice" || inputID == inlineBundleID
     let web = Self.isWebEditor(f)
-    let snapshot = s.flatMap { Self.snapshot(f, $0, web: web) }
-    let route = WriteRoute.choose(
-      role: role, inline: inline, writable: writable(f),
-      readable: snapshot != nil, selectionLength: s?.length,
-      marked: (rangeOf(f, "AXMarkedTextRange")?.length ?? 0) > 0,
-      web: web)
+    guard let state = try? EditorState(f, role: role, inline: inline, web: web) else { return nil }
     self.web = web
-    guard route != .draft else { return nil }
-    self.route = route
+    self.state = state
+    self.process = front
     self.role = role
     source = inputID
     pid = front.processIdentifier
     app = a
     window = w
     field = f
-    caret = s
     doc = attribute(w, kAXDocumentAttribute) as? String
     title = attribute(w, kAXTitleAttribute) as? String
     identifier = attribute(f, kAXIdentifierAttribute) as? String
-    before = snapshot
   }
 
   private static func isWebEditor(_ field: AXUIElement) -> Bool {
@@ -257,44 +335,35 @@ struct Destination {
     return false
   }
 
-  private static func snapshot(_ field: AXUIElement, _ selection: NSRange, web: Bool)
-    -> InsertionSnapshot?
-  {
-    guard let n = attribute(field, kAXNumberOfCharactersAttribute) as? Int else { return nil }
-    return InsertionSnapshot(count: n, selection: selection) { readRange(field, $0, web: web) }
-  }
-
   func matches(original: Bool) -> Bool {
     guard AXIsProcessTrusted(), !IsSecureEventInputEnabled(),
       inputSourceID() == source,
-      NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+      !process.isTerminated, NSWorkspace.shared.frontmostApplication == process,
       same(attribute(field, kAXWindowAttribute), window),
       attribute(field, kAXRoleAttribute) as? String == role,
-      (attribute(field, kAXEnabledAttribute) as? Bool) != false,
+      (try? enabled(field)) == true,
       same(attribute(app, kAXFocusedWindowAttribute), window),
       same(attribute(app, kAXFocusedUIElementAttribute), field),
-      !sensitive(field),
+      (try? sensitive(field)) == false,
       (attribute(window, kAXTitleAttribute) as? String) == title,
       (attribute(window, kAXDocumentAttribute) as? String) == doc,
       (attribute(field, kAXIdentifierAttribute) as? String) == identifier
     else { return false }
     if !original { return true }
-    guard rangeOf(field) == caret, (rangeOf(field, "AXMarkedTextRange")?.length ?? 0) == 0 else {
-      return false
-    }
-    guard let caret, let before else { return route == .inputSource }
-    return before == Self.snapshot(field, caret, web: web)
+    let current = try? EditorState(field, role: role, inline: route == .inputSource, web: web)
+    return current == state
   }
 
   func insertOnce(_ text: String, unchanged: () -> Bool, claim: () -> Bool) -> EditResult {
-    guard route == .accessibility || route == .webText, before != nil, !text.isEmpty,
-      writable(field)
-    else {
-      return .unavailable
-    }
-    let event = route == .webText ? WebText(text) : nil
-    if route == .webText && event == nil { return .unavailable }
-    guard matches(original: true), unchanged() else { return .interrupted }
+    guard route == .accessibility || route.postsText, !text.isEmpty else { return .unavailable }
+    let event = route.postsText ? WebText(text) : nil
+    if route.postsText && (event == nil || !CGPreflightPostEventAccess()) { return .unavailable }
+    guard matches(original: true), AXIsProcessTrusted(),
+      NSWorkspace.shared.frontmostApplication == process,
+      same(attribute(app, kAXFocusedWindowAttribute), window),
+      same(attribute(app, kAXFocusedUIElementAttribute), field),
+      (try? sensitive(field)) == false, !IsSecureEventInputEnabled(), unchanged()
+    else { return .interrupted }
     guard claim() else { return .guarded }
     if let event {
       event.down.postToPid(pid)
@@ -309,10 +378,10 @@ struct Destination {
   }
 
   func readback(_ text: String) -> EditResult {
-    guard let before, matches(original: false), let after = rangeOf(field),
+    guard let before = state.snapshot, matches(original: false), let after = try? selection(field),
       let count = attribute(field, kAXNumberOfCharactersAttribute) as? Int,
       before.confirms(
-        text, count: count, selection: after, web: web, read: { readRange(field, $0, web: web) })
+        text, count: count, selection: after, web: web, read: { readRange(field, $0) })
     else { return .uncertain }
     return .applied
   }

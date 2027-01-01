@@ -225,12 +225,14 @@ private final class Delivery {
     if live { inform(.practice) }
   }
 
-  func verify() {
+  func verify(finalizing: Bool = false) {
     guard !ended, let hot = keyboard, hot.external else { return }
     if !blocked && Destination.blocked(requireFocus: false) {
       blocked = true
       cancel()
-      inform(.denied)
+      // Do not capture protected input. A completed transcript from the
+      // original editor can still be recovered if focus changed at commit.
+      inform(finalizing ? (wrote || unsafeWrite ? .uncertain : .draft) : .denied)
     } else if !changed && (hot.changed || hot.target?.matches(original: !wrote) != true) {
       changed = true
     }
@@ -276,8 +278,13 @@ private final class Delivery {
 
   func finish(_ text: String, before deadline: DispatchTime) {
     guard !ended else { return }
-    verify()
+    verify(finalizing: true)
     guard !ended else { return }
+    guard !text.isEmpty else {
+      cancel()
+      inform(wrote || unsafeWrite ? .uncertain : .draft)
+      return
+    }
     let claim = { permit.claim(self.ticket, before: deadline) }
     if !blocked && (keyboard?.target == nil || remote) {
       guard claim() else {
@@ -318,9 +325,8 @@ private final class Delivery {
     } else {
       result = target.insertOnce(text, unchanged: { !hot.changed }, claim: claim)
     }
-    if !remote && target.route == .webText && result == .uncertain {
-      // Chromium / Electron AX trees can lag 100-300 ms behind CGEvent delivery;
-      // poll readback read-only up to 3 times without ever re-writing.
+    if !remote && target.route.postsText && target.canReadBack && result == .uncertain {
+      // AX can lag event delivery. Poll for evidence without ever writing again.
       func pollReadback(_ delays: [TimeInterval]) {
         guard let next = delays.first else {
           inform(.uncertain)
