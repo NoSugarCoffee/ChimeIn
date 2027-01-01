@@ -3,7 +3,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 source scripts/macos-vad.sh
 
-[[ $(uname -sm) == "Darwin arm64" ]]
+# Use simple test commands for assertions. Bash 3.2 ignores errexit for [[ ... ]].
+test "$(uname -sm)" = "Darwin arm64"
 release() { cargo run --quiet --locked -p chimein-release -- "$@"; }
 state=$(release state)
 read -r version build _ <<< "$state"
@@ -25,7 +26,10 @@ verify_image() {
   hdiutil verify "$image"
   hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$mountpoint" "$image"
   mount | grep -F " on $mountpoint (" | grep 'read-only'
-  [[ $(readlink "$mountpoint/Applications") == /Applications ]]
+  test "$(readlink "$mountpoint/Applications")" = /Applications || {
+    echo "Missing or incorrect Applications link" >&2
+    exit 1
+  }
   codesign --verify --strict --deep "$mountpoint/ChimeIn.app"
   ditto "$mountpoint/ChimeIn.app" "$app"
   diff -qr "$mountpoint/ChimeIn.app" "$app"
@@ -46,9 +50,9 @@ verify_image() {
     codesign --verify --strict --deep "$bundle"
     codesign -dvv "$bundle" 2>&1 | grep -Fx 'Signature=adhoc'
     plist="$bundle/Contents/Info.plist"
-    [[ $(plutil -extract CFBundleIconFile raw "$plist") == ChimeIn ]]
+    test "$(plutil -extract CFBundleIconFile raw "$plist")" = ChimeIn
     exe="$bundle/Contents/MacOS/$(plutil -extract CFBundleExecutable raw "$plist")"
-    [[ $(lipo -archs "$exe") == arm64 ]]
+    test "$(lipo -archs "$exe")" = arm64
     commands=$(otool -l "$exe")
     if grep -E '^[[:space:]]*(path|name) /Users/' <<< "$commands"; then
       echo "Unexpected user-specific runtime path" >&2
@@ -63,8 +67,11 @@ if [[ $# == 2 && $1 == verify ]]; then
   verify_image "$2"
   exit 0
 fi
-[[ $# == 0 && ${GITHUB_ACTIONS:-} == true && $(git rev-parse HEAD) == "$GITHUB_SHA" ]]
-[[ -z $(git status --porcelain) ]]
+test "$#" = 0
+test "${GITHUB_ACTIONS:-}" = true
+test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+changes=$(git status --porcelain)
+test -z "$changes"
 # toolchain.sh creates out/. Reject stale inputs, including any local recording.
 out=apps/macos/out
 if [[ ! -d $out || -L $out || -n $(ls -A "$out") ]]; then
