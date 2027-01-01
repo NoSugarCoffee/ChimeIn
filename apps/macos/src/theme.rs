@@ -8,7 +8,6 @@ pub struct Palette {
     pub surface_rail: u32,
     pub surface_card: u32,
     pub surface_card_elevated: u32,
-    pub surface_container_high: u32,
     pub border_subtle: u32,
     pub border_card: u32,
     pub text_primary: u32,
@@ -18,9 +17,7 @@ pub struct Palette {
     pub accent_tonal: u32,
     pub accent_on_tonal: u32,
     pub status_local: u32,
-    pub status_local_bg: u32,
     pub status_recovery: u32,
-    pub status_recovery_bg: u32,
     pub status_error: u32,
 }
 
@@ -31,7 +28,6 @@ impl Palette {
             surface_rail: 0xf4f7fc,
             surface_card: 0xffffff,
             surface_card_elevated: 0xf8fafd,
-            surface_container_high: 0xedf4ff,
             border_subtle: 0xe1e8f2,
             border_card: 0xd5e0f0,
             text_primary: 0x182436,
@@ -41,9 +37,7 @@ impl Palette {
             accent_tonal: 0xd3e3fd,
             accent_on_tonal: 0x0842a0,
             status_local: 0x0d9488,
-            status_local_bg: 0xe8f5ef,
             status_recovery: 0xb45309,
-            status_recovery_bg: 0xfefce8,
             status_error: 0xb91c1c,
         }
     }
@@ -54,7 +48,6 @@ impl Palette {
             surface_rail: 0x111724,
             surface_card: 0x151d2b,
             surface_card_elevated: 0x1b2436,
-            surface_container_high: 0x152c4d,
             border_subtle: 0x202b40,
             border_card: 0x273650,
             text_primary: 0xf1f5fb,
@@ -64,9 +57,7 @@ impl Palette {
             accent_tonal: 0x12386b,
             accent_on_tonal: 0xc2e0ff,
             status_local: 0x2dd4bf,
-            status_local_bg: 0x122c30,
             status_recovery: 0xfbbf24,
-            status_recovery_bg: 0x2a2315,
             status_error: 0xf87171,
         }
     }
@@ -106,5 +97,10 @@ pub fn rgba_hex(hex: u32, alpha: f32) -> Hsla {
         }
         (h, s)
     };
-    hsla(h, s.clamp(0.0, 1.0), l.clamp(0.0, 1.0), alpha.clamp(0.0, 1.0))
+    hsla(
+        h,
+        s.clamp(0.0, 1.0),
+        l.clamp(0.0, 1.0),
+        alpha.clamp(0.0, 1.0),
+    )
 }

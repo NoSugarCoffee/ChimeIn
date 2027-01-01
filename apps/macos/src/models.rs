@@ -1,8 +1,9 @@
 //! The catalog is independent of installation state. Disk and engine work lives
 //! outside the reactive view, which reads only snapshots from the event loop.
+use crate::{dictation, settings::*};
 use crate::{send, Availability, Message, NavTab, Palette, Strings};
 use chimein_core::registry::{ModelDescriptor, NEMOTRON_MODEL_ID, QWEN_MODEL_ID, V1_CATALOG};
-use nsh_base::button;
+use nsh_base::SelectItem;
 use nsh_core::prelude::*;
 use std::collections::HashMap;
 
@@ -60,26 +61,24 @@ fn comparison(model: &ModelDescriptor, s: Strings) -> String {
         }
     };
     if s.is_zh() {
-        format!("中文 + 英文 · 测试中保留了 39 个英文词中的 {retained} 个")
+        format!("中英混合 · 测试中保留了 39 个英文词中的 {retained} 个")
     } else {
-        format!("Chinese + English · Kept {retained} of 39 English words")
+        format!("Chinese and English · Kept {retained} of 39 English words")
     }
 }
 
-pub fn browse(s: Strings, pal: Palette) -> impl IntoElement {
-    button()
-        .on_press(|| send(Message::SelectTab(NavTab::Models)))
-        .rounded_lg()
-        .focus_visible(|st| st.border_1().border_color(rgb(pal.accent_primary)))
-        .child(
-            text(s.pick(
-                "比较和下载更多语音模型 →",
-                "Compare & Download More Models →",
-            ))
-            .text_size(px(13.0))
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(rgb(pal.accent_primary)),
-        )
+const BROWSE: &str = "browse";
+
+fn options(s: Strings, available: &HashMap<String, Availability>) -> Vec<SelectItem> {
+    V1_CATALOG
+        .iter()
+        .filter(|m| available.get(m.id).is_some_and(|a| a.installed()))
+        .map(|m| SelectItem::new(m.id, dictation::model_name(m.id)))
+        .chain([SelectItem::new(
+            BROWSE,
+            s.pick("比较和下载模型…", "Compare and Download Models…"),
+        )])
+        .collect()
 }
 
 #[derive(Clone, Copy)]
@@ -94,18 +93,48 @@ pub struct Panel {
 }
 
 impl Panel {
-    pub fn render(self, s: Strings, pal: Palette, header: impl IntoElement) -> impl IntoElement {
-        let mut list = view().gap_3().child(header)
-            .child(text(s.pick("本机语音模型", "On-device speech models"))
-                .text_size(px(19.0)).font_weight(FontWeight::BOLD).text_color(rgb(pal.text_primary)))
-            .child(text(s.pick(
-                "只需一个模型。以下结果来自两位说话人的 20 句中英混合语音。",
-                "One model is enough. Results below are from 20 mixed Chinese–English sentences by two speakers.",
-            )).text_size(px(13.0)).text_color(rgb(pal.text_secondary)));
+    pub fn picker(self, s: Strings, p: Palette, status: Signal<crate::UiText>) -> impl IntoElement {
+        let title = s.pick("识别模型", "Speech model");
+        let selected = move || {
+            self.ready
+                .get()
+                .then(|| SharedString::from(self.selected.get()))
+        };
+        let caption = move || {
+            selected()
+                .map(|id| SharedString::from(dictation::model_name(&id).to_owned()))
+                .unwrap_or_else(|| s.pick("选择模型…", "Choose Model…").into())
+        };
+        row(
+            view().gap_1().child(label(p, title)).child(when(
+                move || self.ready.get() && !self.active.get(),
+                move || {
+                    note(p, move || status.get().render(s).to_owned())
+                        .accessibility_live_region(|| nsh_core::LiveRegion::Polite)
+                },
+            )),
+            picker(p, title, caption, selected, move |id| {
+                if id == BROWSE {
+                    send(Message::SelectTab(NavTab::Models))
+                } else {
+                    send(Message::SwitchModel(id.to_owned()))
+                }
+            })
+            .items(move || self.availability.with(|a| options(s, a)))
+            .disabled(move || self.active.get() || self.loading.get()),
+        )
+    }
+
+    pub fn render(self, s: Strings, pal: Palette, status: impl IntoElement) -> impl IntoElement {
+        let mut list = page(pal, s.models_tab(), status);
         for model in V1_CATALOG {
             list = list.child(self.row(model, s, pal));
         }
-        scroll().flex_1().child(list)
+        let sample = s.pick(
+            "只需一个模型。测试使用两位说话人的 20 句中英混合语音。",
+            "One model is enough. We tested 20 mixed Chinese–English sentences from two speakers.",
+        );
+        scroll().flex_1().child(list.child(note(pal, sample)))
     }
 
     fn row(self, model: &'static ModelDescriptor, s: Strings, pal: Palette) -> impl IntoElement {
@@ -137,191 +166,96 @@ impl Panel {
             }
             .to_owned()
         };
-        let actions = view()
-            .flex_row()
-            .flex_wrap()
-            .gap_2()
-            .items_center()
-            .child(when(
-                move || availability().installed() || in_use(),
-                move || {
-                    button()
-                        .on_press(move || send(Message::SwitchModel(id.into())))
-                        .disabled(move || {
-                            self.active.get()
-                                || in_use()
-                                || self.loading.get()
-                                || transfer().is_some()
-                        })
-                        .px_3()
-                        .py_1()
-                        .rounded_full()
-                        .bg(move || {
-                            rgb(if in_use() {
-                                pal.accent_tonal
-                            } else {
-                                pal.accent_primary
-                            })
-                        })
-                        .focus_visible(|st| st.border_1().border_color(rgb(pal.text_primary)))
-                        .child(
-                            text(move || {
-                                if in_use() {
-                                    s.pick("当前使用", "Active")
-                                } else if matches!(failure(), Some(Failure::Load | Failure::Save)) {
-                                    s.pick("重试载入", "Retry Load")
-                                } else {
-                                    s.pick("切换使用", "Use Model")
-                                }
-                            })
-                            .text_size(px(13.0))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(move || {
-                                rgb(if in_use() {
-                                    pal.accent_on_tonal
-                                } else {
-                                    pal.accent_on_primary
-                                })
-                            }),
-                        )
-                },
-            ))
-            .child(
-                button()
-                    .on_press(move || {
-                        if self.transfer.get_untracked().is_some_and(|t| t.id == id) {
-                            send(Message::CancelDownload);
-                        } else {
-                            send(Message::StartDownload(id.into()));
-                        }
-                    })
-                    .disabled(move || {
-                        self.transfer
-                            .get()
-                            .is_some_and(|t| t.id != id || t.cancelling)
-                    })
-                    .disabled_style(|st| st.opacity(0.5))
-                    .px_3()
-                    .py_1()
-                    .rounded_full()
-                    .bg(move || {
-                        rgb(if availability().installed() || transfer().is_some() {
-                            pal.surface_card_elevated
-                        } else {
-                            pal.accent_primary
-                        })
-                    })
-                    .border_1()
-                    .border_color(rgb(pal.border_card))
-                    .focus_visible(|st| st.border_color(rgb(pal.text_primary)))
-                    .child(
-                        text(move || {
-                            if transfer().is_some() {
-                                s.pick("取消下载", "Cancel")
-                            } else if failure() == Some(Failure::Download) {
-                                s.pick("重试下载", "Retry Download")
-                            } else if availability().installed()
-                                || availability() == Availability::Corrupt
-                            {
-                                s.pick("重新下载", "Redownload")
-                            } else {
-                                s.pick("下载", "Download")
-                            }
-                        })
-                        .text_size(px(13.0))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(move || {
-                            rgb(if availability().installed() || transfer().is_some() {
-                                pal.text_primary
-                            } else {
-                                pal.accent_on_primary
-                            })
-                        }),
-                    ),
-            )
+        let controls = actions()
             .child(when(
                 move || availability() == Availability::Managed,
                 move || {
-                    button()
-                        .on_press(move || send(Message::DeleteManagedModel(id.into())))
-                        .disabled(move || {
-                            self.active.get() || self.loading.get() || transfer().is_some()
-                        })
-                        .px_2()
-                        .py_1()
-                        .rounded_full()
-                        .focus_visible(|st| st.border_1().border_color(rgb(pal.accent_primary)))
-                        .child(
-                            text(s.pick("删除本地副本", "Remove"))
-                                .text_size(px(12.5))
-                                .text_color(rgb(pal.text_secondary)),
-                        )
+                    action(
+                        pal,
+                        Danger,
+                        s.pick("删除本地副本", "Remove"),
+                        move || send(Message::DeleteManagedModel(id.into())),
+                    )
+                    .disabled(move || {
+                        self.active.get() || self.loading.get() || transfer().is_some()
+                    })
                 },
-            ));
-        view()
-            .rounded_2xl()
-            .p_3()
-            .gap_2()
-            .bg(move || {
-                rgb(if in_use() {
-                    pal.surface_container_high
-                } else {
-                    pal.surface_card
-                })
-            })
-            .border_1()
-            .border_color(rgb(pal.border_card))
+            ))
             .child(
-                text(title)
-                    .text_size(px(15.0))
-                    .font_weight(FontWeight::BOLD)
-                    .text_color(rgb(pal.text_primary)),
-            )
-            .child(
-                text(details)
-                    .text_size(px(12.5))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(rgb(pal.accent_primary)),
-            )
-            .child(
+                action(
+                    pal,
+                    Secondary,
+                    move || {
+                        if transfer().is_some() {
+                            s.pick("取消下载", "Cancel")
+                        } else if failure() == Some(Failure::Download) {
+                            s.pick("重试下载", "Retry Download")
+                        } else if availability().installed()
+                            || availability() == Availability::Corrupt
+                        {
+                            s.pick("重新下载", "Redownload")
+                        } else {
+                            s.pick("下载", "Download")
+                        }
+                    },
+                    move || {
+                        if self.transfer.get_untracked().is_some_and(|t| t.id == id) {
+                            send(Message::CancelDownload)
+                        } else {
+                            send(Message::StartDownload(id.into()))
+                        }
+                    },
+                )
+                .disabled(move || {
+                    self.transfer
+                        .get()
+                        .is_some_and(|t| t.id != id || t.cancelling)
+                }),
+            );
+        panel(pal)
+            .child(row(
                 view()
                     .gap_1()
-                    .child(
-                        text(summary)
-                            .text_size(px(13.0))
-                            .text_color(rgb(pal.text_primary)),
-                    )
-                    .child(
-                        text(comparison(model, s))
-                            .text_size(px(12.5))
-                            .text_color(rgb(pal.text_secondary)),
-                    ),
-            )
-            .child(
+                    .child(row_title(pal, title))
+                    .child(note(pal, summary))
+                    .child(note(pal, details))
+                    .child(note(pal, comparison(model, s))),
                 view()
-                    .flex_row()
-                    .flex_wrap()
-                    .gap_2()
-                    .items_center()
-                    .justify_between()
-                    .child(
-                        text(status)
-                            .text_size(px(12.5))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(move || {
-                                rgb(
-                                    if failure().is_some()
-                                        || availability() == Availability::Corrupt
-                                    {
-                                        pal.status_error
+                    .child(when(in_use, move || current(pal, s)))
+                    .child(when(
+                        move || availability().installed() && !in_use(),
+                        move || {
+                            action(
+                                pal,
+                                Secondary,
+                                move || {
+                                    if matches!(failure(), Some(Failure::Load | Failure::Save)) {
+                                        s.pick("重试载入", "Retry Load")
                                     } else {
-                                        pal.text_secondary
-                                    },
-                                )
-                            }),
+                                        s.pick("切换使用", "Use Model")
+                                    }
+                                },
+                                move || send(Message::SwitchModel(id.into())),
+                            )
+                            .disabled(move || {
+                                self.active.get() || self.loading.get() || transfer().is_some()
+                            })
+                        },
+                    )),
+            ))
+            .child(divider(pal))
+            .child(row(
+                value(pal, status).text_color(move || {
+                    rgb(
+                        if failure().is_some() || availability() == Availability::Corrupt {
+                            pal.status_error
+                        } else {
+                            pal.text_secondary
+                        },
                     )
-                    .child(actions),
-            )
+                }),
+                controls,
+            ))
     }
 }
 
@@ -329,6 +263,29 @@ impl Panel {
 mod tests {
     use super::*;
     use chimein_core::i18n::Locale;
+
+    #[test]
+    fn picker_only_lists_installed_models_then_the_catalog() {
+        let s = Strings::new(Locale::En);
+        let mut available = HashMap::from([
+            (QWEN_MODEL_ID.to_owned(), Availability::Missing),
+            (NEMOTRON_MODEL_ID.to_owned(), Availability::Corrupt),
+        ]);
+        let values = |a: &HashMap<String, Availability>| {
+            options(s, a)
+                .into_iter()
+                .map(|item| item.value.to_string())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(values(&available), [BROWSE]);
+        available.insert(QWEN_MODEL_ID.into(), Availability::Cached);
+        assert_eq!(values(&available), [QWEN_MODEL_ID, BROWSE]);
+        available.insert(NEMOTRON_MODEL_ID.into(), Availability::Managed);
+        assert_eq!(
+            values(&available),
+            [QWEN_MODEL_ID, NEMOTRON_MODEL_ID, BROWSE]
+        );
+    }
 
     #[test]
     fn results_are_scoped_to_tested_revisions() {

@@ -1,6 +1,6 @@
+use crate::settings::*;
 use crate::{mac::shortcuts, send, Message, Palette, Strings};
 use chimein_core::settings::{Preferences, ShortcutBinding as Binding};
-use nsh_base::button;
 use nsh_core::prelude::*;
 use std::path::Path;
 
@@ -155,7 +155,7 @@ impl Panel {
     }
 
     pub fn render(self, s: Strings, pal: Palette, active: Signal<bool>) -> impl IntoElement {
-        let row = move |mode: Mode, saved: Signal<Option<String>>| {
+        let entry = move |mode: Mode, saved: Signal<Option<String>>| {
             let title = mode.label(s);
             let recording = move || self.editing.get() == Some(mode);
             let value = move || {
@@ -178,105 +178,61 @@ impl Panel {
                 Mode::Hold => s.pick("清除按住说话快捷键", "Clear hold shortcut"),
                 Mode::Toggle => s.pick("清除按键切换快捷键", "Clear toggle shortcut"),
             };
-            let keycap = button()
-                .on_press(move || send(Message::Shortcut(Action::Begin(mode))))
-                .accessibility_label(move || Some(format!("{title}: {}", value()).into()))
-                .accessibility_hint(s.pick(
-                    "按下并松开快捷键以保存，Esc 取消。",
-                    "Press and release a shortcut to save. Escape cancels.",
-                ))
-                .disabled(move || active.get())
-                .disabled_style(|st| st.opacity(0.55))
-                .px_3()
-                .py_1()
-                .rounded_lg()
-                .border_1()
-                .border_color(move || {
-                    rgb(if recording() {
-                        pal.accent_primary
-                    } else {
-                        pal.border_subtle
-                    })
+            let keycap = action(pal, Key, value, move || {
+                send(Message::Shortcut(Action::Begin(mode)))
+            })
+            .accessibility_label(move || Some(format!("{title}: {}", value()).into()))
+            .accessibility_hint(s.pick(
+                "按下并松开快捷键以保存，Esc 取消。",
+                "Press and release a shortcut to save. Escape cancels.",
+            ))
+            .disabled(move || active.get())
+            .border_color(move || {
+                rgb(if recording() {
+                    pal.accent_primary
+                } else {
+                    pal.border_card
                 })
-                .bg(move || {
-                    rgb(if recording() {
-                        pal.accent_tonal
-                    } else {
-                        pal.surface_container_high
-                    })
-                })
-                .focus_visible(|st| st.border_color(rgb(pal.accent_primary)))
-                .child(
-                    text(value)
-                        .font_family("Menlo")
-                        .text_size(px(12.0))
-                        .text_color(rgb(pal.accent_on_tonal)),
-                );
-            let controls = view()
-                .flex_row()
-                .items_center()
-                .gap_1()
-                .child(keycap)
-                .child(dynamic(move || {
-                    if saved.get().is_none() {
-                        return view().into_element();
-                    }
-                    button()
-                        .on_press(move || send(Message::Shortcut(Action::Clear(mode))))
+            });
+            let controls = actions()
+                .child(when(
+                    move || saved.get().is_some(),
+                    move || {
+                        action(pal, Danger, s.pick("清除", "Clear"), move || {
+                            send(Message::Shortcut(Action::Clear(mode)))
+                        })
                         .disabled(move || active.get())
                         .accessibility_label(clear)
-                        .px_2()
-                        .py_1()
-                        .rounded_lg()
-                        .focus_visible(|st| st.border_1().border_color(rgb(pal.accent_primary)))
-                        .child(
-                            text("×")
-                                .text_size(px(16.))
-                                .text_color(rgb(pal.text_secondary)),
-                        )
-                        .into_element()
-                }));
-            view()
-                .flex_row()
-                .flex_wrap()
-                .gap_1()
-                .items_center()
-                .justify_between()
-                .child(
-                    text(title)
-                        .text_size(px(14.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(rgb(pal.text_primary)),
-                )
-                .child(controls)
+                    },
+                ))
+                .child(keycap);
+            row(label(pal, title), controls)
         };
+        let instructions = s.pick(
+            "松开保存，Esc 取消。请自行检查与其他应用的冲突。若 Fn 无响应，请换键。",
+            "Release to save, Esc to cancel. Check other apps for conflicts. If Fn doesn’t respond, try another key.",
+        );
         view()
-            .gap_2()
-            .child(row(Mode::Hold, self.hold))
-            .child(dynamic(move || {
-                if self.toggle.get().is_some() || self.editing.get() == Some(Mode::Toggle) {
-                    return row(Mode::Toggle, self.toggle).into_element();
-                }
-                let title = Mode::Toggle.label(s);
-                view().flex_row().child(button()
-                    .on_press(|| send(Message::Shortcut(Action::Begin(Mode::Toggle))))
-                    .disabled(move || active.get())
-                    .accessibility_label(move || Some(format!("{title}: {}", s.set_shortcut()).into()))
-                    .focus_visible(|st| st.border_1().border_color(rgb(pal.accent_primary)))
-                    .child(text(s.pick("设置按键切换…", "Set toggle shortcut…"))
-                        .text_size(px(12.5)).text_color(rgb(pal.accent_primary)))).into_element()
-            }))
+            .child(entry(Mode::Hold, self.hold))
+            .child(divider(pal))
+            .child(entry(Mode::Toggle, self.toggle))
             .child(when(
                 move || self.error.get().is_some() || self.editing.get().is_some(),
-                move || text(move || match self.error.get() {
-                    Some((mode, error)) => format!("{} · {}", mode.label(s), error.label(s)),
-                    None => s.pick(
-                        "松开保存，Esc 取消。请自行检查与其他应用的冲突。若 Fn 无响应，请换键。",
-                        "Release to save, Esc to cancel. Check other apps for conflicts. If Fn doesn’t respond, try another key.",
-                    ).to_owned()
-                }).accessibility_live_region(|| nsh_core::LiveRegion::Polite)
-                  .text_size(px(12.))
-                  .text_color(move || rgb(if self.error.get().is_some(){pal.status_error}else{pal.text_secondary})),
+                move || {
+                    note(pal, move || match self.error.get() {
+                        Some((mode, error)) => format!("{} · {}", mode.label(s), error.label(s)),
+                        None => instructions.to_owned(),
+                    })
+                    .accessibility_live_region(|| nsh_core::LiveRegion::Polite)
+                    .text_color(move || {
+                        rgb(if self.error.get().is_some() {
+                            pal.status_error
+                        } else {
+                            pal.text_secondary
+                        })
+                    })
+                    .pb_2()
+                },
             ))
     }
 }
