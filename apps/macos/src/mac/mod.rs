@@ -33,6 +33,7 @@ pub enum Key {
     Cancel,
     Purge,
     MicLost,
+    MicsChanged,
     Protected,
     NeedsAccess,
     MicGranted,
@@ -183,6 +184,14 @@ pub fn setup(icon: PathBuf, strings: crate::Strings, choice: Option<crate::Local
                 Observer::new(local.clone(), NSWindowDidResignKeyNotification, |_| {
                     shortcuts::blur()
                 }),
+                Observer::new(local.clone(), NSWindowDidBecomeKeyNotification, |_| {
+                    send(Message::RefreshMicrophones)
+                }),
+                Observer::new(
+                    local.clone(),
+                    AVCaptureDeviceWasConnectedNotification,
+                    |_| emit(Key::MicsChanged),
+                ),
                 Observer::new(local, AVCaptureDeviceWasDisconnectedNotification, |_| {
                     emit(Key::MicLost)
                 }),
@@ -194,7 +203,73 @@ pub fn setup(icon: PathBuf, strings: crate::Strings, choice: Option<crate::Local
                 on_main(refresh)
             }),
         ]);
+        watch_audio_devices();
     })
+}
+
+/// Refresh the input list when CoreAudio devices or the default input change.
+/// Enumeration does not open a capture stream.
+fn watch_audio_devices() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| unsafe {
+        let devices = audio_address(*b"dev#");
+        let default_input = audio_address(*b"dIn ");
+        let _ = AudioObjectAddPropertyListener(
+            1,
+            &devices,
+            Some(on_audio_devices_changed),
+            std::ptr::null_mut(),
+        );
+        let _ = AudioObjectAddPropertyListener(
+            1,
+            &default_input,
+            Some(on_audio_devices_changed),
+            std::ptr::null_mut(),
+        );
+    });
+}
+
+#[repr(C)]
+struct AudioObjectPropertyAddress {
+    selector: u32,
+    scope: u32,
+    element: u32,
+}
+
+const fn audio_address(selector: [u8; 4]) -> AudioObjectPropertyAddress {
+    AudioObjectPropertyAddress {
+        selector: u32::from_be_bytes(selector),
+        scope: u32::from_be_bytes(*b"glob"),
+        element: 0,
+    }
+}
+
+unsafe extern "C" fn on_audio_devices_changed(
+    _object: u32,
+    _count: u32,
+    _addresses: *const AudioObjectPropertyAddress,
+    _client: *mut std::ffi::c_void,
+) -> i32 {
+    // CoreAudio may call this off the main thread. The UI channel is the handoff.
+    send(Message::Key(Key::MicsChanged));
+    0
+}
+
+#[link(name = "CoreAudio", kind = "framework")]
+unsafe extern "C" {
+    fn AudioObjectAddPropertyListener(
+        object: u32,
+        address: *const AudioObjectPropertyAddress,
+        listener: Option<
+            unsafe extern "C" fn(
+                u32,
+                u32,
+                *const AudioObjectPropertyAddress,
+                *mut std::ffi::c_void,
+            ) -> i32,
+        >,
+        client: *mut std::ffi::c_void,
+    ) -> i32;
 }
 
 pub fn language() -> String {
