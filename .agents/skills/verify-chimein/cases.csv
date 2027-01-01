@@ -72,7 +72,7 @@ U070,dictation-bindings,M98,Recorder,Choose a different preset then click Cancel
 U071,dictation-bindings,M98,Recorder,"Start recording a shortcut, switch to scratch, return and dismiss",No binding change or inadvertent global capture
 U072,dictation-record,M87,Voice,Hold the left modifier for 400 ms then speak,"No listening before 250 ms, then one capture for initial target"
 U073,dictation-record,M87,Voice,"Tap under 200 ms, type a shifted letter and try a chord during arming separately","Text case intact, no recording or writes"
-U074,dictation-record,M87,Voice,"Configure F6 then Option+D separately, press and hold each","One start per configured key, repeats ignored"
+U074,dictation-record,M87,Voice,"Configure F6 then Option+D separately. Hold through key repeat while speaking. Release the trigger first, then test modifier-first release without typing","One start per hold. Matching repeats during the unchanged hold preserve single delivery. Any subsequent input invalidates the target"
 U075,dictation-record,M87,Voice,Release Hold after speaking at scratch caret,One final at original caret with surrounding text unchanged
 U076,dictation-record,M87,Voice,Disconnect the test keyboard before releasing Hold,Polling ends capture and next hold works without stale stop
 U077,dictation-record,M62,Voice,Close Settings then dictate by Hold into scratch,"One insertion while Settings stays hidden, recovery still accessible"

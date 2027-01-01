@@ -6,6 +6,7 @@ use super::{
 };
 use chimein_core::input::{Composition, Edit};
 use chimein_macos::{
+    hold::HeldKey,
     later,
     wire::{self, Op, Payload},
 };
@@ -42,22 +43,28 @@ struct External {
     _keys: shortcuts::Monitor,
 }
 impl External {
-    fn capture(m: MainThreadMarker, app: Retained<NSRunningApplication>) -> Option<Self> {
+    fn capture(
+        m: MainThreadMarker,
+        app: Retained<NSRunningApplication>,
+        held: Option<HeldKey>,
+    ) -> Option<Self> {
         let clicks = shortcuts::clicks();
         let changes = Rc::new(Changes::default());
         let flag = changes.invalid.clone();
         let activation = Observer::new(
             NSWorkspace::sharedWorkspace().notificationCenter(),
             unsafe { NSWorkspaceDidActivateApplicationNotification },
-            move |_| flag.store(true, Ordering::Relaxed),
+            move |_| {
+                let _ = flag.set("application-change");
+            },
         );
         let flag = changes.invalid.clone();
         let input = Distributed::new(m, &ax::input_notification(), move |_| {
-            flag.store(true, Ordering::Relaxed)
+            let _ = flag.set("input-source");
         });
         let flag = changes.invalid.clone();
-        let keys = shortcuts::Monitor::global(NSEventMask::KeyDown, move |_, _| {
-            flag.store(true, Ordering::Relaxed)
+        let keys = shortcuts::Monitor::global(NSEventMask::KeyDown, move |_, event| {
+            shortcuts::guard_input(&flag, held, event);
         })?;
         let editor = Editor::new(m, app)?;
         let observer = Watch::new(&editor, changes.clone())?;
@@ -73,7 +80,7 @@ impl External {
         })
     }
     fn unchanged(&self) -> bool {
-        !self.changes.invalid.load(Ordering::Relaxed) && self.clicks == shortcuts::clicks()
+        self.changes.invalid.get().is_none() && self.clicks == shortcuts::clicks()
     }
 }
 enum Origin {
@@ -81,7 +88,7 @@ enum Origin {
     External(Option<Box<External>>),
 }
 
-pub fn snapshot(m: MainThreadMarker) -> Result<u64, Key> {
+pub fn snapshot(m: MainThreadMarker, held: Option<HeldKey>) -> Result<u64, Key> {
     if chimein_macos::secure_input() {
         return Err(Key::Protected);
     }
@@ -95,7 +102,7 @@ pub fn snapshot(m: MainThreadMarker) -> Result<u64, Key> {
         if ax::blocked() {
             return Err(Key::Protected);
         }
-        Origin::External(External::capture(m, app).map(Box::new))
+        Origin::External(External::capture(m, app, held).map(Box::new))
     };
     let token = SEQUENCE.get().wrapping_add(1);
     SEQUENCE.set(token);
@@ -217,6 +224,17 @@ impl Delivery {
         if self.wrote || self.unsafe_write {
             Receipt::Uncertain
         } else {
+            let reason = match &self.host {
+                None => "no-target",
+                Some(h) => h.changes.invalid.get().copied().unwrap_or_else(|| {
+                    if h.clicks != shortcuts::clicks() {
+                        "click"
+                    } else {
+                        "target-or-route"
+                    }
+                }),
+            };
+            eprintln!("chimein: delivery rejected reason={reason}");
             Receipt::Draft
         }
     }
@@ -258,6 +276,7 @@ impl Delivery {
         let claim = || PERMIT.claim(self.id, deadline);
         let expired = || {
             if Instant::now() >= deadline {
+                eprintln!("chimein: delivery rejected reason=expired");
                 Receipt::Draft
             } else {
                 Receipt::Cancelled

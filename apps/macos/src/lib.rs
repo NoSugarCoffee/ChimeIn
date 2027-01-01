@@ -1,3 +1,4 @@
+pub mod hold;
 pub mod menu;
 pub mod text;
 pub mod wire;

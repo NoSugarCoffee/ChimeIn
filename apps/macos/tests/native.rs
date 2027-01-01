@@ -25,6 +25,7 @@ fn main() {
         let view = NSTextView::initWithFrame(NSTextView::alloc(m), r);
         window.setContentView(Some(&view));
         let field = Field { window, view };
+        held_trigger(&field);
         let original = "🌙 今天开会\n\n保留这里的文字。";
         let middle = "🌙 今天开会\n".encode_utf16().count();
         let reset = |pos| {
@@ -195,4 +196,57 @@ fn brand_icons() {
     println!(
         "PASS: 18 pt @2x menu template has a transparent border, open C and three separate bars"
     );
+}
+
+fn held_trigger(field: &Field) {
+    use chimein_macos::hold::{guard_key_down, HeldKey};
+    use std::sync::OnceLock;
+    let key = |code, flags, repeat, time| {
+        let empty = NSString::new();
+        NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
+            NSEventType::KeyDown, NSPoint::new(0., 0.), NSEventModifierFlags(flags),
+            time, 0, None, &empty, &empty, repeat, code,
+        ).unwrap()
+    };
+    let flags = 14 << 17;
+    let event = key(38, flags, false, 1.0);
+    let hold = HeldKey::new(
+        event.keyCode(),
+        event.modifierFlags().0,
+        event.timestamp(),
+        1,
+    );
+    let repeat = key(38, flags, true, 2.0);
+    let active = Some(hold);
+    let later = Some(HeldKey::new(38, flags, 1.0, 2));
+    for (captured, current, pressed, other) in [
+        (None, active, true, repeat.clone()),
+        (active, None, true, repeat.clone()),
+        (active, later, true, repeat.clone()),
+        (active, active, false, repeat.clone()),
+        (active, active, true, key(38, flags, false, 2.0)),
+        (active, active, true, key(37, flags, true, 2.0)),
+        (active, active, true, key(38, 0, true, 2.0)),
+        (active, active, true, key(38, flags, true, 0.5)),
+    ] {
+        let rejected = OnceLock::new();
+        guard_key_down(&rejected, captured, current, &other, |_| pressed);
+        guard_key_down(&rejected, active, active, &repeat, |_| true);
+        assert!(rejected.get().is_some());
+    }
+    assert!(!field.window.isVisible());
+    field.view.setString(&NSString::from_str("AABB"));
+    field.view.setSelectedRange(NSRange::new(2, 0));
+    assert!(field.window.makeFirstResponder(Some(&field.view)));
+    let mut edit = Composition::new(field.clone()).unwrap();
+    let rejected = OnceLock::new();
+    for _ in 0..50 {
+        guard_key_down(&rejected, active, active, &repeat, |code| code == 38);
+    }
+    assert!(rejected.get().is_none());
+    assert_eq!(edit.finish(Some("确认 API")), Edit::Applied);
+    assert_eq!(edit.finish(Some("duplicate")), Edit::Interrupted);
+    assert_eq!(field.view.string().to_string(), "AA确认 APIBB");
+    assert_eq!(field.selection(), Some(8..8));
+    println!("PASS: held shortcut event ownership and single offscreen commit");
 }

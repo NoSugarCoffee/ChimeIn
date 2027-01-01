@@ -1,6 +1,9 @@
 use super::*;
 use chimein_core::settings::{Preferences, ShortcutBinding as Binding, ShortcutKind};
-use chimein_macos::later;
+use chimein_macos::{
+    hold::{guard_key_down, HeldKey},
+    later,
+};
 use objc2_core_graphics::{
     CGEventFlags, CGEventSource as Source, CGEventSourceStateID as SourceId, CGEventType,
 };
@@ -164,6 +167,7 @@ struct Keys {
     hold: Option<Binding>,
     toggle: Option<Binding>,
     generation: u64,
+    held: Option<HeldKey>,
     phase: Phase,
     armed: bool,
 }
@@ -176,6 +180,7 @@ enum Trigger {
 }
 impl Keys {
     fn clear(&mut self) {
+        self.held = None;
         self.phase = Phase::Idle;
         self.armed = false;
         self.generation = self.generation.wrapping_add(1)
@@ -200,7 +205,27 @@ impl Keys {
         };
         unchanged
     }
-    fn event(&mut self, ty: NSEventType, code: u16, flags: usize, repeat: bool) -> Option<Trigger> {
+    fn observe(&mut self, e: &NSEvent) -> Option<Trigger> {
+        let ty = e.r#type();
+        self.event(
+            ty,
+            e.keyCode(),
+            e.modifierFlags().0,
+            ty == NSEventType::KeyDown && e.isARepeat(),
+            e.timestamp(),
+        )
+    }
+    fn event(
+        &mut self,
+        ty: NSEventType,
+        code: u16,
+        flags: usize,
+        repeat: bool,
+        time: f64,
+    ) -> Option<Trigger> {
+        if ty == NSEventType::FlagsChanged {
+            self.held = None;
+        }
         if repeat {
             return None;
         }
@@ -229,6 +254,7 @@ impl Keys {
                     && matches_down(b, code, flags)
                 {
                     self.phase = Phase::Listening;
+                    self.held = Some(HeldKey::new(code, flags, time, self.generation));
                     return Some(Trigger::Start);
                 }
                 if ty == NSEventType::KeyUp && b.key_code == code {
@@ -294,8 +320,24 @@ fn watch_release(generation: u64) {
         }
     })
 }
+pub(super) fn guard_input(
+    rejected: &std::sync::OnceLock<&'static str>,
+    held: Option<HeldKey>,
+    e: &NSEvent,
+) {
+    let active = KEYS.with(|keys| keys.try_borrow().ok().and_then(|keys| keys.held));
+    guard_key_down(rejected, held, active, e, |code| {
+        Source::key_state(SESSION, code)
+            && mask(Source::flags_state(SESSION).0 as usize) & 15 == mask(e.modifierFlags().0) & 15
+    });
+}
 fn trigger(m: MainThreadMarker, toggle: bool, watch: bool) {
-    match delivery::snapshot(m) {
+    let held = if toggle {
+        None
+    } else {
+        KEYS.with_borrow(|k| k.held)
+    };
+    match delivery::snapshot(m, held) {
         Ok(token) => {
             send(if toggle {
                 Message::HandsFreeToggle(token)
@@ -308,7 +350,10 @@ fn trigger(m: MainThreadMarker, toggle: bool, watch: bool) {
         }
         Err(e) => {
             if !toggle {
-                KEYS.with_borrow_mut(|k| k.phase = Phase::Ignored)
+                KEYS.with_borrow_mut(|k| {
+                    k.held = None;
+                    k.phase = Phase::Ignored;
+                })
             }
             emit(e)
         }
@@ -323,14 +368,7 @@ fn handle(m: MainThreadMarker, e: &NSEvent) -> bool {
         emit(Key::Cancel);
         return true;
     }
-    let action = KEYS.with_borrow_mut(|k| {
-        k.event(
-            ty,
-            e.keyCode(),
-            e.modifierFlags().0,
-            ty == NSEventType::KeyDown && e.isARepeat(),
-        )
-    });
+    let action = KEYS.with_borrow_mut(|k| k.observe(e));
     match action {
         Some(Trigger::Arm) => {
             let baseline = activity();
@@ -648,8 +686,9 @@ mod tests {
             hold: Some(Binding::fn_key()),
             ..Default::default()
         };
-        let press = |keys: &mut Keys| keys.event(NSEventType::FlagsChanged, 63, 1 << 23, false);
-        let release = |keys: &mut Keys| keys.event(NSEventType::FlagsChanged, 63, 0, false);
+        let press =
+            |keys: &mut Keys| keys.event(NSEventType::FlagsChanged, 63, 1 << 23, false, 1.0);
+        let release = |keys: &mut Keys| keys.event(NSEventType::FlagsChanged, 63, 0, false, 1.5);
         assert_eq!(press(&mut keys), Some(Trigger::Arm));
         assert_eq!(release(&mut keys), None);
         assert!(!keys.arm(true, false, true));
@@ -658,6 +697,7 @@ mod tests {
         assert_eq!(release(&mut keys), None);
         press(&mut keys);
         assert!(keys.arm(true, true, true));
+        assert!(keys.held.is_none());
         assert_eq!(release(&mut keys), Some(Trigger::Stop));
         press(&mut keys);
         assert!(keys.arm(true, true, true));
@@ -667,6 +707,49 @@ mod tests {
         assert!(!solo_down(&Binding::left_shift(), (1 << 17) | 4));
         assert!(solo_down(&Binding::right_shift(), (1 << 17) | 4));
         assert!(!solo_down(&Binding::right_shift(), (1 << 17) | 2));
+    }
+    #[test]
+    fn hold_identity_ends_on_release_reset_or_modifier_change() {
+        let mut k = Keys {
+            hold: Some(Binding {
+                key_code: 38,
+                kind: ShortcutKind::Chord,
+                modifier_mask: 14,
+                side: None,
+                label: String::new(),
+            }),
+            ..Default::default()
+        };
+        let flags = 14 << 17;
+        let press = |k: &mut Keys| k.event(NSEventType::KeyDown, 38, flags, false, 1.0);
+        assert_eq!(press(&mut k), Some(Trigger::Start));
+        let first = k.held.unwrap();
+        assert_eq!(k.event(NSEventType::KeyDown, 38, flags, true, 2.0), None);
+        assert!(k.held == Some(first));
+        assert_eq!(
+            k.event(NSEventType::KeyUp, 38, flags, false, 3.0),
+            Some(Trigger::Stop)
+        );
+        assert!(k.held.is_none());
+        assert_eq!(press(&mut k), Some(Trigger::Start));
+        assert!(k.held.unwrap() != first);
+        for mods in [0, flags] {
+            assert_eq!(
+                k.event(NSEventType::FlagsChanged, 55, mods, false, 2.0),
+                None
+            );
+            assert!(k.held.is_none());
+        }
+        assert_eq!(
+            k.event(NSEventType::KeyUp, 38, 0, false, 3.0),
+            Some(Trigger::Stop)
+        );
+        assert_eq!(press(&mut k), Some(Trigger::Start));
+        k.clear();
+        assert!(k.held.is_none());
+        assert_eq!(press(&mut k), Some(Trigger::Start));
+        assert_eq!(k.release(), Some(Trigger::Stop));
+        assert!(k.held.is_none());
     }
     #[test]
     fn toggle_once_per_press_and_validate() {
@@ -683,10 +766,11 @@ mod tests {
         };
         for repeat in [false, true, false] {
             assert_eq!(
-                k.event(NSEventType::KeyDown, 2, 1 << 19, repeat),
+                k.event(NSEventType::KeyDown, 2, 1 << 19, repeat, 1.0),
                 (!repeat).then_some(Trigger::Toggle)
             )
         }
+        assert!(k.held.is_none());
         assert!(b.validate_with(Some(&Binding::left_shift())).is_ok());
         assert!(b.validate_with(Some(&b)).is_err());
         for code in [53, 12] {
