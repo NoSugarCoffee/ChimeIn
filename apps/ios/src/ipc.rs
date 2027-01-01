@@ -202,28 +202,7 @@ fn validate_voice(message: &VoiceMessage) -> io::Result<()> {
 }
 
 pub fn voice_text_allowed(text: &str) -> bool {
-    text.len() <= 4096
-        && !text.trim().is_empty()
-        && !text.chars().any(|c| {
-            c.is_control() || matches!(c, '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
-        })
-        && !contains_url_like(text)
-}
-
-fn contains_url_like(text: &str) -> bool {
-    let lower = text.to_ascii_lowercase();
-    if lower.contains("://") || lower.contains("www.") {
-        return true;
-    }
-    lower.split_whitespace().any(|token| {
-        let token = token.trim_matches(|c: char| {
-            matches!(c, ',' | '.' | ';' | '!' | '?' | '"' | '\'' | '。' | '，')
-        });
-        if token.starts_with("mailto:") || token.starts_with("tel:") {
-            return true;
-        }
-        token.contains('.') && token.contains('/') && !token.starts_with('/')
-    })
+    crate::candidate::offered_text_allowed(text)
 }
 
 pub fn voice_is_fresh(message: &VoiceMessage) -> bool {
@@ -365,8 +344,20 @@ mod tests {
     fn concurrent_json_writes_use_unique_temporary_files() {
         let dir = tempfile::tempdir().unwrap();
         let bus = Bus::open(dir.path()).unwrap();
-        bus.publish_handshake(&host_handshake(true, true, false))
-            .unwrap();
+        let start = std::sync::Barrier::new(8);
+        std::thread::scope(|scope| {
+            for index in 0..8 {
+                let bus = bus.clone();
+                let start = &start;
+                scope.spawn(move || {
+                    start.wait();
+                    bus.publish_handshake(&host_handshake(true, index % 2 == 0, false))
+                        .unwrap();
+                });
+            }
+        });
+        let handshake = bus.read_handshake(Role::Host).unwrap().unwrap();
+        assert!(handshake.dictionary_ready);
         let leftovers: Vec<_> = fs::read_dir(dir.path().join("ipc"))
             .unwrap()
             .flatten()

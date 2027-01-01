@@ -45,6 +45,12 @@ pub(crate) enum Action {
     Wait,
 }
 
+/// A setup retry must re-run deployment and reload model state without starting
+/// a download or requesting the microphone.
+pub(crate) fn setup_retry_blocks_action(phase: Phase, deploy_failed: bool) -> bool {
+    deploy_failed && !phase.busy()
+}
+
 pub(crate) fn has_signal(samples: &[f32]) -> bool {
     (4000..=480000).contains(&samples.len())
         && samples.iter().all(|s| s.is_finite())
@@ -75,6 +81,10 @@ mod tests {
         }
         assert_eq!(Phase::Listening.action(), Action::Stop);
         assert_eq!(Phase::Missing.action(), Action::Load);
+        assert!(setup_retry_blocks_action(Phase::Missing, true));
+        assert!(setup_retry_blocks_action(Phase::Ready, true));
+        assert!(!setup_retry_blocks_action(Phase::Missing, false));
+        assert!(!setup_retry_blocks_action(Phase::Loading, true));
         for state in [
             Phase::Ready,
             Phase::Denied,

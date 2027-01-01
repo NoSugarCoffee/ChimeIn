@@ -4,8 +4,10 @@ use crate::models::{self, DEFAULT_MODEL_ID};
 use anyhow::{bail, Context, Result};
 use chimein_core::registry::ModelStatus;
 #[cfg(test)]
-use std::{fs::File, io::BufReader};
+use std::io::BufReader;
 use std::{
+    fs::File,
+    io::{Read, Write},
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -66,10 +68,19 @@ fn install_staged_file(
         bail!("Download cancelled");
     }
     let installed = (|| -> Result<PathBuf> {
+        if cancel.load(Ordering::Relaxed) {
+            bail!("Download cancelled");
+        }
         if std::fs::rename(staged, &part).is_err() {
-            std::fs::copy(staged, &part)?;
+            copy_with_cancel(staged, &part, cancel, &mut on_progress, desc.bytes)?;
+        }
+        if cancel.load(Ordering::Relaxed) {
+            bail!("Download cancelled");
         }
         on_progress(desc.bytes, desc.bytes);
+        if cancel.load(Ordering::Relaxed) {
+            bail!("Download cancelled");
+        }
         std::fs::rename(&part, &dest)?;
         Ok(dest.clone())
     })();
@@ -77,6 +88,36 @@ fn install_staged_file(
         let _ = std::fs::remove_file(&part);
     }
     installed
+}
+
+fn copy_with_cancel(
+    source: &Path,
+    dest: &Path,
+    cancel: &Arc<AtomicBool>,
+    on_progress: &mut impl FnMut(u64, u64),
+    total: u64,
+) -> Result<()> {
+    let mut input = File::open(source)?;
+    let mut output = File::create(dest)?;
+    let mut buf = [0u8; 64 * 1024];
+    let mut written = 0u64;
+    loop {
+        if cancel.load(Ordering::Relaxed) {
+            bail!("Download cancelled");
+        }
+        let n = input.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        output.write_all(&buf[..n])?;
+        written += n as u64;
+        on_progress(written, total);
+        if cancel.load(Ordering::Relaxed) {
+            bail!("Download cancelled");
+        }
+    }
+    output.sync_all()?;
+    Ok(())
 }
 
 fn fetch_to_temp(url: &str, cancel: &Arc<AtomicBool>) -> Result<PathBuf> {
@@ -224,6 +265,78 @@ mod tests {
         let staged = dir.path().join("rejected.gguf");
         std::fs::write(&staged, b"not-the-pinned-model").unwrap();
         assert!(stage_local_file(dir.path(), models::DEFAULT_MODEL_ID, &staged, &cancel).is_err());
+    }
+
+    #[test]
+    fn install_honors_cancellation_before_the_final_rename() {
+        let payload = b"ios-on-demand-model".to_vec();
+        let digest = hex(&Sha256::digest(&payload));
+        let digest: &'static str = Box::leak(digest.into_boxed_str());
+        let desc = ModelDescriptor {
+            id: "test-model",
+            short_name: "Test",
+            display_name_en: "Test",
+            display_name_zh: "测试",
+            role_badge_en: None,
+            role_badge_zh: None,
+            tagline_en: "Test",
+            tagline_zh: "测试",
+            summary_en: "Test",
+            summary_zh: "测试",
+            repository: "handy-computer/test-gguf",
+            revision: "rev",
+            filename: "test.gguf",
+            bytes: payload.len() as u64,
+            sha256: digest,
+            streaming: false,
+            language_scope: chimein_core::registry::LanguageScope::MixedZhEn,
+            default_language: None,
+            license: "Apache-2.0",
+            benchmark: models::default_descriptor().benchmark,
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let registry = ModelRegistry::with_catalog(
+            dir.path().join("models"),
+            dir.path().join("hf"),
+            vec![desc],
+        );
+        let staged = dir.path().join("staged.gguf");
+        std::fs::write(&staged, &payload).unwrap();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let cancel_flag = cancel.clone();
+        let err = install_staged_file(&registry, "test-model", &staged, &cancel, |_, _| {
+            cancel_flag.store(true, Ordering::Relaxed);
+        })
+        .unwrap_err();
+        assert!(err.to_string().contains("cancelled"));
+        let dest = registry.managed_path(registry.descriptor("test-model").unwrap());
+        assert!(!dest.exists());
+        assert!(!dest.with_extension("gguf.part").exists());
+    }
+
+    #[test]
+    fn copy_with_cancel_stops_before_finishing_the_model() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("source.gguf");
+        let dest = dir.path().join("dest.gguf");
+        std::fs::write(&source, vec![7u8; 128 * 1024]).unwrap();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let cancel_flag = cancel.clone();
+        let mut saw_progress = false;
+        let err = copy_with_cancel(
+            &source,
+            &dest,
+            &cancel,
+            &mut |_, _| {
+                saw_progress = true;
+                cancel_flag.store(true, Ordering::Relaxed);
+            },
+            128 * 1024,
+        )
+        .unwrap_err();
+        assert!(saw_progress);
+        assert!(err.to_string().contains("cancelled"));
+        assert!(std::fs::metadata(&dest).unwrap().len() < 128 * 1024);
     }
 
     fn hex(bytes: &[u8]) -> String {

@@ -332,8 +332,14 @@ fn Dictation() -> impl IntoElement {
         while let Some(event) = rx.recv().await {
             match event {
                 Event::Tap => {
-                    if deploy_error().is_some() && !phase.get_untracked().busy() {
+                    if crate::dictation::setup_retry_blocks_action(
+                        phase.get_untracked(),
+                        deploy_error().is_some(),
+                    ) {
                         prepare_host();
+                        phase.set(Phase::Loading);
+                        let _ = jobs.send(Work::Load);
+                        continue;
                     }
                     match phase.get_untracked().action() {
                         Action::Wait => (),

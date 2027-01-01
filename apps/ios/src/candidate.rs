@@ -16,12 +16,33 @@ pub struct Candidate {
     uptime: f64,
 }
 
-fn allowed(text: &str) -> bool {
+pub(crate) fn allowed(text: &str) -> bool {
     text.len() <= 4096
         && !text.trim().is_empty()
         && !text.chars().any(|c| {
             c.is_control() || matches!(c, '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
         })
+}
+
+pub(crate) fn contains_url_like(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    if lower.contains("://") || lower.contains("www.") {
+        return true;
+    }
+    lower.split_whitespace().any(|token| {
+        let token = token.trim_matches(|c: char| {
+            matches!(c, ',' | '.' | ';' | '!' | '?' | '"' | '\'' | '。' | '，')
+        });
+        if token.starts_with("mailto:") || token.starts_with("tel:") {
+            return true;
+        }
+        token.contains('.') && token.contains('/') && !token.starts_with('/')
+    })
+}
+
+/// Shared offer and IPC text policy: the candidate rules plus URL rejection.
+pub(crate) fn offered_text_allowed(text: &str) -> bool {
+    allowed(text) && !contains_url_like(text)
 }
 
 fn now() -> (f64, f64) {
@@ -74,7 +95,7 @@ impl OfferFile {
             other => other?,
         };
         let item: Candidate = serde_json::from_slice(&data)?;
-        Ok((allowed(&item.text) && item.remaining() > 0).then_some(item))
+        Ok((offered_text_allowed(&item.text) && item.remaining() > 0).then_some(item))
     }
 }
 
@@ -88,7 +109,7 @@ impl OfferFile {
     }
     pub fn publish(&self, text: &str) -> io::Result<()> {
         self.revoke()?;
-        if !allowed(text) {
+        if !offered_text_allowed(text) {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         let candidate = Candidate::new(text);
@@ -239,6 +260,8 @@ pub fn check_claims(inbox: &Inbox) {
     assert!(!inbox.claim(&revoked).unwrap());
     assert!(inbox.file.publish("send\n").is_err());
     assert!(inbox.preview().unwrap().is_none());
+    assert!(inbox.file.publish("https://example.invalid/audio").is_err());
+    assert!(inbox.preview().unwrap().is_none());
 }
 
 #[cfg(test)]
@@ -274,8 +297,19 @@ mod tests {
     #[test]
     fn never_inject_return_or_direction_controls() {
         assert!(allowed("请 Lisa 确认 API。"));
+        assert!(offered_text_allowed("请 Lisa 确认 API。"));
         for text in [" ", "yes\n", "no\r", "\t", "a\u{202e}b", &"a".repeat(4097)] {
             assert!(!allowed(text));
+            assert!(!offered_text_allowed(text));
+        }
+        for text in [
+            "https://example.invalid/audio",
+            "mailto:user@example.invalid",
+            "www.example.invalid",
+            "example.invalid/audio",
+        ] {
+            assert!(allowed(text), "{text}");
+            assert!(!offered_text_allowed(text), "{text}");
         }
     }
 }

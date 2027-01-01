@@ -106,8 +106,27 @@ pub extern "C" fn chimein_typing_session_open_rime(
     }
     handle
         .session
-        .open_rime(config, PersonalDictionary::default())
+        .open_rime(config, dictionary_from_shared_dir(shared))
         .is_ok()
+}
+
+/// The published personal dictionary lives at `<group>/dictionary.json`, next to
+/// `<group>/rime/shared`. Callers that open Rime with those directories keep
+/// the same personal and developer candidates as the keyboard.
+fn dictionary_from_shared_dir(shared_dir: &str) -> PersonalDictionary {
+    let shared = Path::new(shared_dir);
+    let Some(rime) = shared.parent() else {
+        return PersonalDictionary::default();
+    };
+    if shared.file_name().and_then(|name| name.to_str()) != Some("shared")
+        || rime.file_name().and_then(|name| name.to_str()) != Some(crate::group::RIME_DIR)
+    {
+        return PersonalDictionary::default();
+    }
+    let Some(root) = rime.parent() else {
+        return PersonalDictionary::default();
+    };
+    crate::session::load_dictionary(&crate::group::dictionary_path(root))
 }
 
 #[no_mangle]
@@ -200,6 +219,30 @@ mod tests {
         chimein_typing_session_destroy(handle);
         assert!(chimein_shift_tap(true, true));
         assert!(!chimein_shift_tap(true, false));
+    }
+
+    #[test]
+    fn open_rime_loads_the_published_app_group_dictionary() {
+        let dir = tempfile::tempdir().unwrap();
+        let shared = crate::group::rime_shared_dir(dir.path());
+        std::fs::create_dir_all(&shared).unwrap();
+        let dictionary = PersonalDictionary {
+            entries: vec![chimein_core::dictionary::DictionaryEntry {
+                id: "api".into(),
+                preferred: "API".into(),
+                aliases: vec!["api".into()],
+            }],
+            developer_enabled: true,
+        };
+        dictionary
+            .save_atomic(&crate::group::dictionary_path(dir.path()))
+            .unwrap();
+        let loaded = dictionary_from_shared_dir(shared.to_str().unwrap());
+        assert_eq!(loaded, dictionary);
+        assert_eq!(
+            dictionary_from_shared_dir("/tmp/custom-shared"),
+            PersonalDictionary::default()
+        );
     }
 
     #[test]
