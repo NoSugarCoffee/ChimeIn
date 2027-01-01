@@ -1,0 +1,19 @@
+scripts/ci-macos-dmg.sh
+  s_049f8f517a4d56::t_218d3ccb71d038 6-7,29-32,53,55,70-74
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "4f0c4aa011ba79ebb1399c87b530b06a03e9e528",
+  "prompts": {},
+  "sessions": {
+    "s_049f8f517a4d56": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2d052-42a1-7522-a254-f84b98f1e897",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "NoSugarCoffee <25247325+NoSugarCoffee@users.noreply.github.com>"
+    }
+  }
+}
