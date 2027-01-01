@@ -5,6 +5,8 @@
   </picture>
 </h1>
 
+<p align="center"><strong>English</strong> · <a href="README.zh-CN.md">简体中文</a></p>
+
 <p align="center">
   <strong>Dictate in Chinese and English in the same sentence. Your audio stays on your Mac.</strong>
 </p>
