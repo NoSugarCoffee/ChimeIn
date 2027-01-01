@@ -232,6 +232,9 @@ impl ShortcutBinding {
         modifier_mask: u32,
         key_label: Option<&str>,
     ) -> std::result::Result<Self, ShortcutValidationError> {
+        if modifier_mask & !MOD_ALL_MASK != 0 {
+            return Err(ShortcutValidationError::InvalidCombination);
+        }
         let mask = if Self::is_fn_implicit_key(key_code) {
             modifier_mask & MOD_STANDARD_MASK
         } else {
@@ -473,10 +476,14 @@ impl ShortcutBinding {
                 if self.key_code == VK_CAPS_LOCK {
                     return Err(ShortcutValidationError::Reserved);
                 }
-                if self.modifier_mask.count_ones() != 1 {
-                    return Err(ShortcutValidationError::InvalidCombination);
-                }
-                if !Self::is_modifier_key(self.key_code) {
+                if !matches!(
+                    (self.key_code, self.modifier_mask),
+                    (54 | 55, MOD_COMMAND)
+                        | (56 | 60, MOD_SHIFT)
+                        | (58 | 61, MOD_OPTION)
+                        | (59 | 62, MOD_CONTROL)
+                        | (63, MOD_FUNCTION)
+                ) {
                     return Err(ShortcutValidationError::InvalidCombination);
                 }
             }
@@ -538,23 +545,36 @@ impl ShortcutBinding {
     }
 
     pub fn conflicts_with(&self, other: &Self) -> bool {
-        if self.kind != other.kind {
-            return false;
-        }
-        match self.kind {
-            ShortcutKind::SoloModifier => {
+        match (self.kind, other.kind) {
+            (ShortcutKind::SoloModifier, ShortcutKind::SoloModifier) => {
                 self.key_code == other.key_code
                     && self.modifier_mask == other.modifier_mask
                     && self.side == other.side
             }
-            ShortcutKind::ModifierCombo => {
-                (self.modifier_mask & MOD_ALL_MASK) == (other.modifier_mask & MOD_ALL_MASK)
+            (ShortcutKind::ModifierCombo, ShortcutKind::ModifierCombo) => {
+                let a = self.modifier_mask & MOD_ALL_MASK;
+                let b = other.modifier_mask & MOD_ALL_MASK;
+                // Equal sets or strict subset/prefix overlaps would trigger one combo on the way to the other.
+                (a & b) == a || (a & b) == b
             }
-            ShortcutKind::FunctionKey => self.key_code == other.key_code,
-            ShortcutKind::Chord => {
+            (ShortcutKind::ModifierCombo, ShortcutKind::Chord) => {
+                let combo = self.modifier_mask & MOD_ALL_MASK;
+                let chord = other.effective_chord_mask();
+                combo != 0 && (chord & combo) == combo
+            }
+            (ShortcutKind::Chord, ShortcutKind::ModifierCombo) => {
+                let combo = other.modifier_mask & MOD_ALL_MASK;
+                let chord = self.effective_chord_mask();
+                combo != 0 && (chord & combo) == combo
+            }
+            (ShortcutKind::FunctionKey, ShortcutKind::FunctionKey) => {
+                self.key_code == other.key_code
+            }
+            (ShortcutKind::Chord, ShortcutKind::Chord) => {
                 self.key_code == other.key_code
                     && self.effective_chord_mask() == other.effective_chord_mask()
             }
+            _ => false,
         }
     }
 }
@@ -961,6 +981,37 @@ mod tests {
         );
         assert!(ShortcutBinding::chord(96, MOD_SHIFT, None).is_ok());
 
+        // Unknown modifier bits rejected in chord() before Fn normalization
+        assert_eq!(
+            ShortcutBinding::chord(49, MOD_OPTION | (1 << 5), None),
+            Err(ShortcutValidationError::InvalidCombination)
+        );
+        assert_eq!(
+            ShortcutBinding::chord(96, MOD_OPTION | (1 << 8), None),
+            Err(ShortcutValidationError::InvalidCombination)
+        );
+
+        // Solo modifier key-code-to-mask mismatches rejected
+        for (code, wrong_mask) in [
+            (56u16, MOD_OPTION),
+            (60, MOD_CONTROL),
+            (58, MOD_COMMAND),
+            (55, MOD_SHIFT),
+            (63, MOD_OPTION),
+        ] {
+            let bad_solo = ShortcutBinding {
+                kind: ShortcutKind::SoloModifier,
+                key_code: code,
+                modifier_mask: wrong_mask,
+                side: None,
+                label: String::new(),
+            };
+            assert_eq!(
+                bad_solo.validate_binding(),
+                Err(ShortcutValidationError::InvalidCombination)
+            );
+        }
+
         // Single-bit modifier combo rejected
         assert_eq!(
             ShortcutBinding::modifier_combo(MOD_OPTION),
@@ -971,15 +1022,38 @@ mod tests {
             Err(ShortcutValidationError::InvalidCombination)
         );
 
-        // Conflict checks: ModifierCombo(⌃+⌥) with key_code=0 must NOT conflict with Chord(⌃+⌥+A) with key_code=0
+        // Conflict checks: ModifierCombo prefix overlaps with Chords or superset ModifierCombos MUST conflict
         let ctrl_opt = ShortcutBinding::modifier_combo(MOD_CONTROL | MOD_OPTION).unwrap();
+        let ctrl_opt_shift =
+            ShortcutBinding::modifier_combo(MOD_CONTROL | MOD_OPTION | MOD_SHIFT).unwrap();
+        let opt_cmd = ShortcutBinding::modifier_combo(MOD_OPTION | MOD_COMMAND).unwrap();
         let ctrl_opt_a = ShortcutBinding::chord(0, MOD_CONTROL | MOD_OPTION, Some("A")).unwrap();
-        assert!(!ctrl_opt.conflicts_with(&ctrl_opt_a));
-        assert!(ctrl_opt.validate_with(Some(&ctrl_opt_a)).is_ok());
+        let ctrl_opt_shift_a =
+            ShortcutBinding::chord(0, MOD_CONTROL | MOD_OPTION | MOD_SHIFT, Some("A")).unwrap();
+        let opt_space = ShortcutBinding::chord(49, MOD_OPTION, None).unwrap();
+        let ctrl_space = ShortcutBinding::chord(49, MOD_CONTROL, None).unwrap();
+
+        assert!(ctrl_opt.conflicts_with(&ctrl_opt_a));
+        assert!(ctrl_opt_a.conflicts_with(&ctrl_opt));
+        assert!(ctrl_opt.conflicts_with(&ctrl_opt_shift_a));
+        assert!(ctrl_opt_shift_a.conflicts_with(&ctrl_opt));
+        assert!(ctrl_opt.conflicts_with(&ctrl_opt_shift));
+        assert!(ctrl_opt_shift.conflicts_with(&ctrl_opt));
+        assert_eq!(
+            ctrl_opt.validate_binding_with(Some(&ctrl_opt_a)),
+            Err(ShortcutValidationError::Conflict)
+        );
         assert_eq!(
             ctrl_opt.validate_binding_with(Some(&ctrl_opt)),
             Err(ShortcutValidationError::Conflict)
         );
+
+        // Disjoint / non-prefix combinations remain allowed together
+        assert!(!ctrl_opt.conflicts_with(&opt_space));
+        assert!(!ctrl_opt.conflicts_with(&ctrl_space));
+        assert!(!ctrl_opt.conflicts_with(&opt_cmd));
+        assert!(ctrl_opt.validate_with(Some(&opt_space)).is_ok());
+        assert!(ctrl_opt.validate_with(Some(&opt_cmd)).is_ok());
 
         // Chord conflict normalizes implicit Fn bit on function keys
         let opt_f5_a = ShortcutBinding {

@@ -326,7 +326,26 @@ impl Keys {
         }
     }
 
-    fn sync_after_interrupt(&mut self, hold_down: bool, swallowed_down: bool) -> Option<Trigger> {
+    /// Stops and clears any active hold, waiting arming state, or toggle latch when
+    /// the foreground application changes so recording never continues across app switches.
+    fn sync_after_focus_change(&mut self, swallowed_down: bool) -> Option<Trigger> {
+        if !swallowed_down {
+            self.swallowed_key = None;
+        }
+        self.toggle_pressed = None;
+        self.toggle_combo_latched = false;
+        match self.phase {
+            Phase::Listening => self.release(),
+            Phase::Waiting | Phase::Ignored => {
+                self.clear();
+                None
+            }
+            Phase::Idle => None,
+        }
+    }
+
+    /// Reconciles key state after the OS temporarily disables the event tap.
+    fn sync_after_tap_disabled(&mut self, hold_down: bool, swallowed_down: bool) -> Option<Trigger> {
         if !swallowed_down {
             self.swallowed_key = None;
         }
@@ -608,7 +627,7 @@ fn recover_after_interrupt() {
         let swallowed_down = k
             .swallowed_key
             .is_some_and(|code| Source::key_state(SESSION, code));
-        k.sync_after_interrupt(hold_down, swallowed_down) == Some(Trigger::Stop)
+        k.sync_after_tap_disabled(hold_down, swallowed_down) == Some(Trigger::Stop)
     });
     if stopped {
         emit(Key::Released);
@@ -616,7 +635,15 @@ fn recover_after_interrupt() {
 }
 
 pub fn on_focus_change() {
-    recover_after_interrupt();
+    let stopped = KEYS.with_borrow_mut(|k| {
+        let swallowed_down = k
+            .swallowed_key
+            .is_some_and(|code| Source::key_state(SESSION, code));
+        k.sync_after_focus_change(swallowed_down) == Some(Trigger::Stop)
+    });
+    if stopped {
+        emit(Key::Released);
+    }
 }
 
 pub fn has_active_tap() -> bool {
@@ -867,9 +894,7 @@ impl Recorder {
                             .filter(|b| solo_down(b, flags) && b.modifier_mask == mods);
                     }
                 } else if mods.count_ones() >= 2 {
-                    if mods.count_ones() > self.peak_mods.count_ones()
-                        || self.peak_mods.count_ones() < 2
-                    {
+                    if mods.count_ones() >= self.peak_mods.count_ones() {
                         self.peak_mods = mods;
                     }
                     self.solo = None;
@@ -1312,7 +1337,8 @@ mod tests {
         // Esc when idle does NOT cancel or swallow
         assert!(!k.cancel_on_escape(false));
 
-        // Start hold, then simulate focus change where keys are no longer physically down
+        // Start hold, then simulate focus change while trigger is STILL physically down:
+        // active hold must still stop and clear cleanly across an app switch.
         assert_eq!(
             k.event(
                 NSEventType::FlagsChanged,
@@ -1324,7 +1350,24 @@ mod tests {
             .trigger,
             Some(Trigger::Start)
         );
-        assert_eq!(k.sync_after_interrupt(false, false), Some(Trigger::Stop));
+        assert_eq!(k.sync_after_focus_change(true), Some(Trigger::Stop));
+        assert_eq!(k.phase, Phase::Idle);
+
+        // Tap-disabled reconciliation keeps hold while keys remain physically down and stops once released.
+        assert_eq!(
+            k.event(
+                NSEventType::FlagsChanged,
+                58,
+                FLAG_CTRL | FLAG_OPT,
+                false,
+                1.5
+            )
+            .trigger,
+            Some(Trigger::Start)
+        );
+        assert_eq!(k.sync_after_tap_disabled(true, false), None);
+        assert_eq!(k.phase, Phase::Listening);
+        assert_eq!(k.sync_after_tap_disabled(false, false), Some(Trigger::Stop));
         assert_eq!(k.phase, Phase::Idle);
 
         // Start hold, then simulate OS modifier flags reset to 0
@@ -1414,6 +1457,33 @@ mod tests {
         assert!(matches!(
             input(&mut r2, NSEventType::FlagsChanged, 63, 0),
             Some(Action::Commit(Ok(b))) if b.kind == ShortcutKind::ModifierCombo && b.label == "Fn+⌥"
+        ));
+
+        // Switching pairs (hold ⌃+⌥, release ⌥, press ⇧, release all) commits ⌃+⇧
+        let mut r3 = Recorder::default();
+        input(&mut r3, NSEventType::FlagsChanged, 59, FLAG_CTRL | 1);
+        assert!(matches!(
+            input(&mut r3, NSEventType::FlagsChanged, 58, FLAG_CTRL | FLAG_OPT | 1 | 32),
+            Some(Action::Preview(b)) if b.label == "⌃+⌥"
+        ));
+        assert!(matches!(
+            input(&mut r3, NSEventType::FlagsChanged, 58, FLAG_CTRL | 1),
+            Some(Action::Preview(b)) if b.label == "⌃+⌥"
+        ));
+        assert!(matches!(
+            input(&mut r3, NSEventType::FlagsChanged, 56, FLAG_CTRL | FLAG_SHIFT | 1 | 2),
+            Some(Action::Preview(b)) if b.label == "⌃+⇧"
+        ));
+        assert!(matches!(
+            input(&mut r3, NSEventType::FlagsChanged, 56, FLAG_CTRL | 1),
+            Some(Action::Preview(b)) if b.label == "⌃+⇧"
+        ));
+        assert!(matches!(
+            input(&mut r3, NSEventType::FlagsChanged, 59, 0),
+            Some(Action::Commit(Ok(b)))
+                if b.kind == ShortcutKind::ModifierCombo
+                    && b.modifier_mask == (MOD_CONTROL | MOD_SHIFT)
+                    && b.label == "⌃+⇧"
         ));
     }
 

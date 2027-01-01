@@ -57,8 +57,8 @@ impl Error {
                 "Bare typing keys or Shift-only chords can’t be bound. Add ⌃/⌥/⌘ or use a modifier combo.",
             ),
             Self::Conflict => s.pick(
-                "另一种听写方式已使用这个快捷键。",
-                "The other dictation mode already uses this shortcut.",
+                "另一种听写方式已使用相同或重叠的快捷键。",
+                "The other dictation mode already uses this or an overlapping shortcut.",
             ),
             Self::Reserved => s.pick(
                 "该按键或系统快捷键已保留，请换一个组合。",
