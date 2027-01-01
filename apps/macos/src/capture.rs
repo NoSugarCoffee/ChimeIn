@@ -15,7 +15,7 @@ use chimein_core::{
     registry::{ModelOrigin, ModelRegistry, ModelStatus, NEMOTRON_MODEL_ID, QWEN_MODEL_ID},
     session::{DURATION_WARNING_AT, INITIAL_SILENCE_LIMIT, MAX_RECORDING_DURATION},
 };
-use handy_recorder::{AudioChunk, Recorder, RecorderConfig, Sink};
+use handy_recorder::{AudioChunk, EndReason, ErrorKind, Recorder, RecorderConfig, Sink};
 use std::{
     path::PathBuf,
     sync::{
@@ -159,7 +159,8 @@ fn start_microphone(
     sink: CaptureSink,
     actions: &mpsc::Receiver<Action>,
     notify: &Notify,
-    open: impl FnOnce(RecorderConfig) -> Result<Recorder<CaptureSink>, handy_recorder::Error>,
+    device: Option<String>,
+    mut open: impl FnMut(RecorderConfig) -> Result<Recorder<CaptureSink>, handy_recorder::Error>,
 ) -> Result<Option<Recorder<CaptureSink>>> {
     let interrupted = || match actions.try_recv() {
         Err(mpsc::TryRecvError::Empty) => false,
@@ -176,10 +177,23 @@ fn start_microphone(
         return Ok(None);
     }
     timing!("device_open");
-    let recorder = open(RecorderConfig {
+    let config = RecorderConfig {
         frames_per_chunk: Some(n),
+        device: device.clone(),
         ..RecorderConfig::speech()
-    })?;
+    };
+    let recorder = match open(config.clone()) {
+        Ok(recorder) => recorder,
+        Err(error) if device.is_some() => {
+            // A stale preferred id must not fail the next shortcut. The system
+            // default is the fallback until that device returns.
+            eprintln!("chimein: selected microphone unavailable ({error}); opening system default");
+            let mut fallback = config;
+            fallback.device = None;
+            open(fallback)?
+        }
+        Err(error) => return Err(error.into()),
+    };
     timing!(
         "device_opened rate={}",
         recorder.info().device_format.sample_rate
@@ -250,8 +264,13 @@ impl Capture {
         })
     }
 
-    pub fn run(self, source: Input, actions: mpsc::Receiver<Action>) -> Result<()> {
-        run_with(self, source, actions, Recorder::open)
+    pub fn run(
+        self,
+        source: Input,
+        actions: mpsc::Receiver<Action>,
+        device: Option<String>,
+    ) -> Result<()> {
+        run_with(self, source, actions, device, Recorder::open)
     }
 }
 
@@ -259,7 +278,8 @@ fn run_with(
     job: Capture,
     source: Input,
     actions: mpsc::Receiver<Action>,
-    open: impl FnOnce(RecorderConfig) -> Result<Recorder<CaptureSink>, handy_recorder::Error>,
+    device: Option<String>,
+    open: impl FnMut(RecorderConfig) -> Result<Recorder<CaptureSink>, handy_recorder::Error>,
 ) -> Result<()> {
     let Capture {
         engine,
@@ -292,8 +312,7 @@ fn run_with(
         vad,
         policy,
         Arc::new(move |levels| {
-            let power = levels.iter().map(|x| x * x).sum::<f32>() / levels.len().max(1) as f32;
-            let rms = (power.sqrt() * 1.15).min(1.0);
+            let rms = crate::microphone::spectrum_meter_level(&levels);
             if rms > 0.045 {
                 saw_speech_meter.store(true, Ordering::Relaxed);
             }
@@ -348,7 +367,7 @@ fn run_with(
             });
         }
     } else {
-        let Some(recorder) = start_microphone(n, sink, &actions, &notify, open)? else {
+        let Some(recorder) = start_microphone(n, sink, &actions, &notify, device, open)? else {
             return Ok(());
         };
         let mut ready_at: Option<Instant> = None;
@@ -414,6 +433,14 @@ fn run_with(
         }
         let stopped = recorder.stop()?;
         timing!("capture_stop dropped_frames={}", stopped.dropped_frames);
+        if let EndReason::RecorderFailed(error) = &stopped.end_reason {
+            if matches!(
+                error.kind(),
+                ErrorKind::DeviceLost | ErrorKind::StreamInvalidated
+            ) {
+                bail!("Microphone disconnected");
+            }
+        }
         ensure!(stopped.is_complete(), "Incomplete audio capture");
         sink = stopped.sink;
     }
@@ -568,7 +595,7 @@ pub fn probe() -> Result<()> {
             }
         }),
     )?
-    .run(Input::Demo, rx)
+    .run(Input::Demo, rx, None)
 }
 
 /// CLI `--cycles`: 20 alternating cancel / finish streaming rounds (M68, M92).
@@ -602,7 +629,7 @@ pub fn cycles() -> Result<()> {
                 let _ = record.send(ev);
             }),
         )?
-        .run(Input::Demo, rx)?;
+        .run(Input::Demo, rx, None)?;
         let ready_after = driver.join().unwrap()?;
         let events = events.try_iter().collect::<Vec<_>>();
         let count =

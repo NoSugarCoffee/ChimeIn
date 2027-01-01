@@ -45,6 +45,7 @@ fn cancelled_before_open_never_touches_the_device() {
         test_sink(VadPolicy::Offline, Arc::new(|_| {})),
         &actions,
         &notify,
+        None,
         |config| {
             opened = true;
             FakeMic::new(48000, 1).open(config, None, Duration::from_secs(2))
@@ -54,6 +55,34 @@ fn cancelled_before_open_never_touches_the_device() {
     assert!(!opened, "cancelled session still opened the microphone");
     assert!(recorder.is_none());
     assert!(matches!(events.try_recv(), Ok(Event::Cancelled)));
+}
+
+#[test]
+fn missing_selected_device_opens_the_system_default() {
+    let (_controller, actions) = mpsc::channel();
+    let notify: Notify = Arc::new(|_| {});
+    let mic = FakeMic::new(48000, 1);
+    let mut opened = Vec::new();
+    let recorder = start_microphone(
+        N,
+        test_sink(VadPolicy::Offline, Arc::new(|_| {})),
+        &actions,
+        &notify,
+        Some("coreaudio:gone".into()),
+        |config| {
+            opened.push(config.device.clone());
+            mic.open(config, None, Duration::from_secs(2))
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        opened,
+        [Some("coreaudio:gone".into()), None],
+        "stale device id should fall back to the system default"
+    );
+    assert!(recorder.is_some());
+    assert!(mic.is_streaming());
+    drop(recorder);
 }
 
 #[test]
@@ -70,6 +99,7 @@ fn release_during_open_closes_without_starting_or_recognizing() {
         ),
         &actions,
         &notify,
+        None,
         |config| {
             let recorder = mic.open(config, None, Duration::from_secs(2))?;
             tx.send(Action::Stop).unwrap();
@@ -97,7 +127,7 @@ fn first_quiet_marker_survives_recorder_and_both_vad_policies() {
             );
             let (_controller, actions) = mpsc::channel();
             let notify: Notify = Arc::new(|_| {});
-            let recorder = start_microphone(N, sink, &actions, &notify, |config| {
+            let recorder = start_microphone(N, sink, &actions, &notify, None, |config| {
                 mic.open(config, None, Duration::from_secs(2))
             })
             .unwrap()
@@ -187,7 +217,7 @@ fn compare_synthetic_first_words() -> Result<()> {
             )?;
             let mic = FakeMic::new(16_000, 1);
             std::thread::scope(|scope| {
-                run_with(job, Input::Microphone, rx, |config| {
+                run_with(job, Input::Microphone, rx, None, |config| {
                     let recorder = mic.open(config, None, Duration::from_secs(2))?;
                     scope.spawn(|| {
                         // Callback wall time is accelerated. All onset offsets
@@ -238,7 +268,7 @@ fn compare_synthetic_first_words() -> Result<()> {
         )?;
         let silent = FakeMic::new(16_000, 1);
         std::thread::scope(|scope| {
-            run_with(job, Input::Microphone, actions, |config| {
+            run_with(job, Input::Microphone, actions, None, |config| {
                 let recorder = silent.open(config, None, Duration::from_secs(2))?;
                 scope.spawn(|| {
                     std::thread::sleep(Duration::from_millis(30));
@@ -302,7 +332,7 @@ fn fake_device_startup_distinguishes_cancel_timeout_and_overrun() -> Result<()> 
         };
         let start = Instant::now();
         let result = std::thread::scope(|scope| {
-            run_with(job, Input::Microphone, actions, |config| {
+            run_with(job, Input::Microphone, actions, None, |config| {
                 let recorder = mic.open(config, None, Duration::from_secs(2))?;
                 scope.spawn(|| {
                     match case {

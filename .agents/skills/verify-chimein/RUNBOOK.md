@@ -69,6 +69,7 @@ cargo test --locked -p chimein-core
  cargo test --locked --release --bin chimein mac::shortcuts::tests &&
  cargo test --locked --release --bin chimein hud::tests &&
  cargo test --locked --release --bin chimein permissions::tests &&
+ cargo test --locked --release --bin chimein microphone::tests &&
  cargo test --locked --release --bin chimein llm::tests &&
  cargo test --locked --release --bin chimein llm::dictionary_tests)
 ```

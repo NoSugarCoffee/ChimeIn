@@ -635,6 +635,8 @@ fn surface() -> impl IntoElement {
         let mut demo = false;
         let mut dl_cancel: Option<Arc<AtomicBool>> = None;
         let mut last_meter_ui = Instant::now() - Duration::from_secs(1);
+        let mut mic_session = false;
+        let mut recording_device = None::<String>;
 
         let sync_v11_ui = |p: &Preferences, c: &ConnectionsStore| {
             consent_sig.set(p.privacy_consent.clone());
@@ -1212,8 +1214,23 @@ fn surface() -> impl IntoElement {
                     pending_original = None;
                     sync_recovery_signals(&recovery, s.ready(), false);
                 }
-                Message::Key(Key::MicLost) => {
-                    if running && session.stop(StopReason::MicDisconnected, now) {
+                Message::Key(Key::MicLost | Key::MicsChanged) => {
+                    let mics = list_microphones();
+                    let listed = mic_devices(&mics);
+                    let route = microphone::reconcile(prefs.microphone_id.as_deref(), &listed);
+                    let lost = mic_session
+                        && session.recording()
+                        && microphone::recording_device_missing(
+                            recording_device.as_deref(),
+                            &listed,
+                        );
+                    let note = if mics.is_empty() {
+                        s.mic_unavailable().to_owned()
+                    } else {
+                        route.label(is_zh).to_owned()
+                    };
+                    devices.set(mics);
+                    if lost && session.stop(StopReason::MicDisconnected, now) {
                         if let Some(tx) = controller.take() {
                             let _ = tx.send(Action::Cancel);
                         }
@@ -1221,12 +1238,12 @@ fn surface() -> impl IntoElement {
                         delivery::cancel(id);
                         active.set(false);
                         held = false;
+                        mic_session = false;
+                        recording_device = None;
                         hud.phase(Phase::Failed, dark_now);
+                        status.set(UiText::new(move |_| note.clone()));
+                        update_menu(status.get_untracked().render(s), false, &recovery);
                     }
-                    let mics = list_microphones();
-                    devices.set(mics);
-                    status.set(UiText::label(Strings::mic_unavailable));
-                    update_menu(s.mic_unavailable(), false, &recovery);
                 }
                 Message::Key(Key::Protected) if !running => {
                     hud.phase(Phase::Protected, dark_now);
@@ -1523,10 +1540,25 @@ fn surface() -> impl IntoElement {
                     timing!("accepted session={new_id}");
                     let streaming = overlay_mode == Overlay::Live;
                     let source = if demo { Input::Demo } else { Input::Microphone };
+                    let capture_device = if demo {
+                        mic_session = false;
+                        recording_device = None;
+                        None
+                    } else {
+                        let mics = list_microphones();
+                        let listed = mic_devices(&mics);
+                        recording_device =
+                            microphone::active_device_id(prefs.microphone_id.as_deref(), &listed);
+                        mic_session = true;
+                        devices.set(mics);
+                        capture_recorder_id(prefs.microphone_id.as_deref(), &listed)
+                    };
                     let notify = Arc::new(move |ev| send(Message::Audio(new_id, ev)));
                     let capture = capture::Capture::prepare(loaded, streaming, notify);
                     thread::spawn(move || {
-                        if let Err(e) = capture.and_then(|job| job.run(source, control)) {
+                        if let Err(e) =
+                            capture.and_then(|job| job.run(source, control, capture_device))
+                        {
                             send(Message::Audio(new_id, Event::Failed(e.to_string())));
                         }
                     });
@@ -1597,8 +1629,9 @@ fn surface() -> impl IntoElement {
                         {
                             last_meter_ui = Instant::now();
                             let mut bars = energy.get_untracked();
+                            let level = microphone::smooth_level(bars[23], v);
                             bars.rotate_left(1);
-                            bars[23] = v;
+                            bars[23] = level;
                             energy.set(bars);
                         }
                     }
@@ -1689,6 +1722,11 @@ fn surface() -> impl IntoElement {
                         held = false;
                         controller = None;
                         delivery::cancel(id);
+                        mic_session = false;
+                        recording_device = None;
+                        if !demo {
+                            devices.set(list_microphones());
+                        }
                         eprintln!("chimein: capture failed: {reason}");
                         active.set(false);
                         status.set(if demo {
@@ -1796,7 +1834,9 @@ fn surface() -> impl IntoElement {
                     s.microphone_row(),
                     move || {
                         devices.with(|mics| {
-                            resolve_mic_label(mic_id.get().as_deref(), mics, s.is_zh())
+                            microphone::reconcile(mic_id.get().as_deref(), &mic_devices(mics))
+                                .label(s.is_zh())
+                                .to_owned()
                         })
                     },
                     move || Some(mic_id.get().unwrap_or_default().into()),
@@ -2116,7 +2156,9 @@ fn surface() -> impl IntoElement {
                                    consent_ax: &'static str,
                                    configure_ax: &'static str,
                                    needs_model: bool,
-                                   feature_on: fn(&chimein_core::writing::WritingConfig) -> bool| {
+                                   feature_on: fn(
+            &chimein_core::writing::WritingConfig,
+        ) -> bool| {
             dynamic(move || {
                 let conns_snap = connections_sig.get();
                 match conns_snap.active() {
@@ -2617,28 +2659,25 @@ fn surface() -> impl IntoElement {
         )
 }
 
-fn resolve_mic_label(selected: Option<&str>, mics: &[MicInfo], is_zh: bool) -> String {
-    if let Some(id) = selected {
-        if let Some(found) = mics.iter().find(|m| m.id == id) {
-            return found.name.clone();
-        }
-        return if is_zh {
-            "设备已断开 · 回退系统默认".into()
-        } else {
-            "Disconnected · System default".into()
-        };
-    }
-    let default_name = mics
-        .iter()
-        .find(|m| m.is_default)
-        .or_else(|| mics.first())
-        .map(|m| m.name.as_str())
-        .unwrap_or("Built-in");
-    if is_zh {
-        format!("系统默认 · {default_name}")
-    } else {
-        format!("System default · {default_name}")
-    }
+fn mic_devices(mics: &[MicInfo]) -> Vec<microphone::MicDevice> {
+    mics.iter()
+        .map(|mic| microphone::MicDevice {
+            id: mic.id.clone(),
+            name: mic.name.clone(),
+            is_default: mic.is_default,
+        })
+        .collect()
+}
+
+fn capture_recorder_id(
+    preferred: Option<&str>,
+    devices: &[microphone::MicDevice],
+) -> Option<String> {
+    let route = microphone::reconcile(preferred, devices);
+    let ids = handy_recorder::list_input_devices()
+        .map(|list| list.into_iter().map(|device| device.id).collect::<Vec<_>>())
+        .unwrap_or_default();
+    microphone::recorder_id(route.capture_id.as_deref(), &ids)
 }
 
 fn microphone_options(s: Strings, devices: &[MicInfo]) -> Vec<SelectItem> {

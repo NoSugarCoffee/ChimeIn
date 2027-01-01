@@ -97,7 +97,7 @@ pub fn recorder_id(preferred_id: Option<&str>, recorder_ids: &[String]) -> Optio
         .cloned()
 }
 
-/// RMS of PCM samples in `[-1, 1]`. Empty input is silence.
+/// RMS of samples in `[-1, 1]`. Empty input is silence.
 pub fn pcm_rms(samples: &[f32]) -> f32 {
     if samples.is_empty() {
         return 0.0;
@@ -109,7 +109,9 @@ pub fn pcm_rms(samples: &[f32]) -> f32 {
 /// Map RMS to a meter level in `[0, 1]`.
 ///
 /// Values at or below the noise floor stay dark. Speech rises quickly and
-/// full-scale input clamps at 1.
+/// full-scale input clamps at 1. The live overlay still uses spectrum gain;
+/// this curve is the PCM normalization contract covered by unit tests.
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn normalize_level(rms: f32) -> f32 {
     if !rms.is_finite() || rms <= 0.02 {
         return 0.0;
@@ -117,13 +119,34 @@ pub fn normalize_level(rms: f32) -> f32 {
     ((rms - 0.02) / 0.28).clamp(0.0, 1.0).powf(0.65)
 }
 
+/// Device id a live session should keep open.
+///
+/// A missing preferred device records from the current system default.
+pub fn active_device_id(preferred_id: Option<&str>, devices: &[MicDevice]) -> Option<String> {
+    let route = reconcile(preferred_id, devices);
+    route.capture_id.or_else(|| {
+        devices
+            .iter()
+            .find(|device| device.is_default)
+            .or_else(|| devices.first())
+            .map(|device| device.id.clone())
+    })
+}
+
+/// True when the device a session opened is no longer in the input list.
+pub fn recording_device_missing(recording_id: Option<&str>, devices: &[MicDevice]) -> bool {
+    match recording_id {
+        Some(id) => devices.iter().all(|device| device.id != id),
+        None => devices.is_empty(),
+    }
+}
+
 /// Existing overlay meter: RMS of spectrum buckets, lightly gained and clamped.
 pub fn spectrum_meter_level(levels: &[f32]) -> f32 {
     if levels.is_empty() {
         return 0.0;
     }
-    let power = levels.iter().map(|level| level * level).sum::<f32>() / levels.len() as f32;
-    (power.sqrt() * 1.15).min(1.0)
+    (pcm_rms(levels) * 1.15).min(1.0)
 }
 
 /// One-pole smoothing so the settings meter moves without jumping.
@@ -269,5 +292,28 @@ mod tests {
         let smoothed = smooth_level(0.0, 1.0);
         assert!(smoothed > 0.0 && smoothed < 1.0);
         assert_eq!(smooth_level(0.4, 0.4), 0.4);
+    }
+
+    #[test]
+    fn disconnect_of_an_unused_device_does_not_end_the_active_session() {
+        let remaining = [mic(
+            "BuiltInMicrophoneDevice",
+            "MacBook Pro Microphone",
+            true,
+        )];
+        assert!(!recording_device_missing(
+            Some("BuiltInMicrophoneDevice"),
+            &remaining
+        ));
+        assert!(recording_device_missing(Some("usb-wireless"), &remaining));
+        assert!(recording_device_missing(None, &[]));
+        assert_eq!(
+            active_device_id(Some("usb-wireless"), &remaining).as_deref(),
+            Some("BuiltInMicrophoneDevice")
+        );
+        assert_eq!(
+            active_device_id(Some("usb-wireless"), &devices()).as_deref(),
+            Some("usb-wireless")
+        );
     }
 }
