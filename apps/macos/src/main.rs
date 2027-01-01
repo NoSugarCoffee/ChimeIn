@@ -749,6 +749,7 @@ fn surface() -> impl IntoElement {
                     }
                 }
                 Message::ShowMainWindow => {
+                    dictionary.refresh_rime_status();
                     settings.focus();
                 }
                 Message::MicsUpdated { generation, mics } => {
@@ -1120,6 +1121,9 @@ fn surface() -> impl IntoElement {
                     }
                 }
                 Message::RefreshMicrophones => {
+                    // Window open and focus reuse this message. Inline may have
+                    // fallen back while Settings stayed open, so reload status.
+                    dictionary.refresh_rime_status();
                     mic_list_gen = mic_list_gen.saturating_add(1);
                     let generation = mic_list_gen;
                     thread::spawn(move || {
