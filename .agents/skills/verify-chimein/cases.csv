@@ -17,7 +17,7 @@ U015,dictation-sample-live,M57,Ready,Enable Live Preview then turn it off,"Off p
 U016,dictation-sample-live,M109,Managed,"Select Nemotron, enable Live Preview, remove managed Qwen and turn preview off","Off persists, Nemotron stays usable without fetching Qwen"
 U017,dictation-device,M88,Devices,Choose the first named device from Microphone,First enumerated device name and ID match saved microphone_id
 U018,dictation-device,M88,Devices,Choose the second device from Microphone then dictate using only that input,Label and ID match second device and only its signal drives the meter and result
-U019,dictation-device,M88,Devices,Choose System default after the last device and again after disconnecting a selected device,"Both show System default, null ID survives relaunch"
+U019,dictation-device,M88,Devices,Choose System default after selecting a named device and relaunch,"System default label, null microphone_id survives relaunch"
 U020,dictation-device,M88,Devices,Launch without available inputs and press Microphone,"No invalid ID, UI remains responsive, Start reports unavailable"
 U021,dictation-sample-wave,M54,Ready,Click Play Sample on Qwen and capture HUD immediately,Seven bars and exact bundled transcript under Sample transcript (60 s) with Copy and Dismiss
 U022,dictation-sample-live,M69,Ready,"Enable Live Preview, wait for Ready, click Play Sample and capture several frames","Three compact bars, actual changing words before release and nonempty final, no batch reload"
@@ -217,6 +217,8 @@ U215,privacy-permissions-recheck,M112,Grants,On first Start grant microphone the
 U216,privacy-permissions-recheck,M112,Grants,On first Start deny microphone then play sample,"Denied shown, no recording, bundled transcript still available"
 U217,privacy-permissions-recheck,M112,Grants,Deny Accessibility then attempt external Hold and Toggle in turn,"No host write, local Practice remains usable"
 U218,privacy-permissions-recheck,M112,Grants,"Grant Accessibility in guest, Recheck Permissions then dictate at scratch caret",Trusted and single verified insertion after fresh trigger
+U219,dictation-device,M88,Devices,Disconnect the selected named microphone while Voice Input is idle,"Row shows Fell back to system default with the current device, preferred microphone_id stays saved, capture stays closed"
+U220,dictation-record,M64,Ready,Open Voice Input and leave Try dictation idle,"No level meter, no microphone capture, Start remains available"
 N001,window-language,M88,Ready,Open status item then Language submenu,Three enabled choices and only Follow System checked
 N002,window-language,M88,Ready,In Privacy with Practice containing selected scratch text choose Simplified Chinese,"Chinese labels in both windows and menu, selection and page retained, zh-Hans saved"
 N003,window-language,M88,Ready,From Chinese choose English then relaunch with Chinese fallback,"English selected and persisted, unrelated preferences unchanged"
@@ -275,7 +277,8 @@ R029,dictation-record,M64,Devices,Start with connected input withholding frames 
 R030,dictation-record,M64,Voice,Keep silent for five seconds after readiness,"Quiet exit, prior draft unchanged"
 R031,dictation-record,M65,Voice,Speak continuously to 50 seconds,Visible ten-second warning without submission
 R032,dictation-record,M65,Voice,Continue to 60 seconds,"Capture ends, draft only and no host insertion"
-R033,dictation-device,M61,Devices,Disconnect active device mid-recording,"Safe stop, visible fallback and no late write"
+R033,dictation-device,M61,Devices,Disconnect active device mid-recording,"Safe stop, fallback label on the Microphone row, preferred id kept, and no late write"
+R073,dictation-device,M61,Devices,Reconnect the preferred microphone after fallback without choosing another device,"Preferred device name returns, next session uses it, and capture does not start by itself"
 R034,dictation-device,M61,Devices,Put guest to sleep during recording then wake,"No delayed insertion, a new trigger works"
 R035,dictation-record,M68,Fault,During inference terminate only the identified worker child of the owned guest PID,"No replay or duplicate, subsequent capture works"
 R036,dictation-sample-wave,M89,Ready,Capture HUD during batch playback and pauses,"Layer 25, seven responsive bars, no partial text"

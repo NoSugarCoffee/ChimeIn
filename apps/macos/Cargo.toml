@@ -1,12 +1,12 @@
 [package]
 name = "chimein-macos"
-version = "0.10.0"
+version = "0.11.0"
 edition = "2021"
 publish = false
 
 [package.metadata.chimein]
-build = 12
-through = "344dd247c8671ab0474e2fe7917ac0c38562da4d"
+build = 13
+through = "68a696ad7fc48fee7d1ccff1aa9b66a9afbf4c3c"
 
 [[bin]]
 name = "chimein"
