@@ -38,7 +38,7 @@ fi
 }
 export IPHONEOS_DEPLOYMENT_TARGET=18.0 CMAKE_POLICY_VERSION_MINIMUM=3.5
 export TRANSCRIBE_CMAKE_ARGS="-DGGML_NATIVE=OFF -DCMAKE_OSX_DEPLOYMENT_TARGET=18.0"
-cargo build --release --locked --target "$target"
+cargo build --release --locked --target "$target" --no-default-features --features keyboard
 rm -rf "$app"
 keyboard="$app/PlugIns/Keyboard.appex"
 control="$app/PlugIns/Control.appex"
@@ -91,13 +91,11 @@ sign_bundle() {
     fi
     codesign --verify --strict --verbose "$bundle"
 }
-rustc --edition 2021 -O --crate-type staticlib --target "$target" Keyboard/policy.rs -o "$out/libpolicy.a"
 prepare_bundle "$keyboard"
-xcrun --sdk "$sdk" swiftc -O "${linker[@]}" -target "arm64-apple-ios${IPHONEOS_DEPLOYMENT_TARGET}$suffix" \
-    -sdk "$(xcrun --sdk "$sdk" --show-sdk-path)" -application-extension -D KEYBOARD -module-name Keyboard \
-    -import-objc-header Keyboard/Policy.h Keyboard/*.swift "$out/libpolicy.a" \
-    -Xlinker -e -Xlinker _NSExtensionMain -o "$keyboard/Keyboard"
-
+xcrun --sdk "$sdk" clang -fapplication-extension "${linker[@]}" -target "arm64-apple-ios${IPHONEOS_DEPLOYMENT_TARGET}$suffix" \
+    -Wl,-e,_keyboard_main "target/$target/release/libchimein_ios.a" -framework UIKit -framework Foundation \
+    -framework CoreFoundation -framework CoreGraphics -framework QuartzCore -liconv -o "$keyboard/Keyboard"
+cargo build --release --locked --target "$target"
 echo '["AppIntent","AudioRecordingIntent","LiveActivityIntent","SystemIntent","AppIntents.AppIntent"]' > "$out/protocols.json"
 triple="arm64-apple-ios${IPHONEOS_DEPLOYMENT_TARGET}$suffix"
 intent_flags=(-whole-module-optimization -Xfrontend -const-gather-protocols-file -Xfrontend "$out/protocols.json")
@@ -123,9 +121,9 @@ prepare_bundle "$app"
 xcrun --sdk "$sdk" swiftc -O "${linker[@]}" -target "arm64-apple-ios${IPHONEOS_DEPLOYMENT_TARGET}$suffix" \
     -sdk "$(xcrun --sdk "$sdk" --show-sdk-path)" -module-name ChimeIn "${intent_flags[@]}" \
     -emit-const-values-path "$out/ChimeIn.swiftconstvalues" Control/Intents.swift \
-    -import-objc-header Bridge.h Capture.swift Keyboard/Candidate.swift main.swift "$out/libpolicy.a" \
+    -import-objc-header Bridge.h main.swift \
     "target/$target/release/libchimein_ios.a" -lc++ -liconv -framework Accelerate \
-    -framework Network -framework CoreTelephony -framework ImageIO -framework CoreText \
+    -framework UIKit -framework AVFAudio -framework AudioToolbox -framework Network -framework CoreTelephony -framework ImageIO -framework CoreText \
     -framework IOSurface -framework QuartzCore -framework CoreGraphics \
     -o "$app/ChimeIn"
 metadata ChimeIn "$app"

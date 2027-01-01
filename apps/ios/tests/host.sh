@@ -14,9 +14,11 @@ with open("build/host.plist", "wb") as file:
     plistlib.dump({"application-identifier": "SIMCHIMEIN.com.chimein.fixture",
                    "com.apple.security.application-groups": [info["CandidateGroup"]]}, file)
 PY
-xcrun --sdk iphonesimulator swiftc -target arm64-apple-ios18.0-simulator -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" \
-    -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __entitlements -Xlinker build/host.plist \
-    -D FIXTURE -import-objc-header Keyboard/Policy.h Keyboard/Candidate.swift build/iphonesimulator/libpolicy.a \
-    tests/Host/main.swift -o "$host/Host"
+target=aarch64-apple-ios-sim
+cargo build --release --locked --target "$target" --no-default-features --features fixture
+xcrun --sdk iphonesimulator clang -target arm64-apple-ios18.0-simulator \
+    -Wl,-sectcreate,__TEXT,__entitlements,build/host.plist -Wl,-dead_strip -Wl,-e,_fixture_main \
+    "target/$target/release/libchimein_ios.a" -framework UIKit -framework Foundation \
+    -framework CoreFoundation -framework CoreGraphics -liconv -o "$host/Host"
 codesign -fs - "$host"
 xcrun simctl install "${1:?Pass a disposable simulator UDID}" "$host"

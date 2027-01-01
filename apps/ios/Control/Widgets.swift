@@ -19,7 +19,7 @@ struct RecordingView: View {
     var body: some View {
         VStack {
             Text("ChimeIn · " + context.state.status)
-            if context.state.status == "Listening" {
+            if context.state.listening {
                 HStack {
                     Button("Discard", intent: FinishDictation(context.activityID, share: false))
                     Button("Stop & share · 90s", intent: FinishDictation(context.activityID, share: true))

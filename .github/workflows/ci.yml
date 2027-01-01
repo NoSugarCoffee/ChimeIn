@@ -59,6 +59,11 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         if: runner.environment == 'github-hosted'
 
+      - name: Check the iOS adapter boundary
+        run: |
+          rustc --edition 2021 --test apps/ios/tests/boundary.rs -o "$RUNNER_TEMP/check-ios-boundary"
+          "$RUNNER_TEMP/check-ios-boundary"
+
       - name: Check formatting
         run: cargo fmt -p chimein-core -- --check
 
