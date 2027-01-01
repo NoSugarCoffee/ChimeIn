@@ -191,6 +191,140 @@ impl Identity {
         })
     }
 }
+// Only NoValue is evidence of absent focus. Unsupported attributes, bad
+// types and failed IPC are indistinguishable from an inaccessible editor.
+fn focus_element(app: &AXUIElement, key: &str) -> Result<Option<CFRetained<AXUIElement>>> {
+    let mut raw = null();
+    let code =
+        unsafe { app.copy_attribute_value(&CFString::from_str(key), NonNull::from(&mut raw)) };
+    focus_value(code, raw)
+}
+fn focus_value(code: AXError, raw: *const CFType) -> Result<Option<CFRetained<AXUIElement>>> {
+    match code {
+        AXError::NoValue => Ok(None),
+        AXError::Success => copied(code, raw)?
+            .map(|v| v.downcast().map_err(|_| ()))
+            .transpose(),
+        _ => Err(()),
+    }
+}
+
+#[derive(PartialEq, Eq)]
+pub struct Focus {
+    process: Retained<NSRunningApplication>,
+    app: CFRetained<AXUIElement>,
+    window: Option<CFRetained<AXUIElement>>,
+    field: Option<CFRetained<AXUIElement>>,
+}
+
+impl Focus {
+    pub fn capture(process: Retained<NSRunningApplication>) -> Option<Self> {
+        if !trusted() || secure_input() || process.isTerminated() {
+            return None;
+        }
+        let app = application(process.processIdentifier());
+        let window = focus_element(&app, "AXFocusedWindow").ok()?;
+        let field = focus_element(&app, "AXFocusedUIElement").ok()?;
+        Some(Self {
+            process,
+            app,
+            window,
+            field,
+        })
+    }
+
+    pub fn editor(self, mtm: MainThreadMarker) -> Option<Editor> {
+        let window = self.window?;
+        let field = self.field?;
+        let id = Identity::read(&window, &field)?;
+        let web = web(&field);
+        Some(Editor {
+            process: self.process,
+            app: self.app,
+            window,
+            field,
+            id,
+            web,
+            _main: mtm,
+        })
+    }
+
+    pub fn non_text(&self) -> Option<Surface> {
+        let role = match &self.field {
+            None => None,
+            Some(field) => {
+                let role = string(field, "AXRole").ok()??;
+                if !ordinary_role(&role)
+                    || protected(field) != Ok(false)
+                    || flag(field, "AXFocused").ok()? == Some(false)
+                    || flag(field, "AXEditable").ok()? == Some(true)
+                    || writable(field, "AXSelectedText").ok()?
+                    || writable(field, "AXValue").ok()?
+                    || attr(field, "AXNumberOfCharacters").ok()?.is_some()
+                    || selection(field).ok()?.is_some()
+                    || attr(field, "AXSelectedText").ok()?.is_some()
+                    || attr(field, "AXMarkedTextRange").ok()?.is_some()
+                    || attr(field, "AXTextInputMarkedRange").ok()?.is_some()
+                {
+                    return None;
+                }
+                Some(role)
+            }
+        };
+        let (title, document) = match &self.window {
+            Some(w)
+                if protected(w) == Ok(false)
+                    && string(w, "AXRole").ok()?.as_deref() == Some("AXWindow") =>
+            {
+                (string(w, "AXTitle").ok()?, string(w, "AXDocument").ok()?)
+            }
+            Some(_) => return None,
+            None => (None, None),
+        };
+        Some(Surface {
+            source: source()?,
+            role,
+            title,
+            document,
+        })
+    }
+
+    pub fn matches(&self, surface: &Surface) -> bool {
+        let Some(current) = front().and_then(Self::capture) else {
+            return false;
+        };
+        current == *self
+            && current.non_text().as_ref() == Some(surface)
+            && front().as_ref() == Some(&self.process)
+            && trusted()
+            && !secure_input()
+    }
+}
+
+fn ordinary_role(role: &str) -> bool {
+    matches!(
+        role,
+        "AXButton"
+            | "AXStaticText"
+            | "AXImage"
+            | "AXList"
+            | "AXOutline"
+            | "AXTable"
+            | "AXBrowser"
+            | "AXScrollArea"
+            | "AXWindow"
+            | "AXDesktop"
+    )
+}
+
+#[derive(PartialEq, Eq)]
+pub struct Surface {
+    source: String,
+    role: Option<String>,
+    title: Option<String>,
+    document: Option<String>,
+}
+
 pub struct Editor {
     process: Retained<NSRunningApplication>,
     app: CFRetained<AXUIElement>,
@@ -201,25 +335,6 @@ pub struct Editor {
     _main: MainThreadMarker,
 }
 impl Editor {
-    pub fn new(mtm: MainThreadMarker, process: Retained<NSRunningApplication>) -> Option<Self> {
-        if !trusted() || secure_input() {
-            return None;
-        }
-        let app = application(process.processIdentifier());
-        let window = element(&app, "AXFocusedWindow")?;
-        let field = element(&app, "AXFocusedUIElement")?;
-        let id = Identity::read(&window, &field)?;
-        let web = web(&field);
-        Some(Self {
-            process,
-            app,
-            window,
-            field,
-            id,
-            web,
-            _main: mtm,
-        })
-    }
     pub fn pid(&self) -> i32 {
         self.process.processIdentifier()
     }
@@ -367,10 +482,20 @@ unsafe extern "C-unwind" fn changed(
     }
 }
 impl Watch {
-    pub fn new(editor: &Editor, changes: Rc<Changes>) -> Option<Self> {
+    pub fn new(
+        m: MainThreadMarker,
+        focus: &Focus,
+        editor: bool,
+        changes: Rc<Changes>,
+    ) -> Option<Self> {
         let mut observer = std::ptr::null_mut();
-        if unsafe { AXObserver::create(editor.pid(), Some(changed), NonNull::from(&mut observer)) }
-            != AXError::Success
+        if unsafe {
+            AXObserver::create(
+                focus.process.processIdentifier(),
+                Some(changed),
+                NonNull::from(&mut observer),
+            )
+        } != AXError::Success
         {
             return None;
         }
@@ -380,14 +505,17 @@ impl Watch {
             changes,
             registrations: vec![],
             run_loop: CFRunLoop::main()?,
-            _main: editor._main,
+            _main: m,
         };
-        for (e, k) in [
-            (&editor.app, "AXFocusedUIElementChanged"),
-            (&editor.app, "AXFocusedWindowChanged"),
-            (&editor.field, "AXSelectedTextChanged"),
-            (&editor.field, "AXValueChanged"),
-        ] {
+        let mut notifications = vec![
+            (&focus.app, "AXFocusedUIElementChanged"),
+            (&focus.app, "AXFocusedWindowChanged"),
+        ];
+        if editor {
+            let field = focus.field.as_ref()?;
+            notifications.extend([(field, "AXSelectedTextChanged"), (field, "AXValueChanged")]);
+        }
+        for (e, k) in notifications {
             let key = CFString::from_str(k);
             let context = Rc::as_ptr(&watch.changes).cast_mut().cast();
             if unsafe { watch.observer.add_notification(e, &key, context) } != AXError::Success {
@@ -414,6 +542,44 @@ impl Drop for Watch {
             for (e, k) in &self.registrations {
                 self.observer.remove_notification(e, k);
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_explicit_absence_counts_as_no_focus() {
+        assert!(matches!(focus_value(AXError::NoValue, null()), Ok(None)));
+        for code in [
+            AXError::Success,
+            AXError::AttributeUnsupported,
+            AXError::CannotComplete,
+            AXError::InvalidUIElement,
+            AXError::APIDisabled,
+        ] {
+            assert!(focus_value(code, null()).is_err());
+        }
+    }
+
+    #[test]
+    fn only_recognized_non_text_roles_can_be_clipboard_destinations() {
+        for role in ["AXDesktop", "AXButton", "AXStaticText", "AXList"] {
+            assert!(ordinary_role(role));
+        }
+        for role in [
+            "AXSecureTextField",
+            "AXTextField",
+            "AXTextArea",
+            "AXComboBox",
+            "AXGroup",
+            "AXWebArea",
+            "AXUnknown",
+            "",
+        ] {
+            assert!(!ordinary_role(role));
         }
     }
 }

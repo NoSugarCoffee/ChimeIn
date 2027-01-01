@@ -81,9 +81,9 @@ Hides macOS Accessibility/IMK mechanics, permission state, secure-input checks, 
   - `commit_once(session_id, target, text) -> DeliveryReceipt` *(re-verifies focus/caret ownership, writes at most once, reads back when supported)*
   - `clear_preview(session_id)`
 - **Invariants:**
-  - `commit_once` returns a typed `DeliveryReceipt`: `Verified`, `TargetLost`, `Uncertain`, or `BlockedSensitive`.
+  - `commit_once` returns a typed `DeliveryReceipt`: `Verified`, `Copied`, `TargetLost`, `Uncertain`, or `BlockedSensitive`.
   - On `Uncertain`, the caller **must not retry** through a second route (prevents duplicate insertions).
-  - Never modifies the system clipboard unless the user explicitly clicks Copy on a recovered draft.
+  - On macOS, shortcut dictation can select the clipboard at activation when Accessibility confirms there is no editor. Recheck the same non-text focus and clipboard generation before copying once. Recovery always requires explicit Copy.
 
 ### 3.3 `SpeechRecognizer` (Seam 2 — Pluggable ASR)
 Hides audio resampling, VAD, framing, inference runtime, and process supervision behind capability-driven metadata.

@@ -124,6 +124,7 @@ enum PreviewRoute {
 impl Rejection {
     fn label(self) -> fn(&Strings) -> &'static str {
         match self {
+            Self::CopyFailed => Strings::copy_draft_failed,
             Self::UnverifiedTarget => |s| {
                 s.pick(
                     "未写入 · 无法核实原输入框",
@@ -1240,23 +1241,20 @@ fn surface() -> impl IntoElement {
                         (Strings::duration_cap_draft, Phase::DurationCapped)
                     } else {
                         match result {
-                            Receipt::Entered => {
+                            Receipt::Entered | Receipt::Local | Receipt::Copied => {
                                 sample_result.set(demo);
                                 let gen = recovery.record_succeeded(id, text, now);
                                 schedule(
                                     chimein_core::recovery::SUCCEEDED_RESULT_TTL,
                                     Message::ExpireSlot(RecoverySlotKind::RecentSuccess, gen),
                                 );
-                                (Strings::inserted, Phase::Done)
-                            }
-                            Receipt::Local => {
-                                sample_result.set(demo);
-                                let gen = recovery.record_succeeded(id, text, now);
-                                schedule(
-                                    chimein_core::recovery::SUCCEEDED_RESULT_TTL,
-                                    Message::ExpireSlot(RecoverySlotKind::RecentSuccess, gen),
-                                );
-                                (Strings::local_done, Phase::Done)
+                                match result {
+                                    Receipt::Copied => {
+                                        (Strings::ready_to_paste, Phase::ReadyToPaste)
+                                    }
+                                    Receipt::Local => (Strings::local_done, Phase::Done),
+                                    _ => (Strings::inserted, Phase::Done),
+                                }
                             }
                             Receipt::Draft(cause) => {
                                 let gen =
@@ -1265,7 +1263,12 @@ fn surface() -> impl IntoElement {
                                     chimein_core::recovery::FAILED_DRAFT_TTL,
                                     Message::ExpireSlot(RecoverySlotKind::FailedDraft, gen),
                                 );
-                                (cause.label(), Phase::DraftOnly)
+                                let phase = if cause == Rejection::CopyFailed {
+                                    Phase::CopyDraftFailed
+                                } else {
+                                    Phase::DraftOnly
+                                };
+                                (cause.label(), phase)
                             }
                             Receipt::Denied => (Strings::protected_input, Phase::Protected),
                             Receipt::Cancelled => (Strings::cancelled, Phase::Cancelled),

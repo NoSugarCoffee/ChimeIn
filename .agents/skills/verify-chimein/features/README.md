@@ -11,6 +11,7 @@ Use the [matrix](../cases.csv) and [runbook](../RUNBOOK.md) with each chapter. E
 - U001–U218 cover control and state combinations, including secondary entry points and disabled states. Keep these IDs stable across UI migrations.
 - R001–R072 cover behavioral outcomes such as receipt loss and data retention. C001–C008 are CLI branches. N001–N038 cover language, app version, permission feedback, Keychain error dismissal, cross-chat risks, the left rail, model-dependent first use and setup persistence.
 - S001–S004 cover shortcut persistence failure, key repeat during editing, narrow bilingual controls and typing with a solo modifier.
+- P001–P003 cover shortcut copy without an editor, clipboard ownership changes and interruptions.
 - D001–D016 cover developer terms, import review, pagination, persistence and vocabulary isolation.
 - A single gesture can supply proof for multiple assertions. Preserve each result separately. Run `python3 scripts/check-verify-skill.py` and `python3 -B scripts/test-verify-skill.py` when editing the catalog.
 

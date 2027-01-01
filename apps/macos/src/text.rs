@@ -1,9 +1,10 @@
 use chimein_core::input::TextTarget;
-use objc2::{rc::Retained, MainThreadMarker};
+use objc2::{rc::Retained, runtime::ProtocolObject, MainThreadMarker};
 use objc2_app_kit::{
-    NSPasteboard, NSPasteboardTypeString, NSTextInputClient, NSTextView, NSWindow,
+    NSPasteboard, NSPasteboardContentsOptions, NSPasteboardItem, NSPasteboardTypeString,
+    NSPasteboardWriting, NSTextInputClient, NSTextView, NSWindow,
 };
-use objc2_foundation::{NSRange, NSString};
+use objc2_foundation::{NSArray, NSRange, NSString};
 use std::ops::Range;
 
 #[derive(Clone)]
@@ -62,4 +63,51 @@ pub fn write_clipboard(_: MainThreadMarker, board: &NSPasteboard, text: &str) ->
     }
     board.clearContents();
     board.setString_forType(&NSString::from_str(text), unsafe { NSPasteboardTypeString })
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CopyOutcome {
+    Copied,
+    Unconfirmed,
+    Revoked,
+}
+
+/// Stage a single local-only item before taking ownership. Never read or
+/// restore previous content: another application may own the board by then.
+pub fn copy_final(
+    _: MainThreadMarker,
+    board: &NSPasteboard,
+    generation: isize,
+    text: &str,
+    claim: impl FnOnce() -> bool,
+) -> CopyOutcome {
+    if text.trim().is_empty() || text.contains('\0') {
+        return CopyOutcome::Unconfirmed;
+    }
+    let item = NSPasteboardItem::new();
+    let ty = unsafe { NSPasteboardTypeString };
+    let value = NSString::from_str(text);
+    if !item.setString_forType(&value, ty) {
+        return CopyOutcome::Unconfirmed;
+    }
+    let writer: &ProtocolObject<dyn NSPasteboardWriting> = ProtocolObject::from_ref(&*item);
+    let items = NSArray::from_slice(&[writer]);
+    if board.changeCount() != generation {
+        return CopyOutcome::Unconfirmed;
+    }
+    if !claim() {
+        return CopyOutcome::Revoked;
+    }
+    let owned =
+        board.prepareForNewContentsWithOptions(NSPasteboardContentsOptions::CurrentHostOnly);
+    if board.changeCount() == owned
+        && board.writeObjects(&items)
+        && board.changeCount() == owned
+        && board.stringForType(ty).as_deref() == Some(&*value)
+        && board.changeCount() == owned
+    {
+        CopyOutcome::Copied
+    } else {
+        CopyOutcome::Unconfirmed
+    }
 }
