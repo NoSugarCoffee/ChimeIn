@@ -39,7 +39,7 @@ final class Host: UIResponder, UIApplicationDelegate {
     }
 }
 if CommandLine.arguments.contains("--check-candidates") {
-    precondition(Bundle.main.object(forInfoDictionaryKey: "CandidateGroup") as? String == "SIMCHIMEIN.com.chimein.fixture")
+    precondition(Bundle.main.object(forInfoDictionaryKey: "CandidateGroup") as? String == "group.com.chimein.fixture")
     precondition(Candidate.publish("第一句"))
     let first = try Candidate.read()!
     precondition(Candidate.publish("请 Lisa 确认 API。"))

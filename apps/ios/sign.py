@@ -5,7 +5,7 @@ import hashlib
 import plistlib
 import sys
 
-udid, fingerprint, plist = sys.argv[1:]
+udid, fingerprint, plist, group = sys.argv[1:]
 profile = plistlib.loads(sys.stdin.buffer.read())
 with open(plist, "rb") as file:
     bundle_id = plistlib.load(file)["CFBundleIdentifier"]
@@ -20,12 +20,14 @@ if not allowed.get("get-task-allow") or not fnmatch.fnmatchcase(app_id, allowed[
     sys.exit("A matching iOS development profile is required")
 if not any(hashlib.sha1(cert).hexdigest() == fingerprint.lower() for cert in profile["DeveloperCertificates"]):
     sys.exit("The profile does not include this signing identity")
-group = profile["ApplicationIdentifierPrefix"][0] + ".com.chimein.ios.candidate"
-if not any(fnmatch.fnmatchcase(group, g) for g in allowed.get("keychain-access-groups", [])):
-    sys.exit("Profile does not support the candidate keychain group")
-plistlib.dump({
-    "keychain-access-groups": [app_id, group],
+entitlements = {
     "application-identifier": app_id,
     "com.apple.developer.team-identifier": team,
     "get-task-allow": True,
-}, sys.stdout.buffer)
+}
+if group:
+    key = "com.apple.security.application-groups"
+    if not group.startswith("group.") or group not in allowed.get(key, []):
+        sys.exit(f"{bundle_id} needs a profile authorizing {group}")
+    entitlements[key] = [group]
+plistlib.dump(entitlements, sys.stdout.buffer)
