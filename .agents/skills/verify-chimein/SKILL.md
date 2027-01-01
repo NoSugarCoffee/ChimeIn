@@ -5,6 +5,8 @@ description: "Drive and verify the real ChimeIn macOS desktop app (NSH + AppKit 
 
 # Verify ChimeIn
 
+For iPhone dictation, follow the [iOS verification guide](../../../apps/ios/README.md#verification). The six macOS chapters below cover the desktop shell.
+
 Scripted end-to-end verification skill for the ChimeIn macOS application (`apps/macos/out/ChimeIn.app`) and its local Metal ASR / IMK runtime. Every run isolates state via `CHIMEIN_DATA_DIR` so the user's live `~/Library/Application Support/com.chimein.macos/` profile is never modified, while still reusing verified local HuggingFace model weights (`~/.cache/huggingface/hub/`).
 
 Read the [feature map index](./features/README.md) and [isolation and proof procedure](./RUNBOOK.md) first. Use a disposable guest. The data override does not isolate Keychain, input methods, permissions, clipboard or system shortcuts.

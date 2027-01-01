@@ -1,7 +1,7 @@
 # ChimeIn — Design System (`DESIGN.md`)
 
 **Visual Direction:** Google Material 3 Expressive — Blue-White Tonal Clarity (Light & Dark)  
-**Platforms:** Adaptive across **macOS** (Rust + NSH + AppKit via objc2), **iOS** (SwiftUI + Keyboard Extension), and **Android** (Jetpack Compose Material 3 + IME)
+**Platforms:** Adaptive across **macOS** (Rust + NSH + AppKit via objc2), **iOS** (Rust + NSH/UIKit), and **Android** (Jetpack Compose Material 3 + IME)
 **Seed Reference:** `seed:4869b79ac7ffe4d3` (Google M3 Adaptive)
 
 ---
@@ -12,7 +12,7 @@
 
 ChimeIn adopts **Material 3 Expressive**'s blue-white tonal clarity across desktop and mobile: cool glacier-blue surface elevation steps, crisp white working sheets, a first-class 5-step cobalt-slate Dark Mode, spring-physics capsule morphing, and explicit visual honesty about what runs on-device versus opt-in cloud BYOK.
 
-- **One brand language, native OS ergonomics:** macOS (NSH Canvas + AppKit), iOS (SwiftUI HIG), and Android (Jetpack Compose M3) share identical semantic color roles, capsule states, waveform grammar, and brand marks while honoring each platform's native navigation, gestures, and controls.
+- **One brand language, native OS ergonomics:** macOS (NSH Canvas + AppKit), iOS (NSH + UIKit), and Android (Jetpack Compose M3) share identical semantic color roles, capsule states, waveform grammar, and brand marks while honoring each platform's native navigation, gestures, and controls.
 - **No decorative clutter:** Zero retro hardware knobs, zero fake glassmorphism over unreadable backgrounds, zero blocking modals on failed insertion, and zero unverified live-text promises.
 
 ---
@@ -132,5 +132,5 @@ Never steals keyboard focus (`NSWindow` non-activating panel on macOS). Displays
 | Platform | Native Toolkit | Structural Guarantees |
 |---|---|---|
 | **macOS** | Rust + **NSH** (Canvas HUD & native windows) + AppKit via objc2 | Non-activating floating HUD, menu-bar status item, macOS 14+ compatibility without macOS 26-only private glass dependencies, full keyboard navigation. |
-| **iOS** | **SwiftUI** + Keyboard Extension + Companion App | Strict safe-area insets (Dynamic Island / Home Indicator), `44×44 pt` minimum touch targets, Dynamic Type (`SF Pro`), system Next Keyboard globe control, edge-swipe back preserved. |
+| **iOS** | **NSH + UIKit** foreground app | Strict safe-area insets (Dynamic Island / Home Indicator), `44×44 pt` minimum touch targets, Dynamic Type (`SF Pro`), keyboard-aware editing and explicit copy. |
 | **Android** | **Jetpack Compose (Material 3)** + `InputMethodService` | Native M3 color roles & Dynamic Color fallback, `48×48 dp` minimum touch targets, edge-to-edge IME insets, predictive Back gesture, long-press spacebar voice trigger. |

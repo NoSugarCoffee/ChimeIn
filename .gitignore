@@ -46,6 +46,7 @@ secrets/
 .impeccable/review/
 .impeccable/questions/
 
-# macOS app vendored checkout & build outputs
+# Native app vendored checkouts and build outputs
 apps/macos/vendor/
 apps/macos/out/
+apps/ios/vendor/
