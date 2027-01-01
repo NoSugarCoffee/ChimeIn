@@ -784,19 +784,19 @@ fn surface() -> impl IntoElement {
                 }
                 Message::ConnectionSaved(profile) => {
                     test_failed.set(false);
+                    let had_consent = prefs.privacy_consent.any_cloud_enabled();
                     match conns.upsert(profile, &mut prefs.privacy_consent) {
                         Ok(()) => {
+                            let has_consent = prefs.privacy_consent.any_cloud_enabled();
                             if let Some(p) = &conns_path {
                                 let _ = conns.save_atomic(p);
                             }
                             if let Some(p) = &prefs_path {
                                 let _ = prefs.save_atomic(p);
                             }
-                            test_status.set(UiText::new(|s| s.pick(
-                                        "连接已保存（云端授权默认关闭，请前往「智能整理」按功能开启）",
-                                        "Connection saved (cloud consent remains off until enabled in Smart Organization)",
-                                    )
-                                    .into()));
+                            test_status.set(UiText::new(move |s| {
+                                connection_saved_notice(s, had_consent, has_consent).into()
+                            }));
                             sync_v11_ui(&prefs, &conns);
                         }
                         Err(e) => {
@@ -2705,9 +2705,42 @@ fn connection_row(
     )
 }
 
+fn connection_saved_notice(s: Strings, had_consent: bool, has_consent: bool) -> &'static str {
+    match (had_consent, has_consent) {
+        (true, true) => s.pick(
+            "连接已保存（云端授权状态未改变，请前往「智能整理」按功能管理）",
+            "Connection saved (cloud consent unchanged; manage features in Smart Organization)",
+        ),
+        (true, false) => s.pick(
+            "连接已保存（目标已变更，原有云端授权已重置，请前往「智能整理」重新开启）",
+            "Connection saved (destination changed; prior cloud consent revoked — re-enable in Smart Organization)",
+        ),
+        (false, _) => s.pick(
+            "连接已保存（云端授权默认关闭，请前往「智能整理」按功能开启）",
+            "Connection saved (cloud consent remains off until enabled in Smart Organization)",
+        ),
+    }
+}
+
 #[cfg(test)]
 mod settings_tests {
     use super::*;
+
+    #[test]
+    fn connection_saved_notice_matches_consent_state_transitions() {
+        let en = Strings::new(Locale::En);
+        let zh = Strings::new(Locale::ZhHans);
+        let preserved_en = connection_saved_notice(en, true, true);
+        assert!(preserved_en.contains("unchanged"));
+        assert!(!preserved_en.contains("remains off"));
+        assert!(connection_saved_notice(zh, true, true).contains("状态未改变"));
+
+        assert!(connection_saved_notice(en, true, false).contains("revoked"));
+        assert!(connection_saved_notice(zh, true, false).contains("已重置"));
+
+        assert!(connection_saved_notice(en, false, false).contains("remains off"));
+        assert!(connection_saved_notice(zh, false, false).contains("默认关闭"));
+    }
 
     #[test]
     fn microphone_choices_keep_system_default_distinct_from_the_current_device() {

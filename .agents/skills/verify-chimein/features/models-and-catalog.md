@@ -1,6 +1,6 @@
 # Models and catalog
 
-Models unifies local speech models and text-model connections on one page: the five curated pinned local speech models (`Qwen3-ASR 0.6B`, `Qwen3-ASR 1.7B`, `SenseVoice Small`, `Parakeet TDT 0.6B v2`, and `Nemotron 3.5 Streaming 0.6B`) split into **Speech Models · On this Mac** (installed) and **Speech Models · Available to download** (not installed or corrupted) with locally measured Quality, Speed and Size bars, plus **Text Models · BYOK / Ollama** for managing local Ollama and cloud BYOK endpoints.
+Models unifies local speech models and text-model connections on one page: the five curated pinned local speech models (`Qwen3-ASR 0.6B`, `Qwen3-ASR 1.7B`, `SenseVoice Small`, `Parakeet TDT 0.6B v2`, and `Nemotron 3.5 Streaming 0.6B`) split into **Speech Models · On this Mac** (installed) and **Speech Models · Available to download** (not installed or corrupted) with benchmarked Quality and Speed bars where available plus iconized Size readouts, alongside **Text Models · BYOK / Ollama** for managing local Ollama and cloud BYOK endpoints.
 
 ## Sub-features
 

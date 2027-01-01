@@ -126,7 +126,16 @@ pub fn cloud_feature_hint(
     conn: &ConnectionProfile,
     consent: &PrivacyConsent,
 ) -> (String, bool) {
-    if consent.is_authorized(feature, conn) {
+    let authorized = consent.is_authorized(feature, conn);
+    if !feature_enabled {
+        let msg = if authorized {
+            s.pick("功能已关闭，暂不发送文字", "Feature off · Not sending text")
+        } else {
+            s.pick("默认关闭，开启后生效", "Off by default")
+        };
+        return (msg.to_owned(), false);
+    }
+    if authorized {
         let msg = if s.is_zh() {
             format!("将发送本次文字至 {}", conn.name)
         } else {
@@ -140,20 +149,14 @@ pub fn cloud_feature_hint(
                 .to_owned(),
             false,
         ),
-        ConsentFeature::ProofreadEn | ConsentFeature::Translate => {
-            if feature_enabled {
-                (
-                    s.pick(
-                        "尚未授权云端发送，开启后生效",
-                        "Cloud sending not authorized yet — turn on to activate",
-                    )
-                    .to_owned(),
-                    true,
-                )
-            } else {
-                (s.pick("默认关闭，开启后生效", "Off by default").to_owned(), false)
-            }
-        }
+        ConsentFeature::ProofreadEn | ConsentFeature::Translate => (
+            s.pick(
+                "尚未授权云端发送，开启后生效",
+                "Cloud sending not authorized yet — turn on to activate",
+            )
+            .to_owned(),
+            true,
+        ),
     }
 }
 
@@ -408,6 +411,16 @@ mod tests {
             cloud_feature_hint(zh, ConsentFeature::Organize, true, &conn, &consent);
         assert_eq!(org_on, "将发送本次文字至 Example");
         assert!(!warn_on);
+
+        let (org_disabled_zh, warn_dis_zh) =
+            cloud_feature_hint(zh, ConsentFeature::Organize, false, &conn, &consent);
+        assert_eq!(org_disabled_zh, "功能已关闭，暂不发送文字");
+        assert!(!warn_dis_zh);
+        let (org_disabled_en, warn_dis_en) =
+            cloud_feature_hint(en, ConsentFeature::Organize, false, &conn, &consent);
+        assert_eq!(org_disabled_en, "Feature off · Not sending text");
+        assert!(!org_disabled_en.contains("Will send"));
+        assert!(!warn_dis_en);
 
         conn.model = "changed".into();
         let (revoked, _) = cloud_feature_hint(en, ConsentFeature::Organize, true, &conn, &consent);

@@ -125,6 +125,7 @@ def main():
         privacy = wait_for("Recheck Permissions")["tree_markdown"]
         assert privacy.index("System permissions") < privacy.index("Recheck Permissions")
         assert "Local-first boundary" in privacy and "Audio stays on this Mac" in privacy
+        assert "Your personal dictionary stays local" in privacy
         assert "Cloud text authorization overview" in privacy
         assert "AXButton (Open Smart Organization)" in privacy
         assert "AXButton (Revoke All Cloud Authorizations)" in privacy
