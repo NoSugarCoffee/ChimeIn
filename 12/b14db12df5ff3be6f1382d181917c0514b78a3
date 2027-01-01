@@ -1,0 +1,71 @@
+.agents/skills/verify-chimein/scripts/mock-provider.py
+  s_35d133ec8ac24a::t_ac589e2e580ca1 1-37,39-68
+  s_35d133ec8ac24a::t_a49777d7ff50c0 38
+.agents/skills/verify-chimein/scripts/cases.py
+  s_35d133ec8ac24a::t_914b6e554ecdbe 1-18,20-29,33-111,113-148
+  s_35d133ec8ac24a::t_a49777d7ff50c0 19,30-32,112
+.agents/skills/verify-chimein/features/models-and-catalog.md
+  s_35d133ec8ac24a::t_a49777d7ff50c0 34
+  s_35d133ec8ac24a::t_e33039b994c59e 10
+  s_35d133ec8ac24a::t_03c4cb9dca126f 30
+docs/mac-acceptance-register.csv
+  s_35d133ec8ac24a::t_03c4cb9dca126f 78,89,112-113,115-119
+.agents/skills/verify-chimein/features/privacy-and-consent.md
+  s_35d133ec8ac24a::t_03c4cb9dca126f 29,32
+  s_35d133ec8ac24a::t_a49777d7ff50c0 30
+.agents/skills/verify-chimein/features/window-and-menubar.md
+  s_35d133ec8ac24a::t_e33039b994c59e 13
+  s_35d133ec8ac24a::t_03c4cb9dca126f 36,38,41
+  s_35d133ec8ac24a::t_a49777d7ff50c0 20
+.agents/skills/verify-chimein/scripts/navigation.py
+  s_35d133ec8ac24a::t_9677f297ed6da0 1-84
+.agents/skills/verify-chimein/cases.csv
+  s_35d133ec8ac24a::t_a49777d7ff50c0 5-6,10,34,142,155-157,166,173,188,227,236,247,259,261,297,302-306,308,310
+  s_35d133ec8ac24a::t_e33039b994c59e 1-4,7-9,11-33,35-141,143-154,158-165,167-172,174-187,189-226,228-235,237-246,248-258,260,262-296,298-301,307,309,311-322
+.agents/skills/verify-chimein/features/README.md
+  s_35d133ec8ac24a::t_03c4cb9dca126f 5-12,23,52,55
+.agents/skills/verify-chimein/features/writing-and-byok.md
+  s_35d133ec8ac24a::t_e33039b994c59e 33
+  s_35d133ec8ac24a::t_a49777d7ff50c0 29,37
+  s_35d133ec8ac24a::t_03c4cb9dca126f 27,32
+scripts/check-verify-skill.py
+  s_35d133ec8ac24a::t_ac589e2e580ca1 2,54-58,85-97,111
+.agents/skills/verify-chimein/SKILL.md
+  s_35d133ec8ac24a::t_03c4cb9dca126f 10-21,28,90,100,103-104
+.github/workflows/ci.yml
+  s_35d133ec8ac24a::t_03c4cb9dca126f 54-56
+.agents/skills/verify-chimein/features/personal-dictionary.md
+  s_35d133ec8ac24a::t_03c4cb9dca126f 31
+  s_35d133ec8ac24a::t_e33039b994c59e 32
+docs/feature-map.md
+  s_35d133ec8ac24a::t_03c4cb9dca126f 13-18
+scripts/test-verify-skill.py
+  s_35d133ec8ac24a::t_9677f297ed6da0 1-72,74,76-98
+  s_35d133ec8ac24a::t_a49777d7ff50c0 73,75
+.agents/skills/verify-chimein/scripts/verify-chimein.sh
+  s_35d133ec8ac24a::t_ac589e2e580ca1 13-14,83,128,152-156,247-249
+.agents/skills/verify-chimein/RUNBOOK.md
+  s_35d133ec8ac24a::t_03c4cb9dca126f 43-46,54
+  s_35d133ec8ac24a::t_afb165f51b3dba 1-10,12-22,24-39,41-42,47-49,51-53,55-66
+  s_35d133ec8ac24a::t_a49777d7ff50c0 11,23,40,50
+.agents/skills/verify-chimein/features/dictation-and-hud.md
+  s_35d133ec8ac24a::t_e33039b994c59e 13-16
+  s_35d133ec8ac24a::t_a49777d7ff50c0 22-23
+  s_35d133ec8ac24a::t_03c4cb9dca126f 37,40,44-45,48
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "12b14db12df5ff3be6f1382d181917c0514b78a3",
+  "prompts": {},
+  "sessions": {
+    "s_35d133ec8ac24a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2cf42-a6b0-7243-a1aa-8f9e972e2b99",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "NoSugarCoffee <25247325+NoSugarCoffee@users.noreply.github.com>"
+    }
+  }
+}
