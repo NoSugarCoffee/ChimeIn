@@ -59,30 +59,33 @@ def main():
             )
             assert result["executed"] == 1 and result.get("failed_step") is None, result
 
-        home = wait_for("Qwen3-ASR 0.6B · Ready")["tree_markdown"]
+        home = wait_for('AXComboBox = "Qwen3-ASR 0.6B" (Speech model)')["tree_markdown"]
+        assert 'AXStaticText = "Ready"' in home
         version = verify("cli", run, "--version").strip().removeprefix("ChimeIn ")
         assert home.count(f'AXStaticText = "v{version}"') == 1
         assert "Milestone" not in home
-        assert "Optional Writing → Off" in home and "Sample transcript" not in home
-        assert home.index("Hold to speak:") < home.index("Speech to text ⇄") < home.index("Optional Writing →")
+        assert "AXButton (Writing tools Off" in home and "Sample transcript" not in home
+        assert home.index("Hold to speak:") < home.index("Toggle dictation:") < home.index("(Microphone)")
+        assert home.index("(Microphone)") < home.index("(Speech model)") < home.index("AXButton (Writing tools")
+        assert "AXCheckBox (Live Preview)" in home
         assert "AXButton (Practice)" in home and "AXButton (Finish Setup)" in home
         assert "Tidy up (optional)" not in home and "API key" not in home
         initial = json.loads(prefs.read_text())
         assert initial["onboarding_in_progress"] and not initial["onboarding_completed"]
         assert not any(initial["privacy_consent"].values())
         assert not any(v for v in initial["writing"].values() if isinstance(v, bool))
-        press("Optional Writing →")
+        press("Writing tools")
         wait_for("Smart Organization")
-        press("← Back to Dictation)")
+        press("Dictation)")
         wait_for("Try Sample")
         press("Models)")
         wait_for("850 MB")
-        press("← Back to Dictation)")
+        press("Dictation)")
         wait_for("Try Sample")
         press("Dictionary)")
         wait_for("Add Term")
         press("Privacy)")
-        wait_for("Recheck")
+        wait_for("Recheck Permissions")
         press("Dictation)")
         press("Try Sample)")
         result = wait_for("Sample transcript (60 s)", 30)["tree_markdown"]
@@ -92,16 +95,16 @@ def main():
         assert not (run / "data/connections.json").exists()
         (run / "artifacts/first-dictation.ax.txt").write_text(result)
         press("Finish Setup)")
-        daily = wait_for("AXButton (Dictation Help)")["tree_markdown"]
+        daily = wait_for("AXButton (Show Help)")["tree_markdown"]
         assert "AXButton (Practice)" not in daily and "AXButton (Try Sample)" not in daily
         completed = dict(initial, onboarding_completed=True)
         del completed["onboarding_in_progress"]
         assert json.loads(prefs.read_text()) == completed
-        press("Dictation Help)")
+        press("Show Help)")
         help_view = wait_for("AXButton (Practice)")["tree_markdown"]
         assert help_view.count("AXButton (Practice)") == 1
         press("Hide Help)")
-        assert "AXButton (Practice)" not in wait_for("AXButton (Dictation Help)")["tree_markdown"]
+        assert "AXButton (Practice)" not in wait_for("AXButton (Show Help)")["tree_markdown"]
         assert json.loads(prefs.read_text()) == completed
         (run / "artifacts/daily-dictation.ax.txt").write_text(daily)
         print("First dictation and setup completion passed")

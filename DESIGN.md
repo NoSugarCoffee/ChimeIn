@@ -87,18 +87,32 @@ Never hardcode raw hex values inside UI views; bind every surface, border, text 
 
 ChimeIn displays mixed Chinese and English continuously; font pairing prioritizes clean baseline alignment between CJK glyphs, Latin technical terms, and tabular latency/size figures.
 
+### macOS settings
+
+Use the system sans family with PingFang SC for Chinese. Keep four sizes across all pages and widths:
+
+| Role | Points | Weight |
+|---|---:|---|
+| Page title | 20 | Bold |
+| Row label, body, transcript | 14 | Regular; semibold for the app name |
+| Control, current value, shortcut | 13 | Regular; semibold for the primary action and selected options |
+| Group title, navigation, explanation, footer | 12 | Semibold for titles and navigation; regular for explanations and footer |
+
+Use system monospace on keycaps. Let bilingual text wrap without changing its size. Keep the selected value and the control’s accessible name distinct.
+
+### Other surfaces
+
 - **Display / Headings:** `Plus Jakarta Sans` (fallback: SF Pro Display / Roboto) + `PingFang SC` / `Noto Sans SC`. Weight `700`, tracking `-0.025em`.
 - **UI Body & Dictated Text:** Platform system sans (`SF Pro` on macOS/iOS, `Roboto` on Android, `Inter` on web) + `PingFang SC` / `Noto Sans SC`. Body `14–15px` desktop (`17pt` iOS Dynamic Type, `16sp` Android), line-height `1.55–1.65`.
 - **Metrics, Shortcuts & Model IDs:** `JetBrains Mono` / system monospace with `font-variant-numeric: tabular-nums` (`11.5–12.5px`) strictly for real measurements (`179 ms`, `0.6B`), key bindings (`Left ⇧ Shift`), and status codes—never as decorative styling.
 
 ---
 
-## 5. Shape, Elevation & Motion (Material 3 Expressive)
+## 5. Shape, Elevation & Motion
 
-### Deliberate Shape Contrast
-- **Interactive pills & capsules:** `999px` (full stadium) — floating voice capsule, segmented nav, active sidebar items, switches, primary CTA.
-- **Sheets & window panels:** `20–24px` outer containers, `14–16px` inset tiles and model cards, `6–8px` shortcut keycaps.
-- **Depth:** Combine tonal surface steps + `1px` micro-borders + subtle offset shadows (`0 10px 24px -10px rgba(11, 87, 208, 0.28)` in Light; `0 12px 28px -10px rgba(0, 0, 0, 0.65)` in Dark). Never use zero-offset colored neon glows.
+- **macOS settings:** Use a single canvas and one flat card surface per group. Give panels and selected rail destinations a 12 pt radius. Separate rows with inset 1 pt rules; keep 14 pt horizontal insets, 44 pt minimum row height, 6 pt between heading and panel and 16 pt between groups. No nested sheets, shadows or tinted model panels.
+- **Controls:** Buttons, keycaps and menu triggers have a 7 pt radius and 28 pt height (minimum for menus). Use 11 pt horizontal padding for solid and secondary actions and keycaps, 4 pt for text actions and 8 pt for menus. Only switch tracks and thumbs are fully rounded. Show visible keyboard focus without changing layout.
+- **Other surfaces:** Keep the stadium shape for the floating voice capsule and segmented navigation. Use 20–24 pt sheet corners, 14–16 pt inset tiles, 1 pt borders and subtle offset shadows. Never use zero-offset colored glows.
 
 ### Spring Morphing & Motion Contract
 - **One signature motion:** The floating voice capsule morphs smoothly between states using critically damped spring physics (Material 3 Expressive spatial spring: stiffness ~`380`, damping ~`30`, settling within `220–280 ms`).
@@ -122,11 +136,17 @@ Never steals keyboard focus (`NSWindow` non-activating panel on macOS). Displays
 | **Done (Verified)** | Quiet exit (`~350 ms` fade/shrink) | No intrusive success toast or checkmark popup. Immediately accepts the next shortcut press even mid-exit. |
 | **Failed / Focus Changed** | Non-blocking amber notice + menu bar slot | Preserves draft for 5 minutes without overwriting clipboard; never blocks the next hold-to-talk trigger. |
 
-### 6.2 Settings & "Voice Orca" Architecture
+### 6.2 macOS settings
 
-- **Everyday home:** Start with dictation status, the recording action and editable shortcuts. Follow with microphone, local speech model, Live Preview and the current writing route in one vertical list. Align each label with its current value and action. Let controls wrap at narrow widths. Keep the five labeled destinations and the persistent privacy link. Show a recovery slot only when it has a result.
-- **First use and help:** Keep Try Sample and Practice together during setup. After Finish Setup the only route back is Dictation Help. Keep Practice out of the status menu and navigation rail. Move the cleanup illustration beside its switch in Writing.
-- **Dedicated secondary destinations:** `Models` (catalog, exact byte size, SHA-256 progress, delete), `Writing Tools`, `Personal Dictionary`, `Connections` (BYOK providers & Keychain keys—saving a key transmits nothing), and `Privacy` (always-visible on-device status + per-feature cloud consent switches).
+The ChimeIn mark and five labeled SVG destinations stay visible beside the current page. Start each page with its title on the left and at most one primary action on the right. Place small group headings outside panels. Rows have a left label and optional explanation with the value or control aligned right. Use an SVG chevron for a row that opens another page. Keep the version in the footer and link to Privacy from the other four pages.
+
+Use blue for the primary action, selected navigation, enabled switches, links and keyboard focus. Use neutral secondary ink for status, metadata and values, amber for action needed, red for errors and destructive actions, and teal only for the local-processing mark. Show the active connection and model with a check and label. Use NSH switches, popup selectors with paired chevrons, and menus. Tab traverses enabled controls; Space or Return activates, arrows navigate choices and Escape dismisses.
+
+- **Dictation:** Start or finish dictation from the header. Show results, original text and recoverable drafts only when available. Give each shortcut a keycap row. List the system default and devices under Microphone. List installed speech models only, then a catalog link. Follow with Live Preview and a row opening Writing. Keep Try Sample and Practice together in setup and Help, outside the status menu and navigation rail.
+- **Writing:** Group organization, English proofreading, translation and its language selector. Show the effective route and one row per connection, with selection, editing, testing and deletion in Manage. Keys live in Keychain; saving a key sends nothing.
+- **Dictionary:** Separate built-in and personal terms. Preview imports before committing new entries; show aliases and removal on each saved row.
+- **Models:** Give each model a group with use case, size, license, preview support, scoped test result and installation status. Keep activation and file operations in consistent positions. Distinguish progress, verification, cancellation, failure and retry.
+- **Privacy:** Separate local processing, per-feature cloud text consent, system access and temporary content. Consent defaults off and binds to the active destination. Disable switches and explain why when no cloud connection is selected. Keep both system links visually equivalent.
 
 ---
 

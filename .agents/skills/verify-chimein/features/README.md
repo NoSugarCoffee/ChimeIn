@@ -55,7 +55,7 @@ Keep implementation details out of the map. Name only user paths, stable handles
 ## Features
 
 - [Dictation and floating voice HUD](./dictation-and-hud.md) covers shortcut editing, microphone selection, physical capture, cross-chat safety, sample playback, live preview vs wave HUD capsule, non-blocking recovery slots, model switching from the Dictation tab, and Metal ASR CLI probes.
-- [Writing tools and BYOK connections](./writing-and-byok.md) covers Smart Organization, English Proofreading, Explicit Translation target cycling, adding/selecting/testing/deleting BYOK or local Ollama connections via native modal and Keychain, and offline fallback.
+- [Writing tools and BYOK connections](./writing-and-byok.md) covers Smart Organization, English Proofreading, the Translate to menu, adding/selecting/testing/deleting BYOK or local Ollama connections via native modal and Keychain, and offline fallback.
 - [Personal dictionary](./personal-dictionary.md) covers developer terms, reviewed imports, pagination, adding preferred spellings and aliases via native modal, word-boundary replacement and casing normalization, alias collision protection, removal, and disk persistence.
 - [Models and catalog](./models-and-catalog.md) covers pinned Qwen3-ASR 0.6B and Nemotron 3.5 Streaming 0.6B status, shared cache reuse, acquisition, cancellation, ownership-safe removal, active model switching, and SHA-256 catalog verification.
 - [Privacy and cloud consent](./privacy-and-consent.md) covers fail-closed per-feature cloud text consent, destination fingerprint binding, one-click Revoke All, permission status/recheck, and immediate draft purge.

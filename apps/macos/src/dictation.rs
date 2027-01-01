@@ -138,8 +138,8 @@ pub fn writing_summary(
             s.pick("云端", "Cloud")
         };
         lines.push(format!(
-            "{} → {destination} · {} ({})",
-            connected.join(" + "),
+            "{} · {destination} · {} · {}",
+            connected.join(s.pick("、", ", ")),
             c.name,
             c.model
         ));
@@ -157,7 +157,7 @@ pub fn writing_summary(
         } else {
             s.pick("请检查隐私授权", "Check consent in Privacy")
         };
-        lines.push(format!("{} · {action}", missing.join(" + ")));
+        lines.push(format!("{} · {action}", missing.join(s.pick("、", ", "))));
     }
     lines.join("\n")
 }
@@ -377,9 +377,9 @@ mod tests {
         assert!(mixed.contains("dictionary stays local"));
         assert!(mixed.contains("Organize on this Mac"));
         assert!(mixed.contains("Proofread · Check consent"));
-        assert!(mixed.contains("Translate on request → Cloud · Example"));
+        assert!(mixed.contains("Translate on request · Cloud · Example"));
         consent.set_feature_consent(ConsentFeature::ProofreadEn, true, &conn);
-        assert!(summary(&writing, Some(&conn), &consent).contains("Organize + Proofread"));
+        assert!(summary(&writing, Some(&conn), &consent).contains("Organize, Proofread"));
         conn.model = "changed".into();
         assert!(!summary(&writing, Some(&conn), &consent).contains("Cloud"));
         conn.base_url = "http://127.0.0.1:11434/v1".into();

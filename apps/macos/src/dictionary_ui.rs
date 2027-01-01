@@ -1,6 +1,8 @@
+use crate::settings::*;
 use crate::{mac, send, Message, Palette, Strings, UiText};
-use chimein_core::dictionary::{ImportPreview, PersonalDictionary, RowStatus, MAX_FILE_BYTES};
-use nsh_base::button;
+use chimein_core::dictionary::{
+    DictionaryEntry, ImportPreview, PersonalDictionary, RowStatus, MAX_FILE_BYTES,
+};
 use nsh_core::prelude::*;
 use std::{
     fs::File,
@@ -34,7 +36,8 @@ fn read_preview(dict: &PersonalDictionary, path: &Path) -> anyhow::Result<Import
 
 #[derive(Clone, Copy)]
 pub struct Panel {
-    saved: Signal<PersonalDictionary>,
+    entries: Signal<Vec<DictionaryEntry>>,
+    developer_enabled: Signal<bool>,
     pending: Signal<Option<Arc<ImportPreview>>>,
     notice: Signal<UiText>,
     page: Signal<usize>,
@@ -53,8 +56,10 @@ impl Panel {
                 .into()
             })
         };
+        let dict = dict.unwrap_or_default();
         Self {
-            saved: signal(dict.unwrap_or_default()),
+            entries: signal(dict.entries),
+            developer_enabled: signal(dict.developer_enabled),
             pending: signal(None),
             notice: signal(notice),
             page: signal(0),
@@ -113,7 +118,13 @@ impl Panel {
         }
         if path.is_some_and(|p| dict.commit(p, next).is_ok()) {
             self.pending.set(None);
-            self.saved.set(dict.clone());
+            self.developer_enabled.set(dict.developer_enabled);
+            if self
+                .entries
+                .with_untracked(|entries| *entries != dict.entries)
+            {
+                self.entries.set(dict.entries.clone());
+            }
             self.page.set(0);
         } else {
             self.notice.set(UiText::new(|s| s.pick(
@@ -124,27 +135,40 @@ impl Panel {
     }
 
     pub fn render(self, s: Strings, pal: Palette) -> impl IntoElement {
-        let dict = self.saved.get();
         let pending = self.pending.get();
-        let page = self.page.get();
+        let index = self.page.get();
         let notice = self.notice.get();
-        let mut card = view()
-            .rounded_2xl()
-            .p_4()
-            .bg(rgb(pal.surface_card))
-            .border_1()
-            .border_color(rgb(pal.border_card))
-            .gap_3();
+        let add = if let Some(preview) = &pending {
+            action(
+                pal,
+                Primary,
+                s.pick("导入新词", "Import new terms"),
+                || send(Message::Dictionary(Action::Confirm)),
+            )
+            .disabled(preview.count(RowStatus::New) == 0)
+        } else {
+            action(pal, Primary, s.add_term_btn(), || {
+                send(Message::OpenDictionaryEditor)
+            })
+        };
+        let mut content = page(pal, s.dictionary_tab(), add);
         if !notice.render(s).is_empty() {
-            card = card.child(
-                text(notice.render(s).to_owned())
-                    .text_size(px(12.))
-                    .text_color(rgb(pal.status_error)),
+            content = content.child(
+                note(pal, notice.render(s).to_owned())
+                    .text_color(rgb(pal.status_error))
+                    .accessibility_live_region(|| nsh_core::LiveRegion::Polite),
             );
         }
+        let privacy = s.pick(
+                "仅在定稿时校正，不改变识别或实时预览。授权时可发送校正后的文字，词典留在本机。",
+                "Corrections apply to final text only. Recognition and live previews stay unchanged. Authorized tools may receive corrected text. Your dictionary stays on this Mac.",
+            );
+        let mut rows = panel(pal);
         let total;
+        let section;
         if let Some(p) = pending {
             use RowStatus::*;
+            section = s.pick("预览导入", "Preview import");
             total = p.rows.len();
             let [new, duplicate, conflict, invalid] =
                 [New, Duplicate, Conflict, Invalid].map(|k| p.count(k));
@@ -153,199 +177,111 @@ impl Panel {
             } else {
                 format!("{new} new · {duplicate} duplicate · {conflict} conflicting · {invalid} invalid")
             };
-            let mut actions = view().flex_row().flex_wrap().gap_2();
-            if new > 0 {
-                actions = actions.child(pill(
-                    s.pick("导入新词", "Import new terms"),
-                    pal,
-                    true,
-                    || send(Message::Dictionary(Action::Confirm)),
-                ));
-            }
             let policy = s.pick(
                 "只添加新词。已有词条和先出现的有效行优先。其余行将跳过。",
                 "Only new terms will be added. Existing entries and earlier valid rows win. All other rows are skipped.",
             );
-            card = card
-                .child(heading(s.pick("预览导入", "Preview import"), pal))
-                .child(note(summary, pal))
-                .child(note(policy, pal))
-                .child(
-                    actions.child(pill(s.pick("取消", "Cancel"), pal, false, || {
-                        send(Message::Dictionary(Action::Cancel))
-                    })),
-                );
-            for (n, line, status) in p.rows.iter().skip(page * PAGE).take(PAGE) {
-                let label = match status {
+            rows = rows.child(row(
+                detail(pal, summary, policy),
+                action(pal, Secondary, s.pick("取消", "Cancel"), || {
+                    send(Message::Dictionary(Action::Cancel))
+                }),
+            ));
+            for (n, line, status) in p.rows.iter().skip(index * PAGE).take(PAGE) {
+                let label_text = match status {
                     New => s.pick("新增", "New"),
                     Duplicate => s.pick("重复", "Duplicate"),
                     Conflict => s.pick("冲突", "Conflict"),
                     Invalid => s.pick("无效", "Invalid"),
                 };
-                card = card.child(note(format!("{n}  ·  {label}   {line}"), pal));
+                rows = rows.child(divider(pal)).child(row(
+                    label(pal, format!("{n}  ·  {line}")),
+                    value(pal, label_text),
+                ));
             }
         } else {
-            total = dict.entries.len();
-            let enabled = dict.developer_enabled;
-            let title = s.pick("开发术语", "Developer terms");
-            let state = if enabled {
-                s.pick("已开启", "On")
-            } else {
-                s.pick("已关闭", "Off")
-            };
-            let action = if enabled {
-                s.pick("关闭", "Disable")
-            } else {
-                s.pick("开启", "Enable")
-            };
+            let entries = self.entries.get();
+            total = entries.len();
+            section = s.pick("个人词条", "Personal terms");
             let description = s.pick(
                 "40 个本地词条，含 Claude Code、Codex、GitHub 和 VS Code。个人词条优先。",
                 "40 local terms including Claude Code, Codex, GitHub and VS Code. Personal terms take priority.",
             );
-            let privacy = s.pick(
-                "仅在定稿时校正，不改变识别或实时预览。授权时可发送校正后的文字，词典留在本机。",
-                "Corrections apply to final text only. Recognition and live previews stay unchanged. Authorized tools may receive corrected text. Your dictionary stays on this Mac.",
-            );
+
             let format = s.pick(
                 "UTF-8 文本每行一词，或 TSV 两列（首选拼写、逗号分隔的别名）。可先预览。",
                 "Preview UTF-8 text with one term per line, or TSV with a spelling and comma-separated aliases.",
             );
-            let pack = view()
-                .rounded_xl()
-                .p_3()
-                .gap_2()
-                .bg(rgb(pal.surface_container_high))
-                .child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .flex_wrap()
-                        .justify_between()
-                        .gap_2()
-                        .child(heading(format!("{title}  ·  {state}"), pal))
-                        .child(pill(action, pal, !enabled, || {
-                            send(Message::Dictionary(Action::Toggle))
-                        })),
-                )
-                .child(note(description, pal));
-            let personal = view()
-                .flex_row()
-                .items_center()
-                .flex_wrap()
-                .gap_2()
-                .justify_between()
-                .child(heading(
-                    format!("{}  ·  {total}", s.pick("个人词典", "Personal Dictionary")),
+            let title = s.pick("开发术语", "Developer terms");
+            content = content.child(group(
+                pal,
+                s.pick("内置词条", "Built-in terms"),
+                panel(pal).child(row(
+                    detail(pal, title, description),
+                    toggle(
+                        pal,
+                        title,
+                        move || self.developer_enabled.get(),
+                        || false,
+                        || send(Message::Dictionary(Action::Toggle)),
+                    ),
+                )),
+            ));
+            let count = if s.is_zh() {
+                format!("{total} 个词条")
+            } else if total == 1 {
+                "1 term".into()
+            } else {
+                format!("{total} terms")
+            };
+            rows = rows.child(row(
+                detail(pal, count, format),
+                action(
                     pal,
-                ))
-                .child(
-                    view()
-                        .flex_row()
-                        .flex_wrap()
-                        .gap_2()
-                        .child(pill(
-                            s.pick("导入…", "Import…"),
-                            pal,
-                            false,
-                            move || mac::dialogs::choose_dictionary(s.is_zh()),
-                        ))
-                        .child(pill(s.add_term_btn(), pal, true, || {
-                            send(Message::OpenDictionaryEditor)
-                        })),
-                );
-            card = card
-                .child(pack)
-                .child(note(privacy, pal))
-                .child(personal)
-                .child(note(format, pal));
-            for e in dict.entries.into_iter().skip(page * PAGE).take(PAGE) {
+                    Secondary,
+                    s.pick("导入…", "Import…"),
+                    move || mac::dialogs::choose_dictionary(s.is_zh()),
+                ),
+            ));
+            for e in entries.into_iter().skip(index * PAGE).take(PAGE) {
                 let aliases = if e.aliases.is_empty() {
                     s.pick("仅校正大小写", "Casing only").to_owned()
                 } else {
                     format!("{} {}", s.pick("别名：", "Aliases:"), e.aliases.join(", "))
                 };
                 let id = e.id;
-                card = card.child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .gap_2()
-                        .rounded_xl()
-                        .p_3()
-                        .bg(rgb(pal.surface_card_elevated))
-                        .child(
-                            view()
-                                .flex_1()
-                                .gap_1()
-                                .child(heading(e.preferred, pal))
-                                .child(note(aliases, pal)),
-                        )
-                        .child(pill(s.pick("移除", "Remove"), pal, false, move || {
-                            send(Message::Dictionary(Action::Remove(id.clone())))
-                        })),
-                );
+                rows = rows.child(divider(pal)).child(row(
+                    detail(pal, e.preferred, aliases),
+                    action(pal, Danger, s.pick("移除", "Remove"), move || {
+                        send(Message::Dictionary(Action::Remove(id.clone())))
+                    }),
+                ));
             }
         }
         if total > PAGE {
             let pages = total.div_ceil(PAGE);
-            let mut row = view().flex_row().items_center().gap_2().flex_wrap();
-            if page > 0 {
-                row = row.child(pill(
-                    s.pick("上一页", "Previous"),
-                    pal,
-                    false,
-                    move || self.page.set(page - 1),
-                ));
-            }
-            row = row.child(note(format!("{} / {pages}", page + 1), pal));
-            if page + 1 < pages {
-                row = row.child(pill(s.pick("下一页", "Next"), pal, false, move || {
-                    self.page.set(page + 1)
-                }));
-            }
-            card = card.child(row);
+            let controls = actions()
+                .child(
+                    action(pal, Secondary, s.pick("上一页", "Previous"), move || {
+                        self.page.set(index.saturating_sub(1))
+                    })
+                    .disabled(index == 0),
+                )
+                .child(
+                    action(pal, Secondary, s.pick("下一页", "Next"), move || {
+                        self.page.set(index + 1)
+                    })
+                    .disabled(index + 1 == pages),
+                );
+            rows = rows.child(divider(pal)).child(row(
+                value(pal, format!("{} / {pages}", index + 1)),
+                controls,
+            ));
         }
-        scroll().flex_1().child(card)
-    }
-}
-
-fn heading(label: impl Into<String>, pal: Palette) -> impl IntoElement {
-    text(label.into())
-        .text_size(px(14.5))
-        .font_weight(FontWeight::BOLD)
-        .text_color(rgb(pal.text_primary))
-}
-
-fn note(label: impl Into<String>, pal: Palette) -> impl IntoElement {
-    text(label.into())
-        .text_size(px(12.5))
-        .text_color(rgb(pal.text_secondary))
-}
-
-fn pill(
-    label: &'static str,
-    pal: Palette,
-    primary: bool,
-    click: impl Fn() + 'static,
-) -> impl IntoElement {
-    button()
-        .on_press(click)
-        .px_3()
-        .py_2()
-        .rounded_full()
-        .bg(rgb(if primary {
-            pal.accent_primary
-        } else {
-            pal.accent_tonal
-        }))
-        .child(
-            text(label)
-                .text_size(px(12.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(rgb(if primary {
-                    pal.accent_on_primary
-                } else {
-                    pal.accent_on_tonal
-                })),
+        scroll().flex_1().child(
+            content
+                .child(group(pal, section, rows))
+                .child(note(pal, privacy)),
         )
+    }
 }

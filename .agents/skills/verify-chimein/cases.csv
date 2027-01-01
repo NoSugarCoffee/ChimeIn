@@ -1,23 +1,23 @@
 id,feature,gate,fixture,action,expect
 U001,window-close-hide-reopen,M114,Ready,Click the red close control on Settings,"Settings leaves list_windows, kill -0 on the owned PID succeeds and status menu remains"
 U002,window-navigation,M88,Ready,Open Privacy then press the left Dictation button,Shortcut and routing rows return with Dictation selected
-U003,window-navigation,M88,Ready,Press Writing on the left rail,"Show Smart Organization, connections and + Add Connection"
-U004,dict-empty-state,M117,Ready,Press Dictionary on the left rail,"Show Personal Dictionary, + Add Term and UTF-8 guidance"
+U003,window-navigation,M88,Ready,Press Writing on the left rail,"Show Smart Organization, connections and Add Connection"
+U004,dict-empty-state,M117,Ready,Press Dictionary on the left rail,"Show Personal terms, Add Term and UTF-8 guidance"
 U005,models-catalog-display,M55,Ready,Press Models on the left rail,"Qwen 850 MB Apache-2.0 and Nemotron 751 MB NVIDIA Open Model, correct origins, Live Preview only for Nemotron, 33 vs 14 of 39 English words scoped to the two-speaker 20-sentence test"
-U006,window-navigation,M88,Ready,Press Privacy on the left rail without using the footer,"Audio stays on this Mac, Recheck and Clear Drafts appear"
-U007,privacy-audio-local-banner,M88,Ready,From each other page press Privacy & Cloud Consent →,Privacy becomes selected with microphone and Accessibility rows
-U008,dictation-model-switch,M88,Ready,In Dictation click Speech to text ⇄ on Qwen,"Wait for new Nemotron loaded line and Ready, verify selected_model_id and Live remains off"
-U009,dictation-model-switch,M88,Ready,"Click Speech to switch to Nemotron, wait for Ready, then click again","New Qwen load, Qwen ID on disk and Live off"
-U010,dictation-model-switch,M109,Batch,Click the Qwen Speech row with Nemotron absent,"Models opens, missing status, Qwen still selected and zero downloads"
-U011,window-navigation,M88,Ready,Click the Optional Writing → row without using rail,Writing becomes selected with all three switches
-U012,dictation-sample-live,M57,Ready,Click Live Preview Off then Try Sample after Ready,"On, Nemotron loaded, persisted live_preview true and at least one real partial before final"
+U006,window-navigation,M88,Ready,Press Privacy on the left rail without using the footer,"Audio stays on this Mac, Recheck Permissions and Clear Drafts appear"
+U007,privacy-audio-local-banner,M88,Ready,From each other page press Privacy and Cloud Consent,Privacy becomes selected with microphone and Accessibility rows
+U008,dictation-model-switch,M88,Ready,With Qwen active choose Nemotron from Speech model,"Wait for new Nemotron loaded line and Ready, verify selected_model_id and Live remains off"
+U009,dictation-model-switch,M88,Ready,"Choose Nemotron from Speech model, wait for Ready, then choose Qwen","New Qwen load, Qwen ID on disk and Live off"
+U010,dictation-model-switch,M109,Batch,With only Qwen installed verify Nemotron is absent from Speech model then choose Compare and Download Models…,"Models opens, missing status, Qwen still selected and zero downloads"
+U011,window-navigation,M88,Ready,Click the Writing tools row without using rail,Writing becomes selected with all three switches
+U012,dictation-sample-live,M57,Ready,Turn on Live Preview then Try Sample after Ready,"On, Nemotron loaded, persisted live_preview true and at least one real partial before final"
 U013,dictation-sample-live,M57,Ready,Select Nemotron via Models then enable Live Preview in Dictation,On persists and no second load for the same engine
-U014,dictation-sample-live,M109,Batch,Click Live Preview Off without Nemotron installed,"Models opens with 751 MB prompt, no transfer or preference change"
-U015,dictation-sample-live,M57,Ready,Enable Live Preview then click On,"Off persists, Qwen loads and Nemotron file remains"
+U014,dictation-sample-live,M109,Batch,Turn on Live Preview without Nemotron installed,"Models opens with 751 MB prompt, no transfer or preference change"
+U015,dictation-sample-live,M57,Ready,Enable Live Preview then turn it off,"Off persists, Qwen loads and Nemotron file remains"
 U016,dictation-sample-live,M109,Managed,"Enable Live Preview, remove managed Qwen and turn preview off","Off persists, Nemotron stays usable without fetching Qwen"
-U017,dictation-device,M88,Devices,Click System default in Microphone,First enumerated device name and ID match saved microphone_id
-U018,dictation-device,M88,Devices,Click first device then dictate using only the second input,Label and ID match second device and only its signal drives the meter and result
-U019,dictation-device,M88,Devices,Click through last device then repeat after disconnecting the selected one,"Both wrap to System default, null ID survives relaunch"
+U017,dictation-device,M88,Devices,Choose the first named device from Microphone,First enumerated device name and ID match saved microphone_id
+U018,dictation-device,M88,Devices,Choose the second device from Microphone then dictate using only that input,Label and ID match second device and only its signal drives the meter and result
+U019,dictation-device,M88,Devices,Choose System default after the last device and again after disconnecting a selected device,"Both show System default, null ID survives relaunch"
 U020,dictation-device,M88,Devices,Launch without available inputs and press Microphone,"No invalid ID, UI remains responsive, Start reports unavailable"
 U021,dictation-sample-wave,M54,Ready,Click Try Sample on Qwen and capture HUD immediately,Seven bars and exact bundled transcript under Sample transcript (60 s) with Copy and Dismiss
 U022,dictation-sample-live,M69,Ready,"Enable Live Preview, wait for Ready, click Try Sample and capture several frames","Three compact bars, actual changing words before release and nonempty final, no batch reload"
@@ -29,10 +29,10 @@ U027,dictation-record,M68,Ready,Start Try Sample and press Finish after three se
 U028,dictation-record,M68,Ready,Press Cancel during Try Sample with a prior result,"Cancelled, no new result, prior entry intact and next sample starts"
 U029,dictation-record,M110,Delayed,Click Cancel on the main panel during Transcribing before submission,"Cancelled, delayed callback creates no result or write"
 U030,dictation-record,M110,Delayed,Click Cancel after host dispatch and before receipt,"Verifying or pending receipt, no rollback claim and no second attempt"
-U031,dictation-record,M54,Missing,Inspect Start and press Download Speech Model before any installation,"Start disabled, no Try Sample or Compare & Download More Models link, Models opens with no transfer or permission prompt"
+U031,dictation-record,M54,Missing,Inspect Start and press Download Speech Model before any installation,"Start disabled, no Try Sample and Speech model lists only Compare and Download Models…, Models opens with no transfer or permission prompt"
 U032,dictation-record,M68,Delayed,Press Finish again during finalization,"Transcribing control disabled, one final at most"
 U033,dictation-record,M88,Playing,"Attempt Practice during playback, repeat in Missing fixture",Disabled each time and no practice window
-U034,dictation-record,M88,Playing,Press Speech while playing,"Disabled, unchanged model and no new load"
+U034,dictation-record,M88,Playing,Press Speech model while playing,"Disabled, unchanged model and no new load"
 U035,dictation-record,M88,Playing,Press Live Preview while playing,"Disabled, flag and routing unchanged"
 U036,dictation-record,M88,Playing,Press Microphone while playing,"Disabled, device ID unchanged"
 U037,dictation-record,M88,Playing,Press Hold while playing,"Disabled, no recorder appears"
@@ -123,28 +123,28 @@ U121,window-close-hide-reopen,M114,Ready,Close Settings then choose Open ChimeIn
 U122,window-close-hide-reopen,M114,Ready,With status menu open use Command+comma,"Settings gains focus, no duplicate window"
 U123,window-close-hide-reopen,M60,Dual,Start another recording then select Quit ChimeIn,"App and owned worker exit, scratch and slots absent after relaunch"
 U124,window-close-hide-reopen,M60,Dual,With status menu open press Command+Q then relaunch,"Same purge and exit as explicit Quit, sentinel intact"
-U125,writing-toggles,M115,Writing,Click Smart Organization Off without a connection,"Organize on this Mac, On and only smart_organization true after relaunch"
-U126,writing-toggles,M115,Writing,Turn Smart Organization on then click On,Off and smart_organization false after relaunch
-U127,writing-toggles,M115,Writing,Click English Grammar Proofreading Off,On and only english_proofread true after relaunch
-U128,writing-toggles,M115,Writing,Enable English Grammar Proofreading then click On,Off and english_proofread false after relaunch
-U129,writing-toggles,M116,Writing,Click Explicit Translation Off,On and only explicit_translation true after relaunch
-U130,writing-toggles,M116,Writing,Enable Explicit Translation then click On,Off and explicit_translation false after relaunch
-U131,writing-translate-target,M116,Writing,Click English target,Simplified Chinese in pill and writing.translation_target
-U132,writing-translate-target,M116,Writing,Click through to Simplified Chinese then click it,Japanese in pill and writing.translation_target
-U133,writing-translate-target,M116,Writing,Click through to Japanese then click it,English restored in pill and JSON after relaunch
-U134,writing-add-connection,M118,Writing,Click + Add Connection,"Native window has Name, Provider, Base URL, Model, masked API Key, Save and Cancel"
-U135,writing-select-test-delete,M118,Local,Click Selected on the first row,"Use shown, null active_connection_id"
-U136,writing-select-test-delete,M118,Local,Deselect A then click Use,"Selected shown, active_connection_id equals A"
-U137,writing-select-test-delete,M118,Remote,With A authorized add B then click Use on B,"B active, previous grants and binding cleared, no text sent"
-U138,writing-select-test-delete,M118,Remote,Click Selected on authorized A,"No active destination, three permissions off and binding cleared"
-U139,writing-select-test-delete,M118,Local,Click Test with fixture listening,"Row name, latency, reachable and OK shown, consent unchanged"
-U140,writing-select-test-delete,M118,Local,Stop fixture then click Test,"Named connection error, no new authorization"
-U141,writing-select-test-delete,M118,Local,"Add CanaryTerm with CanaryAlias, make a sample result then click Test","Exactly one fixed OK request, no draft, clipboard or dictionary bytes"
-U142,writing-select-test-delete,M118,Local,Click Edit on A,"Exact saved public values, blank masked field"
-U143,writing-select-test-delete,M118,Local,Click Delete on only row A,"Card absent, empty connections and null active ID on disk"
+U125,writing-toggles,M115,Writing,Turn on Smart Organization without a connection,"Organize on this Mac, On and only smart_organization true after relaunch"
+U126,writing-toggles,M115,Writing,Turn Smart Organization on then turn it off,Off and smart_organization false after relaunch
+U127,writing-toggles,M115,Writing,Turn on English Proofreading,On and only english_proofread true after relaunch
+U128,writing-toggles,M115,Writing,Enable English Proofreading then turn it off,Off and english_proofread false after relaunch
+U129,writing-toggles,M116,Writing,Turn on Translate on request,On and only explicit_translation true after relaunch
+U130,writing-toggles,M116,Writing,Enable Translate on request then turn it off,Off and explicit_translation false after relaunch
+U131,writing-translate-target,M116,Writing,Choose Simplified Chinese from Translate to,Simplified Chinese in menu and writing.translation_target
+U132,writing-translate-target,M116,Writing,Choose Japanese from Translate to,Japanese in menu and writing.translation_target
+U133,writing-translate-target,M116,Writing,Choose English from Translate to,English restored in menu and JSON after relaunch
+U134,writing-add-connection,M118,Writing,Click Add Connection,"Native window has Name, Provider, Base URL, Model, masked API Key, Save and Cancel"
+U135,writing-select-test-delete,M118,Local,Choose Stop Using from Manage… on the first row,"Use shown, null active_connection_id"
+U136,writing-select-test-delete,M118,Local,Deselect A then choose Use from Manage…,"Active checkmark shown, active_connection_id equals A"
+U137,writing-select-test-delete,M118,Remote,With A authorized add B then choose Use from Manage… on B,"B active, previous grants and binding cleared, no text sent"
+U138,writing-select-test-delete,M118,Remote,Choose Stop Using from Manage… on authorized A,"No active destination, three permissions off and binding cleared"
+U139,writing-select-test-delete,M118,Local,Choose Test from Manage… with fixture listening,"Row name, latency, reachable and OK shown, consent unchanged"
+U140,writing-select-test-delete,M118,Local,Stop fixture then choose Test from Manage…,"Named connection error, no new authorization"
+U141,writing-select-test-delete,M118,Local,"Add CanaryTerm with CanaryAlias, make a sample result then choose Test from Manage…","Exactly one fixed OK request, no draft, clipboard or dictionary bytes"
+U142,writing-select-test-delete,M118,Local,Choose Edit… from Manage… on A,"Exact saved public values, blank masked field"
+U143,writing-select-test-delete,M118,Local,Choose Delete from Manage… on only row A,"Row absent, empty connections and null active ID on disk"
 U144,writing-select-test-delete,M118,Remote,Delete authorized A with saved placeholder,"No row, no account, no grants or fingerprint after relaunch"
 U145,writing-select-test-delete,M118,Remote,"Add B, keep A authorized and delete B","Only B and its account disappear, A stays authorized"
-U146,writing-select-test-delete,M118,Local,"Add eight named profiles A1 to A8, scroll down and Edit A8",Last row reachable and editor names A8 only
+U146,writing-select-test-delete,M118,Local,"Add eight named profiles A1 to A8, scroll down and choose Edit… from Manage… on A8",Last row reachable and editor names A8 only
 U147,writing-add-connection,M118,Writing,In Add enter Name with surrounding spaces around Cedar and save with local fixture values,Row and JSON name exactly Cedar
 U148,writing-add-connection,M118,Writing,In Add replace Base URL with fixture loopback URL and Save,"Matching URL on row, in JSON and Edit"
 U149,writing-add-connection,M118,Writing,In Add set Model to cedar-2 then Save,"Matching model on row, in JSON and Edit"
@@ -155,7 +155,7 @@ U153,writing-add-connection,M118,Guest,Fill A with synthetic key in secure field
 U154,writing-add-connection,M118,Guest,"Test keyed A, edit it leaving Key blank, Save and Test again",Stub reports key_present and no key change for the single A account
 U155,writing-add-connection,M118,Guest,"Test keyed A, change to second synthetic key via Edit then Save and Test again","Stub reports key_present and key_changed, one account for A"
 U156,writing-add-connection,M118,Writing,Start the local stub then save the first local fixture connection,"One selected profile, five public fields, no consent or key, zero requests"
-U157,writing-add-connection,M118,Writing,"Explicitly choose Local Ollama and loopback address, save and inspect Privacy","Local on all three rows, no remote egress"
+U157,writing-add-connection,M118,Writing,"Explicitly choose Local Ollama and loopback address, save and inspect Privacy","Loopback explanation and three disabled switches, no remote egress"
 U158,writing-add-connection,M118,Writing,"Try blank name, blank model and malformed URL separately on Save","Validation error each time, no new row or orphan account"
 U159,writing-add-connection,M118,Writing,Choose Local Ollama with https://invalid.example then Save,Rejected as non-loopback with no row
 U160,writing-add-connection,M118,Fault,"Reject guest Keychain writes, submit a valid keyed profile then click OK","Save Failed and Cannot save to Keychain, no profile added"
@@ -165,7 +165,7 @@ U163,privacy-consent-grant-revoke,M118,Remote,Enable organizer then change only 
 U164,privacy-consent-grant-revoke,M118,Remote,"Rename authorized A without changing endpoint, provider or model","Same ID and fingerprint, prior authorization unchanged"
 U165,writing-add-connection,M118,Writing,Fill Add with local fixture values then Cancel,"No card, account or file change"
 U166,writing-add-connection,M118,Remote,"Edit keyed A, change URL and placeholder then Cancel","Original account, public fields, selection and grants untouched"
-U167,dict-add-modal,M117,Dictionary,Click + Add Term,"Native sheet has Preferred, Aliases, Add and Cancel"
+U167,dict-add-modal,M117,Dictionary,Click Add Term,"Native sheet has Preferred, Aliases, Add and Cancel"
 U168,dict-add-modal,M117,Dictionary,Enter Lisa in Preferred and save,Exact case in row and preferred field
 U169,dict-add-modal,M117,Dictionary,Enter Lisa and alias Lysa then Add,One alias Lysa in UI and JSON
 U170,dict-add-modal,M117,Dictionary,Add Lisa with Aliases blank,Empty array and casing-only hint
@@ -180,9 +180,9 @@ U178,dict-remove,M117,Dictionary,Add Lisa then click Remove on the only row,Pers
 U179,dict-remove,M117,Dictionary,"Add Lisa and Cedar, remove Cedar then relaunch","Only Lisa remains, deleted alias no longer applied"
 U180,dict-remove,M117,Dictionary,"Add terms T01 through T12, scroll and remove T12",First eleven entries remain in order
 U181,models-switch-active,M86,Ready,Click Use Model on Nemotron then on Qwen after Ready,"New load log and Active swap each time, selected_model_id survives relaunch"
-U182,models-switch-active,M86,Batch,From Dictation choose Compare & Download More Models → and inspect absent Nemotron,"Download available and Use Model absent for missing weights, no automatic download, Qwen still usable"
-U183,models-switch-active,M86,Ready,Attempt Active while idle,"Disabled, no new load or change to engine ID"
-U184,models-switch-active,M86,Playing,Open Models and try both Use Model and Active,Neither changes engine during playback
+U182,models-switch-active,M86,Batch,From Speech model choose Compare and Download Models… and inspect absent Nemotron,"Download available and Use Model absent for missing weights, no automatic download, Qwen still usable"
+U183,models-switch-active,M86,Ready,Inspect Active while idle,"Static checkmark, no new load or change to engine ID"
+U184,models-switch-active,M86,Playing,Open Models during playback,Use Model disabled and Active checkmark unchanged
 U185,models-acquisition,M107,Missing,Click Download on Qwen and wait for completion,"Progress reaches full byte count, verified managed file and Ready after load"
 U186,models-acquisition,M84,Managed,Redownload installed Qwen with a corrupted final chunk,"Prior verified bytes preserved, error and no partial activation"
 U187,models-acquisition,M85,Managed,Start a transfer and click Cancel on its card midstream,"Progress clears, no part file or replacement, retry possible"
@@ -192,31 +192,31 @@ U190,models-acquisition,M84,Managed,Remove managed inactive model,"Only its owne
 U191,models-acquisition,M84,Ready,Inspect both cards with shared cache only,"Remove absent, Installed · Shared local cache and Redownload visible"
 U192,models-acquisition,M85,Managed,Click Remove on active model and relaunch,"No false Ready without valid bytes, shared files untouched"
 U193,models-acquisition,M85,Managed,During a sample inspect Remove on managed cards,"Remove disabled, no files removed"
-U194,privacy-consent-fail-closed,M118,Ready,In Privacy click No Cloud for Smart Organization,"No authorization, no bound ID or fingerprint, row still No Cloud"
-U195,privacy-consent-fail-closed,M118,Local,Open Privacy and click Local for Smart Organization,"Local persists, all cloud flags remain false"
-U196,privacy-consent-grant-revoke,M118,Remote,Revoke All then click Off (Local) for Smart Organization,"Only allow_organize true, exact A ID and fingerprint, row Authorized"
-U197,privacy-consent-grant-revoke,M118,Remote,With all three on click Authorized for Smart Organization,"Only this flag turns off after restart, two others stay authorized"
-U198,privacy-consent-fail-closed,M118,Ready,In Privacy click No Cloud for English Proofreading,"No authorization, no bound ID or fingerprint, row still No Cloud"
-U199,privacy-consent-fail-closed,M118,Local,Open Privacy and click Local for English Proofreading,"Local persists, all cloud flags remain false"
-U200,privacy-consent-grant-revoke,M118,Remote,Revoke All then click Off (Local) for English Proofreading,"Only allow_proofread_en true, exact A ID and fingerprint, row Authorized"
-U201,privacy-consent-grant-revoke,M118,Remote,With all three on click Authorized for English Proofreading,"Only this flag turns off after restart, two others stay authorized"
-U202,privacy-consent-fail-closed,M118,Ready,In Privacy click No Cloud for Explicit Translation,"No authorization, no bound ID or fingerprint, row still No Cloud"
-U203,privacy-consent-fail-closed,M118,Local,Open Privacy and click Local for Explicit Translation,"Local persists, all cloud flags remain false"
-U204,privacy-consent-grant-revoke,M118,Remote,Revoke All then click Off (Local) for Explicit Translation,"Only allow_translate true, exact A ID and fingerprint, row Authorized"
-U205,privacy-consent-grant-revoke,M118,Remote,With all three on click Authorized for Explicit Translation,"Only this flag turns off after restart, two others stay authorized"
+U194,privacy-consent-fail-closed,M118,Ready,In Privacy inspect the disabled switch for Smart Organization,"No authorization, no bound ID or fingerprint, switch off with missing connection guidance"
+U195,privacy-consent-fail-closed,M118,Local,In Privacy inspect the disabled loopback switch for Smart Organization,"Loopback explanation remains, all cloud flags remain false"
+U196,privacy-consent-grant-revoke,M118,Remote,Revoke All then turn on Smart Organization,"Only allow_organize true, exact A ID and fingerprint, switch value 1"
+U197,privacy-consent-grant-revoke,M118,Remote,With all three on turn off Smart Organization,"Only this flag turns off after restart, two others stay authorized"
+U198,privacy-consent-fail-closed,M118,Ready,In Privacy inspect the disabled switch for English Proofreading,"No authorization, no bound ID or fingerprint, switch off with missing connection guidance"
+U199,privacy-consent-fail-closed,M118,Local,In Privacy inspect the disabled loopback switch for English Proofreading,"Loopback explanation remains, all cloud flags remain false"
+U200,privacy-consent-grant-revoke,M118,Remote,Revoke All then turn on English Proofreading,"Only allow_proofread_en true, exact A ID and fingerprint, switch value 1"
+U201,privacy-consent-grant-revoke,M118,Remote,With all three on turn off English Proofreading,"Only this flag turns off after restart, two others stay authorized"
+U202,privacy-consent-fail-closed,M118,Ready,In Privacy inspect the disabled switch for Translate on request,"No authorization, no bound ID or fingerprint, switch off with missing connection guidance"
+U203,privacy-consent-fail-closed,M118,Local,In Privacy inspect the disabled loopback switch for Translate on request,"Loopback explanation remains, all cloud flags remain false"
+U204,privacy-consent-grant-revoke,M118,Remote,Revoke All then turn on Translate on request,"Only allow_translate true, exact A ID and fingerprint, switch value 1"
+U205,privacy-consent-grant-revoke,M118,Remote,With all three on turn off Translate on request,"Only this flag turns off after restart, two others stay authorized"
 U206,privacy-consent-grant-revoke,M118,Remote,Click Revoke All with three active grants then relaunch,"All flags false, binding null, no new request on dictation"
 U207,privacy-consent-grant-revoke,M118,Ready,Click Revoke All twice without grants,"No new selection, all flags remain false"
 U208,privacy-permissions-recheck,M112,Grants,Click Open Settings in microphone row,Microphone privacy pane opens without starting recording
 U209,privacy-permissions-recheck,M112,Grants,Click Open Accessibility in Accessibility row,Accessibility pane opens without changing any grant
-U210,privacy-permissions-recheck,M112,Grants,"Compare rows to guest grants, change one in guest then click Recheck","Both states match new grants, fresh guidance and no prompt or automatic recording"
+U210,privacy-permissions-recheck,M112,Grants,"Compare rows to guest grants, change one in guest then click Recheck Permissions","Both states match new grants, fresh guidance and no prompt or automatic recording"
 U211,privacy-clear-drafts,M111,Ready,Press Clear Drafts then inspect Dictation and menu,"Empty slots remain empty, no errors"
 U212,privacy-clear-drafts,M111,Dual,With changed success and failure press Clear Drafts,"Both cards empty, no original or menu recovery, clipboard unchanged"
-U213,privacy-audio-local-banner,M88,Ready,"Narrow Settings, scroll Privacy from banner to bottom",Audio stays on this Mac readable and Clear Drafts reachable
+U213,privacy-audio-local-banner,M88,Ready,"Narrow Settings, scroll Privacy from Audio and dictionary to bottom",Audio stays on this Mac readable and Clear Drafts reachable
 U214,window-practice,M114,Pad,Paste 30 numbered scratch lines and scroll to last,"Line 30 editable, first line intact"
 U215,privacy-permissions-recheck,M112,Grants,On first Start grant microphone then wait before starting again,"No automatic capture, second attempt listens"
 U216,privacy-permissions-recheck,M112,Grants,On first Start deny microphone then play sample,"Denied shown, no recording, bundled transcript still available"
 U217,privacy-permissions-recheck,M112,Grants,Deny Accessibility then attempt external Hold and Toggle in turn,"No host write, local Practice remains usable"
-U218,privacy-permissions-recheck,M112,Grants,"Grant Accessibility in guest, Recheck then dictate at scratch caret",Trusted and single verified insertion after fresh trigger
+U218,privacy-permissions-recheck,M112,Grants,"Grant Accessibility in guest, Recheck Permissions then dictate at scratch caret",Trusted and single verified insertion after fresh trigger
 N001,window-language,M88,Ready,Open status item then Language submenu,Three enabled choices and only Follow System checked
 N002,window-language,M88,Ready,In Privacy with Practice containing selected scratch text choose Simplified Chinese,"Chinese labels in both windows and menu, selection and page retained, zh-Hans saved"
 N003,window-language,M88,Ready,From Chinese choose English then relaunch with Chinese fallback,"English selected and persisted, unrelated preferences unchanged"
@@ -226,12 +226,12 @@ N006,window-language,M88,Ready,"Close Settings, switch language and reopen Setti
 N007,window-language,M88,Ready,Block preferences.json.tmp as in language recipe and change locale,"Save error, old locale and checkmark retained, retry succeeds after removing blocker"
 N008,window-language,M88,Playing,"Choose Simplified Chinese during playback, then switch to English after completion","HUD and menu update, result appears once with same transcript"
 N009,window-version,M88,Ready,Resize Settings to 700 and 560 pt in both locales and Tab through the controls,One static v-prefixed full app version matching C008 beside the privacy link with no milestone or build number and no tab stop. All five rail labels fit
-N010,privacy-permissions-recheck,M112,Grants,Press Recheck without changing granted permissions,"Just checked and both granted, identical JSON, no prompts"
-N011,privacy-permissions-recheck,M112,Grants,"Press Recheck twice two seconds apart, inspect at seven and nine seconds","Count 2 survives first expiry, latest notice clears, access rows remain"
-N012,privacy-permissions-recheck,M112,Grants,Focus Recheck with Tab then press Space in each locale,"Focus visible, localized check feedback appears exactly once"
-N013,privacy-permissions-recheck,M112,Grants,Press Recheck with microphone not yet requested,"First-dictation hint, no microphone prompt"
-N014,privacy-permissions-recheck,M112,Grants,Press Recheck with restricted microphone in managed guest,"Restricted and administrator guidance, no success"
-N015,privacy-permissions-recheck,M112,Grants,"Repeat Recheck for denied mic only, denied AX only and both denied",System Settings guidance names precisely the missing grants
+N010,privacy-permissions-recheck,M112,Grants,Press Recheck Permissions without changing granted permissions,"Just checked and both granted, identical JSON, no prompts"
+N011,privacy-permissions-recheck,M112,Grants,"Press Recheck Permissions twice two seconds apart, inspect at seven and nine seconds","Count 2 survives first expiry, latest notice clears, access rows remain"
+N012,privacy-permissions-recheck,M112,Grants,Focus Recheck Permissions with Tab then press Space in each locale,"Focus visible, localized check feedback appears exactly once"
+N013,privacy-permissions-recheck,M112,Grants,Press Recheck Permissions with microphone not yet requested,"First-dictation hint, no microphone prompt"
+N014,privacy-permissions-recheck,M112,Grants,Press Recheck Permissions with restricted microphone in managed guest,"Restricted and administrator guidance, no success"
+N015,privacy-permissions-recheck,M112,Grants,"Repeat Recheck Permissions for denied mic only, denied AX only and both denied",System Settings guidance names precisely the missing grants
 N016,privacy-permissions-recheck,M112,Fault,"Simulate unknown access in permissions tests, repeat with guest reader unavailable if possible","Check incomplete and retry guidance, no success, keep simulation separate"
 N017,writing-add-connection,M118,Fault,"Save keyed A, force failure of the next key update, Edit and replace key, acknowledge Save Failed with OK","Dialog closes, previous account and profile still usable"
 N018,dictation-cross-app,M77,Voice,"Hold in empty scratch chat A, release and immediately switch to empty B then back to A, repeat by keyboard","Both buffers empty, no send or clipboard change, failure retained and next hold works"
@@ -241,7 +241,7 @@ N021,dictation-bindings,M102,Guest,With a conflicting guest shortcut installed t
 N022,dictation-bindings,M100,Guest,Save a binding then relaunch after changing guest keyboard layout,"Saved binding still identifiable, no silent reassignment"
 N023,dictation-bindings,M93,Ready,Launch a clean profile without configuring shortcuts,"Both unbound, samples usable and no silent default key"
 R001,dictation-sample-wave,M54,Ready,Launch with cached Qwen,"Ready, Qwen row and Try Sample during setup"
-R002,privacy-permissions-recheck,M54,Grants,"Start with no microphone grant, Recheck then play sample before Start",No permission prompt until first real Start
+R002,privacy-permissions-recheck,M54,Grants,"Start with no microphone grant, Recheck Permissions then play sample before Start",No permission prompt until first real Start
 R003,models-acquisition,M107,Missing,Start offline with no weights,"Missing status, explicit download path and no unrequested traffic"
 R004,models-acquisition,M107,Missing,Launch with truncated owned weights,"No false Ready, recoverable error and no implicit download"
 R005,dictation-cross-app,M01,Harness,"Run core session tests for duplicate finals and stale receipts, then mac::target::tests::queued_cancel_expiry_and_stale_tickets","Exactly one first write, next receipt and output unaffected"
@@ -297,7 +297,7 @@ R051,window-cross-app-and-inline,M78,Inline,Change active input client during ma
 R052,window-cross-app-and-inline,M78,Inline,Press Esc on active marked range,"Own mark cancelled, Esc consumed and neighbors intact"
 R053,window-cross-app-and-inline,M78,Inline,Type X over active composition then repeat committing input source,"Lease invalidated, X handled by editor, no delayed replacement"
 R054,window-cross-app-and-inline,M78,Inline,Disconnect helper mid-composition then repeat with mismatched peer fixture,No duplicate or cross-process delivery and no stale lease accepted
-R055,writing-toggles,M115,Remote,"Inspect Optional Writing with tools off, organizer only, local and granted cloud fixtures, then revoke","Off, Organize on this Mac, Local, Cloud and corresponding fallback lines match enabled tools"
+R055,writing-toggles,M115,Remote,"Inspect Writing tools with tools off, organizer only, local and granted cloud fixtures, then revoke","Off, Organize on this Mac, Local, Cloud and corresponding fallback lines match enabled tools"
 R056,writing-toggles,M115,Voice,Disable all writing and clear dictionary then dictate the reference,"Output exactly equals raw transcript, no request"
 R057,writing-local-fallback,M115,Voice,"Enable Smart Organization with no connection and dictate correction, list, names and negation fixtures","Corrected time and numbered tasks, names remain prose, negation retained, no network"
 R058,writing-toggles,M115,Remote,Authorize only proofreading and dictate the English fixture,"Only English corrected, names and numbers unchanged, original recoverable"
@@ -309,7 +309,7 @@ R063,dict-apply-live,M117,Changed,"Compare bundled output before adding Cedar wi
 R064,writing-local-fallback,M103,Remote,Dictate the non-agent fixture in every writing mode with matching authorization as needed,Only editable output and no execution or send. Inspect prompt constraints separately from stub replies
 R065,privacy-consent-fail-closed,M118,Remote,Revoke All then try each enabled writing task separately,"No user-text requests for any task, no key-triggered consent"
 R066,privacy-consent-grant-revoke,M118,Remote,"Enable organizer and translation, revoke all then authorize only translation, add CanaryTerm and CanaryAlias and dictate correction then explicit translation","Only translation hits stub, source_present true and canary false, no unrelated terms, aliases or paths"
-R067,privacy-consent-fail-closed,M118,Guest,Save an actual non-loopback fixture URL in OpenAI mode then inspect Privacy,"Off (Local) controls, never Local, no automatic request"
+R067,privacy-consent-fail-closed,M118,Guest,Save an actual non-loopback fixture URL in OpenAI mode then inspect Privacy,"Enabled but unchecked consent switches, no loopback message, no automatic request"
 R068,writing-local-fallback,M118,Remote,"Test authorized translation with 500, empty body and timeout separately","No new destination or late insertion, local fallback notice on error, compare raw in recovery if available"
 R069,privacy-audio-local-banner,M91,Guest,"Inspect local egress counters, storage and sanitized logs during sample and dictation","Zero audio or unauthorized requests, no transcript or key in persistent diagnostics"
 R070,privacy-consent-grant-revoke,M118,Fault,Block preferences.json.tmp during revoke then restart without sending anything,No false persistence claim or silently restored active grant
@@ -323,28 +323,28 @@ C005,dictation-cli-probes,M68,Probe,Run cli --probe --cancel,Cancelled without D
 C006,dictation-cli-probes,M68,Probe,Run cli --cycles,20 Ready rounds with exactly ten cancellations and ten nonempty finals
 C007,window-cross-app-and-inline,M114,Probe,Run verify-inline,Exit 0 and IMKServer initialized with ChimeInInputController loaded
 C008,window-version,M88,Probe,Run cli --version,"ChimeIn followed by the exact apps/macos/Cargo.toml package version including any prerelease suffix"
-N024,window-navigation,M88,Ready,From Writing press ← Back to Dictation,"Dictation selected, saved switches unchanged, actual writing route visible"
-N025,window-navigation,M88,Ready,From Models press ← Back to Dictation,"Dictation selected, engine and preference unchanged"
-N026,window-navigation,M88,Ready,Inspect left rail at 560 and 700 pt and activate each label,"Dictation, Writing, Dictionary, Models, Privacy in order, one selected and footer remains reachable"
-N027,models-acquisition,M107,Missing,Press Speech to text ⇄ without a usable model,Models opens with Download controls and no automatic transfer
+N024,window-navigation,M88,Ready,From Writing press Dictation in the rail,"Dictation selected, saved switches unchanged, actual writing route visible"
+N025,window-navigation,M88,Ready,From Models press Dictation in the rail,"Dictation selected, engine and preference unchanged"
+N026,window-navigation,M88,Ready,Inspect left rail at 480 and 700 pt and activate each label,"Dictation, Writing, Dictionary, Models, Privacy in order, one selected and footer remains reachable"
+N027,models-acquisition,M107,Missing,Choose Compare and Download Models… from Speech model without a usable model,Models opens with Download controls and no automatic transfer
 N028,models-acquisition,M107,Missing,Install only Nemotron in a fresh guest with Qwen selected and relaunch window-only. Click Choose Speech Model,"Models opens, installed Nemotron offers Use Model without transfer"
 N029,models-acquisition,M107,Missing,"Start first download, navigate to Dictation and press View Download","Returns to the same transfer and progress, no second request"
-N030,models-switch-active,M86,Ready,"While loading another engine attempt Speech, Live Preview and Use Model","All three disabled until load settles, no second selection"
+N030,models-switch-active,M86,Ready,"While loading another engine attempt Speech model, Live Preview and Use Model","All three disabled until load settles, no second selection"
 N031,dictation-sample-wave,M91,Remote,Enable all tools and authorize A. Replay Try Sample in Settings then Practice with Cedar alias Lisa,"Cedar in final each time, no key use, HTTP hits, microphone or external insert, the local rule example stays in Writing"
 N032,models-acquisition,M84,Managed,Inspect managed row then Redownload and inspect Remove during transfer,"Installed · Managed locally before transfer, Cancel replaces Redownload, Remove disabled until settled"
 N033,dictation-sample-wave,M54,Fault,Play a guest sample from a disposable test bundle missing sample.wav,"Sample failed and retry guidance, no false microphone warning"
 N034,privacy-permissions-recheck,M112,Grants,"With and without a binding, inspect Dictation before and after granting guest Accessibility","Guidance distinguishes missing shortcut, missing AX, both and ready, no capture"
-N035,writing-toggles,M118,Ready,Enable proofread and translation without connection and return to Dictation,Optional Writing identifies missing tasks and Select a connection in Writing
-D001,dict-developer,M117,Dictionary,Inspect Developer terms on clean and existing guest profiles,"Off by default with Enable, absent file or developer_enabled false, no preset in entries"
-D002,dict-developer,M117,Dictionary,"Add Cedar, press Enable and relaunch","Disable visible, developer_enabled true with only Cedar in entries"
-D003,dict-developer,M117,Dictionary,With Cedar saved press Enable then Disable and relaunch,"Enable returns, false on disk and Cedar unchanged"
+N035,writing-toggles,M118,Ready,Enable proofread and translation without connection and return to Dictation,Writing tools identifies missing tasks and Select a connection in Writing
+D001,dict-developer,M117,Dictionary,Inspect Developer terms on clean and existing guest profiles,"Developer terms switch off by default, absent file or developer_enabled false, no preset in entries"
+D002,dict-developer,M117,Dictionary,"Add Cedar, turn on Developer terms and relaunch","Switch on, developer_enabled true with only Cedar in entries"
+D003,dict-developer,M117,Dictionary,With Cedar saved turn Developer terms on then off and relaunch,"Switch off, false on disk and Cedar unchanged"
 D004,dict-developer,M117,Guest,"Enable and compare final practice sample with the developer fixture before and after, then disable","Only enabled final normalizes 克劳德代码 to Claude Code, Google Cloud Code intact, original recoverable"
 D005,dict-developer,M117,Guest,"Add preferred Cedar with alias 克劳德代码, enable pack and use same developer sample",Personal spelling Cedar takes priority without adding presets to entries
 D006,dict-import,M117,Dictionary,Press Import… then cancel the file chooser,"No preview, entries or file mutation"
 D007,dict-import,M117,Dictionary,Press Import… and select UTF-8 terms.tsv from the dictionary recipe,"One new, duplicate, conflicting and invalid line each with row numbers, no file mutation"
 D008,dict-import,M117,Dictionary,Repeat D007 and press Cancel inside the preview,"List returns, previous bytes or absent file unchanged"
 D009,dict-import,M117,Dictionary,Repeat D007 then confirm Import new terms and restart,"Only One with alias First added, no invalid or conflicting row, pack state unchanged"
-D010,dict-import,M117,Dictionary,After D009 reimport the same file,"No new terms or confirmation button, Cancel leaves file unchanged"
+D010,dict-import,M117,Dictionary,After D009 reimport the same file,"No new terms and disabled confirmation button, Cancel leaves file unchanged"
 D011,dict-import,M117,Dictionary,Select UTF-8 terms.txt containing Cedar and Pine on separate lines and confirm,Two independent new spellings with no aliases
 D012,dict-import,M117,Dictionary,"Preview bundled developer.tsv on a clean profile, use Next through last page then Previous","Forty new terms, page boundaries correct and no duplicates or disk changes"
 D013,dict-import,M117,Dictionary,"Confirm the forty-term preview, use Next and Previous on personal list and remove a second-page entry","Only selected ID disappears after restart, pagination remains valid"
@@ -355,6 +355,6 @@ S001,dictation-bindings,M102,Recorder,"Block preferences.json.tmp as in Faults a
 S002,dictation-bindings,M95,Recorder,Hold F6 and Option+D through system repeats while editing each row,"Stable preview, no early writes or dictation, one final binding on release"
 S003,dictation-bindings,M94,Recorder,Set a multi-modifier chord by keyboard in both languages at 480 pt width,"Visible focus and accessible labels for both modes and clear actions, no clipping"
 S004,dictation-bindings,M94,Recorder,Bind Toggle to Left Shift then type Shift+D outside the recorder in a guest scratch field,"Uppercase D intact, no toggle or permission prompt on modifier release"
-N036,window-practice,M114,Ready,Close Settings with Dictation Help expanded after Finish Setup and reopen then relaunch,Neither restart nor reopening reveals Practice until Dictation Help is selected and the menu never lists it
-N037,window-practice,M114,Guest,Launch using legacy preferences with onboarding_completed false and no pending marker then use Dictation Help,Daily home appears with no migration or automatic guide and opening Help leaves saved preferences unchanged
+N036,window-practice,M114,Ready,Close Settings with Dictation Help expanded after Finish Setup and reopen then relaunch,Neither restart nor reopening reveals Practice until Show Help is selected and the menu never lists it
+N037,window-practice,M114,Guest,Launch using legacy preferences with onboarding_completed false and no pending marker then press Show Help,Daily home appears with no migration or automatic guide and opening Help leaves saved preferences unchanged
 N038,window-practice,M114,Ready,Make preferences.json.tmp a directory and press Finish Setup then remove the obstruction and retry,Failed save preserves the pending guide and reports a retryable error until the successful save

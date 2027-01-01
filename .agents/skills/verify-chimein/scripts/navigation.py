@@ -9,12 +9,12 @@ from pathlib import Path
 HELPER = Path(__file__).with_name("verify-chimein.sh")
 DRIVER = os.getenv("CUA_DRIVER_BIN", "/Applications/CuaDriver.app/Contents/MacOS/cua-driver")
 ROUTE = [
-    ("U003", "Writing", "+ Add Connection"),
-    ("U004", "Dictionary", "+ Add Term"),
+    ("U003", "Writing", "Add Connection"),
+    ("U004", "Dictionary", "Add Term"),
     ("U005", "Models", "Use Model"),
-    ("U006", "Privacy", "Recheck"),
+    ("U006", "Privacy", "Recheck Permissions"),
     ("U002", "Dictation", "Start Dictation"),
-    ("U007", "Privacy & Cloud Consent →", "Clear Drafts"),
+    ("U007", "Privacy and Cloud Consent", "Clear Drafts"),
 ]
 
 
