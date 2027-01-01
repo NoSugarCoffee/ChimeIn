@@ -1,0 +1,43 @@
+.agents/skills/verify-chimein/SKILL.md
+  s_979c4adfa4ffc6::t_5bbbd322f809a2 1-126
+.agents/skills/verify-chimein/features/README.md
+  s_979c4adfa4ffc6::t_6b88cdd44851eb 1-49
+.agents/skills/verify-chimein/features/writing-and-byok.md
+  s_a2622be9b35c24::t_1f59d1913a08a9 1-36
+.agents/skills/verify-chimein/scripts/verify-chimein.sh
+  s_979c4adfa4ffc6::t_994cfc69a847ef 1-267
+apps/macos/src/main.rs
+  s_979c4adfa4ffc6::t_237629d344d6fb 552
+apps/macos/swift/Shell.swift
+  s_979c4adfa4ffc6::t_cf1a2d1b2f62df 1053-1055
+crates/chimein-core/src/connections.rs
+  s_a2622be9b35c24::t_a6e61368a2a8c4 10,100
+crates/chimein-core/src/dictionary.rs
+  s_a2622be9b35c24::t_f29780501cfce3 7,29
+crates/chimein-core/src/settings.rs
+  s_a2622be9b35c24::t_e954774e098744 4,159
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "0b618c6eb125304f8387cf7b9e46c96af7e8da17",
+  "prompts": {},
+  "sessions": {
+    "s_979c4adfa4ffc6": {
+      "agent_id": {
+        "tool": "grok",
+        "id": "a3083fa5-b469-4015-b6cf-d94199d20667",
+        "model": "unknown"
+      },
+      "human_author": "NoSugarCoffee <25247325+NoSugarCoffee@users.noreply.github.com>"
+    },
+    "s_a2622be9b35c24": {
+      "agent_id": {
+        "tool": "grok",
+        "id": "2ae8f631-9602-46c9-9df8-067f158fcd26",
+        "model": "unknown"
+      },
+      "human_author": "NoSugarCoffee <25247325+NoSugarCoffee@users.noreply.github.com>"
+    }
+  }
+}
