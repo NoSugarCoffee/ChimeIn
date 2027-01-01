@@ -64,6 +64,8 @@ dependencies = [
  "anyhow",
  "chimein-core",
  "libc",
+ "serde",
+ "serde_json",
  "tempfile",
 ]
 

@@ -19,6 +19,9 @@ pub const DEFAULT_SCHEMA_ID: &str = "chimein_pinyin";
 /// Subdirectory inside ChimeIn's app data directory for optional user-imported Rime files.
 pub const USER_RIME_SUBDIR: &str = "rime";
 
+/// Isolated subdirectory under [`USER_RIME_SUBDIR`] that stores validated user imports.
+pub const USER_RIME_IMPORT_SUBDIR: &str = "user";
+
 /// Active language mode of a [`TypingEngine`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum TypingMode {
@@ -282,6 +285,12 @@ impl UserDictionaryConfig {
         self
     }
 
+    /// Isolated directory that stores a validated user import (`<user_data_dir>/user/`).
+    #[must_use]
+    pub fn import_dir(&self) -> PathBuf {
+        self.user_data_dir.join(USER_RIME_IMPORT_SUBDIR)
+    }
+
     /// Returns `true` if `user_data_dir` currently contains any local user
     /// dictionary or schema customization files (`.yaml` or `.txt`).
     #[must_use]
@@ -297,6 +306,12 @@ impl UserDictionaryConfig {
                     Some("yaml" | "yml" | "txt")
                 )
         })
+    }
+
+    /// Returns `true` when a validated user import is recorded under [`Self::import_dir`].
+    #[must_use]
+    pub fn has_imported_dictionary(&self) -> bool {
+        crate::rime_dict::read_manifest(&self.import_dir()).is_ok()
     }
 }
 

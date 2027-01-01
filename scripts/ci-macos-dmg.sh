@@ -47,10 +47,16 @@ verify_image() {
     test -s "$res/$icon"
     cmp "$res/$icon" "$helper/Contents/Resources/$icon"
   done
+  test -f "$app/Contents/Frameworks/librime.1.19.2.dylib"
   test -f "$helper/Contents/Frameworks/librime.1.19.2.dylib"
   for rime_file in default.yaml chimein_pinyin.schema.yaml pinyin_simp.dict.yaml; do
     test -s "$helper/Contents/Resources/rime/$rime_file"
   done
+  otool -L "$app/Contents/MacOS/chimein" | grep -F '@loader_path/../Frameworks/librime.1.19.2.dylib' >/dev/null
+  if otool -L "$app/Contents/MacOS/chimein" | grep -F '@rpath/librime' >/dev/null; then
+    echo "Unexpected unresolved @rpath/librime in chimein" >&2
+    exit 1
+  fi
   otool -L "$helper/Contents/MacOS/ChimeInInline" | grep -F '@loader_path/../Frameworks/librime.1.19.2.dylib' >/dev/null
   if otool -L "$helper/Contents/MacOS/ChimeInInline" | grep -F '@rpath/librime' >/dev/null; then
     echo "Unexpected unresolved @rpath/librime in ChimeInInline" >&2

@@ -7,9 +7,12 @@ if [[ -z "$RIME_LIB_DIR" ]]; then
   ../../scripts/prepare-librime.sh
   RIME_LIB_DIR="$PWD/../../vendor/librime/lib"
 fi
-cargo test --locked --release --lib
-cargo test --locked --release --bin chimein mac::
-cargo test --locked --release --test native
+DYLD_LIBRARY_PATH="$RIME_LIB_DIR${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}" \
+  cargo test --locked --release --lib
+DYLD_LIBRARY_PATH="$RIME_LIB_DIR${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}" \
+  cargo test --locked --release --bin chimein mac::
+DYLD_LIBRARY_PATH="$RIME_LIB_DIR${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}" \
+  cargo test --locked --release --test native
 DYLD_LIBRARY_PATH="$RIME_LIB_DIR${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}" \
   cargo test --locked --release --bin ChimeInInline
 cargo build --locked --release --bin ChimeInInline

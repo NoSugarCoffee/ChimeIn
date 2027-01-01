@@ -57,9 +57,23 @@ fi
 BUNDLE="out/ChimeIn.app"
 DEST="$BUNDLE/Contents"
 rm -rf "$BUNDLE"
-mkdir -p "$DEST"/{Resources,MacOS}
+mkdir -p "$DEST"/{Resources,MacOS,Frameworks}
 cp Info.plist "$DEST/Info.plist"
 cp "$BIN_PATH" "$DEST/MacOS/chimein"
+cp "$RIME_DYLIB" "$DEST/Frameworks/librime.1.19.2.dylib"
+chmod 755 "$DEST/Frameworks/librime.1.19.2.dylib"
+install_name_tool -id "@loader_path/librime.1.19.2.dylib" "$DEST/Frameworks/librime.1.19.2.dylib"
+install_name_tool -change "@rpath/librime.1.dylib" "@loader_path/../Frameworks/librime.1.19.2.dylib" "$DEST/MacOS/chimein"
+
+# Settings imports trial-deploy Rime dictionaries, so the main app must resolve the bundled dylib.
+if otool -L "$DEST/MacOS/chimein" | grep -q '@rpath/librime'; then
+  echo "Unexpected unresolved @rpath/librime reference in chimein" >&2
+  exit 1
+fi
+if ! otool -L "$DEST/MacOS/chimein" | grep -q '@loader_path/../Frameworks/librime.1.19.2.dylib'; then
+  echo "Missing @loader_path librime reference in chimein" >&2
+  exit 1
+fi
 cp out/silero.gguf out/sample.wav out/ChimeIn.icns out/menu-template@2x.png "$DEST/Resources/"
 source ../../scripts/macos-vad.sh
 verify_vad "$DEST/Resources/silero.gguf"
@@ -103,6 +117,7 @@ else
     | awk -F'"' '/Apple Development:|Developer ID Application:/ { print $2; exit }')"
   SIGN_ID="${AUTO_ID:--}"
 fi
+codesign -s "$SIGN_ID" --force "$DEST/Frameworks/librime.1.19.2.dylib"
 codesign -s "$SIGN_ID" --force "$IME/Contents/Frameworks/librime.1.19.2.dylib"
 codesign -s "$SIGN_ID" --force "$IME"
 codesign -s "$SIGN_ID" --force "$BUNDLE"

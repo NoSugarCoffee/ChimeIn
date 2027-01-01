@@ -2,6 +2,13 @@
 //! backed by ChimeIn's MIT schema and Apache-2.0 `rime-pinyin-simp` dictionary.
 
 mod ffi;
+mod import;
+
+pub use import::{
+    activate_imported_overlay, current_status, import_generation, import_user_dictionary,
+    open_typing_engine, resolve_shared_data_dir_for_app, restore_bundled_dictionary,
+    OpenedTypingEngine,
+};
 
 use anyhow::{bail, Context, Result};
 use chimein_core::typing::{
@@ -120,27 +127,38 @@ fn runtime_sync() -> &'static (Mutex<RuntimeState>, Condvar) {
 
 fn fingerprint_data_dirs(dirs: &RuntimeDirs) -> DataFingerprint {
     let mut entries = Vec::new();
-    for root in [&dirs.shared_data_dir, &dirs.user_data_dir] {
-        let Ok(read_dir) = fs::read_dir(root) else {
-            continue;
-        };
-        for entry in read_dir.flatten() {
-            let path = entry.path();
-            let is_rime_source = path.is_file()
-                && matches!(
-                    path.extension().and_then(|e| e.to_str()),
-                    Some("yaml" | "yml" | "txt")
-                );
-            if !is_rime_source {
-                continue;
-            }
-            if let Ok(meta) = entry.metadata() {
-                entries.push((path, meta.len(), meta.modified().ok()));
-            }
-        }
-    }
+    collect_fingerprint(&dirs.shared_data_dir, false, &mut entries);
+    collect_fingerprint(&dirs.user_data_dir, true, &mut entries);
     entries.sort_by(|a, b| a.0.cmp(&b.0));
     entries
+}
+
+fn collect_fingerprint(root: &Path, recursive: bool, entries: &mut DataFingerprint) {
+    let Ok(read_dir) = fs::read_dir(root) else {
+        return;
+    };
+    for entry in read_dir.flatten() {
+        let path = entry.path();
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        if recursive && meta.is_dir() {
+            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            if name == "build" || name.starts_with('.') {
+                continue;
+            }
+            collect_fingerprint(&path, true, entries);
+            continue;
+        }
+        let is_rime_source = meta.is_file()
+            && matches!(
+                path.extension().and_then(|e| e.to_str()),
+                Some("yaml" | "yml" | "txt" | "json")
+            );
+        if is_rime_source {
+            entries.push((path, meta.len(), meta.modified().ok()));
+        }
+    }
 }
 
 unsafe extern "C" fn quiet_log_handler(
