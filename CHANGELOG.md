@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.10.0
+
+- fix(macos): eliminate flicker when switching settings tabs
+- feat(macos): expand curated ASR catalog and split installed models
+
 ## 0.9.0
 
 - feat(core): strengthen bilingual writing and translation prompts
