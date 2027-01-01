@@ -7,7 +7,7 @@
 - feat(core): expand built-in IT and developer terminology dictionary
 - feat(macos): reorganize settings navigation with inline consent
 - feat(core): add local auto-spacing between Chinese, English, and numbers
-- feat(core): add TypingEngine contract and librime Apache-2.0 backend
+- feat(core): add TypingEngine contract and librime BSD-3-Clause backend with Apache-2.0 rime-pinyin-simp dictionary
 - feat(macos): support key-combination dictation shortcuts
 
 ## 0.10.0
