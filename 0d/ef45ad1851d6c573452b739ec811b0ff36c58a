@@ -1,0 +1,41 @@
+.agents/skills/verify-chimein/features/models-and-catalog.md
+  s_35d133ec8ac24a::t_4bc31ad728de13 14-15,25
+docs/mac-acceptance-register.csv
+  s_35d133ec8ac24a::t_4bc31ad728de13 89
+.agents/skills/verify-chimein/features/window-and-menubar.md
+  s_35d133ec8ac24a::t_4bc31ad728de13 7,20,29,33
+.agents/skills/verify-chimein/scripts/cases.py
+  s_35d133ec8ac24a::t_4bc31ad728de13 11
+.agents/skills/verify-chimein/cases.csv
+  s_35d133ec8ac24a::t_4bc31ad728de13 3-7,9,12,22,32,40-43,126,183-184,189,192,194,228,297,310,323-334
+.agents/skills/verify-chimein/features/personal-dictionary.md
+  s_35d133ec8ac24a::t_4bc31ad728de13 15
+.agents/skills/verify-chimein/SKILL.md
+  s_35d133ec8ac24a::t_4bc31ad728de13 83-84,87
+.agents/skills/verify-chimein/features/dictation-and-hud.md
+  s_35d133ec8ac24a::t_4bc31ad728de13 10-11,21,33-34,37-38
+.agents/skills/verify-chimein/features/writing-and-byok.md
+  s_35d133ec8ac24a::t_4bc31ad728de13 15-16,25-26
+.agents/skills/verify-chimein/RUNBOOK.md
+  s_35d133ec8ac24a::t_4bc31ad728de13 45-46,65
+.agents/skills/verify-chimein/features/README.md
+  s_35d133ec8ac24a::t_4bc31ad728de13 10
+.agents/skills/verify-chimein/features/privacy-and-consent.md
+  s_35d133ec8ac24a::t_4bc31ad728de13 15-16,24
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "0def45ad1851d6c573452b739ec811b0ff36c58a",
+  "prompts": {},
+  "sessions": {
+    "s_35d133ec8ac24a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2cf42-a6b0-7243-a1aa-8f9e972e2b99",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "NoSugarCoffee <25247325+NoSugarCoffee@users.noreply.github.com>"
+    }
+  }
+}
