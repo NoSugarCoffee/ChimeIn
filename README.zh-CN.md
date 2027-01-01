@@ -68,6 +68,4 @@ open apps/macos/out/ChimeIn.app
 
 ## 许可与致谢
 
-[根工作区](Cargo.toml)和 [iOS 工程](apps/ios/Cargo.toml)的 Cargo 清单标注了 MIT 许可。语音模型各有许可，详见[模型目录](crates/chimein-core/src/registry.rs)。
-
-ChimeIn 复用了 Handy 的部分音频处理和推理隔离代码，并使用 Longbridge NSH 构建 macOS 界面。详见[上游代码记录](docs/upstream/HANDY_LEDGER.md)和[第三方声明](THIRD_PARTY_NOTICES.md)。
+ChimeIn 的原创部分采用 [MIT 许可](LICENSE)。第三方代码与语音模型各有许可，详见[致谢](ACKNOWLEDGMENTS.md)、[上游代码记录](docs/upstream/HANDY_LEDGER.md)和[第三方声明](THIRD_PARTY_NOTICES.md)。
