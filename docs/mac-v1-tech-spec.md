@@ -15,7 +15,7 @@ ChimeIn/
 ├── THIRD_PARTY_NOTICES.md               # MIT attribution for cjpais/Handy & longbridge/nsh
 ├── scripts/
 │   └── sync-handy-upstream.sh           # Syncs pinned Handy core modules & verifies diff
-├── assets/brand/                        # Balanced Arch Chime SVGs & rasterized PNGs
+├── assets/brand/                        # G-M3 B SVGs & rasterized PNGs
 ├── crates/
 │   └── chimein-core/                    # OS-agnostic pure Rust core & seam traits (100% unit-tested)
 │       └── src/
@@ -180,7 +180,7 @@ Strictly implements [DESIGN.md](../DESIGN.md) with zero `NSGlassEffectView` / Li
 1. Ensures `vendor/nsh` matches pinned commit `7b4d3a743925613d6b709ed111032741c7f49383`.
 2. Generates bundled mixed Chinese-English `out/sample.wav` (`16 kHz`, mono, `LEI16`) if absent and stages `out/silero.gguf`.
 3. Builds `chimein` and `ChimeInInline` with `cargo build --locked --release` in `apps/macos`.
-4. Generates `ChimeIn.icns` from `assets/brand/chimein-icon-1024.png` via `sips` + `iconutil`, and renders crisp `36×36` (`18pt@2x`) monochrome **Balanced Arch Chime** template PNG (`menu-template@2x.png`) from `assets/brand/chimein-mark-mono.svg`.
+4. Generates `ChimeIn.icns` from `assets/brand/chimein-icon-1024.png` via `sips` + `iconutil`, and rasterizes `chimein-mark-mono.svg` as a transparent black **G-M3 B** template (`menu-template@2x.png`, 36 × 36 px). The main app and Inline helper share both resources. AppKit tints the status image at 18 pt.
 5. Assembles `out/ChimeIn.app` (`com.chimein.macos`) and nested `Contents/Resources/ChimeIn Inline.app` (`com.chimein.inputmethod.Inline`) with `en.lproj` and `zh-Hans.lproj` strings.
 6. Signs the helper and app with an explicit identity or a locally available development or distribution certificate, falling back to ad-hoc signing. See the [release guide](release.md) for the forced ad-hoc rehearsal and the separate distribution gates.
 
