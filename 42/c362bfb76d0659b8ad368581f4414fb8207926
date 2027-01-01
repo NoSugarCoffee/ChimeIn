@@ -1,0 +1,25 @@
+apps/macos/package.sh
+  s_a2622be9b35c24::t_93e8a58c42cf88 91-92
+apps/macos/src/hud.rs
+  s_a2622be9b35c24::t_0b765d60660341 40,635,638,642,644,657
+apps/macos/src/main.rs
+  s_a2622be9b35c24::t_79c4e58e73ea8a 33-37,40,221-222,258,545,552-554,556-557,565-607,657-661,667,672-673,695-698,702-703,710-711,720,728,754-760,955,973-1000,1014,1021,1045,1074,1177,1186,1198,1452-1456,1474,1586-1594,2574,2867-2871
+apps/macos/swift/Shell.swift
+  s_a2622be9b35c24::t_f51724ae383844 355,360-371,891-895,1017-1020,1054
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "42c362bfb76d0659b8ad368581f4414fb8207926",
+  "prompts": {},
+  "sessions": {
+    "s_a2622be9b35c24": {
+      "agent_id": {
+        "tool": "grok",
+        "id": "2ae8f631-9602-46c9-9df8-067f158fcd26",
+        "model": "unknown"
+      },
+      "human_author": "NoSugarCoffee <25247325+NoSugarCoffee@users.noreply.github.com>"
+    }
+  }
+}
