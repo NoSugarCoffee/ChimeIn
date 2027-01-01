@@ -111,17 +111,13 @@ cp out/silero.gguf out/sample.wav out/ChimeIn.icns out/menu-template@2x.png "$DE
 # 8. Assemble nested optional ChimeIn Inline.app IMK helper
 IME="$DEST/Resources/ChimeIn Inline.app"
 mkdir -p "$IME/Contents/"{MacOS,Resources,Resources/en.lproj,Resources/zh-Hans.lproj}
-cp swift/InlineInfo.plist "$IME/Contents/Info.plist"
+cp InlineInfo.plist "$IME/Contents/Info.plist"
 cp out/ChimeIn.icns "$IME/Contents/Resources/ChimeIn.icns"
 cp out/menu-template@2x.png "$IME/Contents/Resources/menu-template@2x.png"
 printf '"com.chimein.inputmethod.Inline.voice" = "ChimeIn Inline";\n' > "$IME/Contents/Resources/en.lproj/InfoPlist.strings"
 printf '"com.chimein.inputmethod.Inline.voice" = "ChimeIn 框内听写";\n' > "$IME/Contents/Resources/zh-Hans.lproj/InfoPlist.strings"
 
-swiftc -swift-version 5 -O \
-  swift/InputSource.swift \
-  swift/Composition.swift \
-  swift/Wire.swift \
-  -o "$IME/Contents/MacOS/ChimeInInline"
+cp "$(dirname "$BIN_PATH")/ChimeInInline" "$IME/Contents/MacOS/ChimeInInline"
 
 # 9. Sign & verify:
 # Prefer an explicit CHIMEIN_SIGN_IDENTITY, otherwise auto-select the first valid

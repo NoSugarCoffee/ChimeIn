@@ -25,3 +25,18 @@ transcribe-cpp = { version = "=0.6.0", default-features = false, features = ["me
 libc = "0.2"
 tokio = { version = "1", features = ["sync"] }
 unicode-segmentation = "1"
+objc2 = { version = "0.6.5", features = ["catch-all"] }
+block2 = "0.6.2"
+dispatch2 = "0.3.1"
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std","NSString","NSLocale","NSArray","NSAttributedString","NSGeometry","NSDictionary","NSData","NSNotification","NSDistributedNotificationCenter","NSURL","NSUUID","NSRunLoop","NSBundle","NSOperation","NSDate","NSTimer","NSFileManager","block2"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std","NSApplication","NSWorkspace","NSRunningApplication","libc","NSStatusBar","NSStatusItem","NSStatusBarButton","NSWindow","NSAlert","NSMenu","NSMenuItem","NSButton","NSEvent","NSView","NSTextView","NSTextField","NSSecureTextField","NSText","NSImage","NSScrollView","NSPopUpButton","NSPasteboard","NSFont","NSColor","NSAppearance","NSGraphics","NSResponder","NSControl","block2"] }
+objc2-core-foundation = {version="0.3.2", default-features=false, features=["std","CFRunLoop","CFNumber","CFArray","CFString","CFData","CFURL","CFDictionary","objc2"]}
+objc2-core-graphics = {version="0.3.2",default-features=false,features=["std","CGEvent","CGEventSource","CGEventTypes","CGGeometry","libc"]}
+objc2-application-services = {version="0.3.2",default-features=false,features=["std","AXError","AXUIElement","AXValue","libc","objc2-core-graphics"]}
+objc2-av-foundation = {version="0.3.2",default-features=false,features=["std","AVCaptureDevice","AVMediaFormat","block2"]}
+objc2-security = {version="0.3.2",default-features=false,features=["std","SecBase","SecItem","SecKeychain"]}
+objc2-input-method-kit = "0.3.2"
+
+[[bin]]
+name = "ChimeInInline"
+path = "src/bin/inline.rs"
