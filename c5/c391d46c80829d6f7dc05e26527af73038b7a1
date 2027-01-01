@@ -1,0 +1,43 @@
+docs/mac-v1.1-tech-spec.md
+  s_7663c5f125ec32::t_02bbbfb140222f 53-55
+docs/mac-v1-spec.md
+  s_7663c5f125ec32::t_02bbbfb140222f 25,171,179
+docs/adr/0001-native-macos-shell-over-electron-and-tauri.md
+  s_7663c5f125ec32::t_02bbbfb140222f 7,12,15
+docs/architecture.md
+  s_7663c5f125ec32::t_02bbbfb140222f 17,34,55,211
+.github/workflows/ci.yml
+  s_7663c5f125ec32::t_a7f26a62d228c7 49,56-57,61-65,67-68,70-74,99-101,110,114
+AGENTS.md
+  s_7663c5f125ec32::t_02bbbfb140222f 30,48
+.agents/skills/verify-chimein/scripts/verify-chimein.sh
+  s_7663c5f125ec32::t_a7f26a62d228c7 178-197
+README.md
+  s_7663c5f125ec32::t_02bbbfb140222f 29
+DESIGN.md
+  s_7663c5f125ec32::t_02bbbfb140222f 4,124
+apps/macos/README.md
+  s_7663c5f125ec32::t_02bbbfb140222f 3,11,28
+docs/mac-v1-tech-spec.md
+  s_7663c5f125ec32::t_02bbbfb140222f 30,32-37,39-42,63-64,72,130-142,182,185,193-194
+.agents/skills/verify-chimein/features/dictation-and-hud.md
+  s_7663c5f125ec32::t_02bbbfb140222f 35
+PRODUCT.md
+  s_7663c5f125ec32::t_02bbbfb140222f 11
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "c5c391d46c80829d6f7dc05e26527af73038b7a1",
+  "prompts": {},
+  "sessions": {
+    "s_7663c5f125ec32": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2cf22-a6ac-70c0-ab9d-c9a741db5fcd",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "NoSugarCoffee <25247325+NoSugarCoffee@users.noreply.github.com>"
+    }
+  }
+}
