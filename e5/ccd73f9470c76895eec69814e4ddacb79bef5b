@@ -1,0 +1,53 @@
+.agents/skills/verify-chimein/features/README.md
+  s_41d4d16cfcb624::t_31d96512c06d49 49
+apps/macos/src/main.rs
+  s_41d4d16cfcb624::t_88bf37ffb26b7e 75-76,171,221-227,230-231,329-331,440-466,468-471,492-495,497-498,510,516,518,520-521,534-535,546,568-569,586,591-595,606,615-616,618-649,656,673,721,725,729-730,748,753-754,766,770,773-775,787,791,807,811-813,822,871-872,906,909,911,923,928,947,955,960-961,976,1000,1022-1024,1050,1052-1053,1061-1063,1104-1106,1110,1115,1119,1124-1125,1129,1133,1149,1152,1159,1177,1179,1205-1208,1210,1212,1223,1229,1238,1246,1255,1257-1258,1266,1270,1272,1276,1294,1296,1324,1326,1337,1339-1340,1344,1372-1373,1431,1436,1443-1444,1446,1448,1469,1476,1487,1521,1523,1532,1534,1542,1544,1579-1627,1659-1660,1699,1755,1766,2125,2151,2195,2249,2285-2286,2356-2361,2407,2409,2578,2614,2616,2694,2842-2843,2872,2935,3144,3166-3186,3194-3202,3205,3209,3213-3217,3221
+  s_a2622be9b35c24::t_79c4e58e73ea8a 35,652
+apps/macos/src/hud.rs
+  s_41d4d16cfcb624::t_88bf37ffb26b7e 644-653
+docs/mac-v1-spec.md
+  s_41d4d16cfcb624::t_31d96512c06d49 66,80
+apps/macos/src/mac/menu.rs
+  s_41d4d16cfcb624::t_88bf37ffb26b7e 10,29-31,45
+  s_d154987efc0ca2::t_7655bbf5f2b309 2,46-49,79,127
+.agents/skills/verify-chimein/features/window-and-menubar.md
+  s_41d4d16cfcb624::t_31d96512c06d49 9,18,30-34
+.agents/skills/verify-chimein/SKILL.md
+  s_41d4d16cfcb624::t_31d96512c06d49 30,78
+apps/macos/src/mac/mod.rs
+  s_41d4d16cfcb624::t_88bf37ffb26b7e 145,152-154
+apps/macos/src/mac/practice.rs
+  s_d154987efc0ca2::t_ea8837cd8d344b 5-18,22-24,30,45,68-73,78-79,170-172,186-216,223,226,233,244,249,254,259,267-270,272
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "e5ccd73f9470c76895eec69814e4ddacb79bef5b",
+  "prompts": {},
+  "sessions": {
+    "s_41d4d16cfcb624": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2cf66-11f4-7401-97dd-18a83f2e4d20",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": null
+    },
+    "s_a2622be9b35c24": {
+      "agent_id": {
+        "tool": "grok",
+        "id": "2ae8f631-9602-46c9-9df8-067f158fcd26",
+        "model": "unknown"
+      },
+      "human_author": "NoSugarCoffee <25247325+NoSugarCoffee@users.noreply.github.com>"
+    },
+    "s_d154987efc0ca2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2cf71-7a0c-7631-9383-74923b595920",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "NoSugarCoffee <25247325+NoSugarCoffee@users.noreply.github.com>"
+    }
+  }
+}
