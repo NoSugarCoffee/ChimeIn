@@ -17,6 +17,7 @@
 </p>
 
 <p align="center">
+  <a href="https://trychimein.com">官网</a> ·
   <a href="#快速开始">快速开始</a> ·
   <a href="apps/macos/README.md">macOS 指南</a> ·
   <a href="#仓库导航">仓库导航</a>

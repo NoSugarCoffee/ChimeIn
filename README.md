@@ -17,6 +17,7 @@
 </p>
 
 <p align="center">
+  <a href="https://trychimein.com">Website</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="apps/macos/README.md">macOS guide</a> ·
   <a href="#repository-map">Docs</a>
