@@ -212,6 +212,7 @@ Hard-to-reverse decisions with non-obvious trade-offs are recorded individually 
 - **[ADR-0002](adr/0002-handy-worker-isolation-with-transcribe-cpp.md)** — Reuse Handy upstream's child-process worker (`audio_toolkit` + `engine_supervisor` + `transcribe.cpp`).
 - **[ADR-0003](adr/0003-verified-single-write-no-clipboard-fallback.md)** — Target-verified single insertion with non-blocking local recovery instead of clipboard-paste fallback.
 - **[ADR-0004](adr/0004-contracts-first-no-premature-cross-platform-sdk.md)** — Share contracts and tests across platforms before extracting a cross-platform runtime SDK.
+- **[ADR-0005](adr/0005-unified-ime-librime-and-ios-architecture.md)** — Unified macOS and iOS IME architecture with a shared Rust `TypingEngine` seam (`librime` + `Apache-2.0` dictionary), pure Rust macOS candidate panel, and lightweight iOS base app with on-demand ASR download.
 
 ---
 
