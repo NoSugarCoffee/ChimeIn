@@ -2303,7 +2303,7 @@ fn surface() -> impl IntoElement {
                     move || tab.get() == NavTab::Privacy,
                     move || dynamic(make_privacy_view),
                 ))
-                .child(settings::note(pal, concat!("v", env!("CARGO_PKG_VERSION")))),
+                .child(settings::note(pal, concat!("v", env!("CARGO_PKG_VERSION"))).self_end()),
         )
 }
 

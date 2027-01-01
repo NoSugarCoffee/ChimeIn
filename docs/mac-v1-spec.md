@@ -86,7 +86,7 @@ ChimeIn ships with complete **Simplified Chinese (`zh-Hans`)** and **English (`e
 
 ### Settings Architecture (Aligned with `DESIGN.md` §6.2)
 
-The sidebar keeps all five pages available. Each page has a title and grouped rows. The footer shows only the app version.
+The sidebar keeps all five pages available. Each page has a title and grouped rows. The lower-right footer shows only `v` followed by the full app version. It stays aligned with the right edge of the panels as the page scrolls.
 
 | Page | Controls and behavior |
 |---|---|

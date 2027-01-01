@@ -225,7 +225,7 @@ N005,window-language,M88,Ready,Choose current language twice,"No preference drif
 N006,window-language,M88,Ready,"Close Settings, switch language and reopen Settings","Current page retained and relocalized, no blank panel"
 N007,window-language,M88,Ready,Block preferences.json.tmp as in language recipe and change locale,"Save error, old locale and checkmark retained, retry succeeds after removing blocker"
 N008,window-language,M88,Playing,"Choose Simplified Chinese during playback, then switch to English after completion","HUD and menu update, result appears once with same transcript"
-N009,window-version,M88,Ready,Resize Settings to 700 and 560 pt in both locales and Tab through the controls,One static v-prefixed full app version matching C008 alone in the footer with no milestone or build number and no tab stop. All five rail labels fit
+N009,window-version,M88,Ready,"Check all five pages in both locales at 700 and 560 pt wide and 480 × 420 pt. Scroll and Tab through the controls",Only the full v-prefixed version matching C008 stays at bottom right aligned with the panel edge without overlap. No milestone or build number and no tab stop. All five rail labels fit
 N010,privacy-permissions-recheck,M112,Grants,Press Recheck Permissions without changing granted permissions,"Just checked and both granted, identical JSON, no prompts"
 N011,privacy-permissions-recheck,M112,Grants,"Press Recheck Permissions twice two seconds apart, inspect at seven and nine seconds","Count 2 survives first expiry, latest notice clears, access rows remain"
 N012,privacy-permissions-recheck,M112,Grants,Focus Recheck Permissions with Tab then press Space in each locale,"Focus visible, localized check feedback appears exactly once"

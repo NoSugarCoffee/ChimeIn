@@ -138,7 +138,7 @@ Never steals keyboard focus (`NSWindow` non-activating panel on macOS). Displays
 
 ### 6.2 macOS settings
 
-The ChimeIn mark and five labeled SVG destinations stay visible beside the current page. Start each page with its title on the left and at most one primary action on the right. Place small group headings outside panels. Rows have a left label and optional explanation with the value or control aligned right. Use an SVG chevron for a row that opens another page. The footer shows only the app version. Use the rail for Privacy.
+The ChimeIn mark and five labeled SVG destinations stay visible beside the current page. Start each page with its title on the left and at most one primary action on the right. Place small group headings outside panels. Rows have a left label and optional explanation with the value or control aligned right. Use an SVG chevron for a row that opens another page. Keep the footer outside the scroll area, even at 480 × 420 pt. Align its only content, `v` plus the full app version in 12 pt secondary text, with the right edge of the panels above. Use the rail for Privacy.
 
 Use blue for the primary action, selected navigation, on switches, links and keyboard focus. Use neutral secondary ink for status, metadata and values, amber for action needed, red for errors and destructive actions, and teal only for the local-processing mark. Use neutral gray switch tracks when off and reduced opacity when disabled. Keep the track outline and thumb distinguishable at 3:1 or better in both appearances. Show the active connection and model with a check and label. Use NSH switches, popup selectors with paired chevrons, and menus. Tab traverses enabled controls; Space or Return activates, arrows navigate choices and Escape dismisses.
 
