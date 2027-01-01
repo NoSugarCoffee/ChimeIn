@@ -131,6 +131,50 @@ class Notices(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertIn(b"Handy license differs", result.stderr)
 
+    def test_bundled_rime_data_is_apache_and_mit_only(self) -> None:
+        data_dir = ROOT / "crates/chimein-rime/data"
+        actual_files = sorted(p.name for p in data_dir.iterdir() if p.is_file())
+        self.assertEqual(
+            actual_files,
+            ["chimein_pinyin.schema.yaml", "default.yaml", "pinyin_simp.dict.yaml"],
+        )
+        dict_sha = hashlib.sha256((data_dir / "pinyin_simp.dict.yaml").read_bytes()).hexdigest()
+        self.assertEqual(
+            dict_sha,
+            "e341598343a0f0f2035bb1aafc34a7f3bb7887deeecb3f60796262aaa2983e6b",
+        )
+        for name in ("default.yaml", "chimein_pinyin.schema.yaml"):
+            text = (data_dir / name).read_text(encoding="utf-8")
+            for forbidden in ("rime_ice", "rime-ice", "essay", "stroke", "luna_pinyin", "symbols", "GPL", "LGPL"):
+                self.assertNotIn(forbidden, text, f"Forbidden copyleft/preset ref `{forbidden}` in {name}")
+
+        prepare = (ROOT / "scripts/prepare-librime.sh").read_text(encoding="utf-8")
+        self.assertIn("5d31e4a2f9d93410e0a63e6f5787104446b08225c08693e2c66ec93e78a64bd4", prepare)
+        self.assertNotIn("rime-plugins", prepare)
+
+        notices = (ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
+        self.assertIn("Copyright (c) 2014, RIME Developers", notices)
+        self.assertIn(dict_sha, notices)
+        expected_licenses = {
+            "librime-BSD-3-Clause.txt": "f67d27a6d2d586fcfed4b4c886a83747095396a39b6641e18e855086be2ec400",
+            "leveldb-BSD-3-Clause.txt": "ccc19f1da0798ed666609b65a5b44dd8b3abe6fc08b9c0592eb76e82e174db19",
+            "yaml-cpp-MIT.txt": "aa6fcc27be034e41e21dd832f9175bfe694a48491d9e14ff0fa278e19ad14f1b",
+            "marisa-trie-BSD-2-Clause.txt": "c1711e4778aa88e0d2a61b080b9006c99e58982a2a7de5ea7fae84f3d1388d2a",
+            "boost-BSL-1.0.txt": "c9bff75738922193e67fa726fa225535870d2aa1059f91452c411736284ad566",
+            "darts-clone-BSD-3-Clause.txt": "6ebbe0c347d1d2c1bbd4bac84dac7264075b34aad46df7d2b8116d10f83315db",
+            "rapidjson-MIT.txt": "06f77c8ef1b02f3072ff1e49dc902c53c3c332cc0a6bfc7014a84b9a97333963",
+            "tclap-MIT.txt": "7630372474310d73de499b4953faa50cad9eb71b21a346d9dd92ee157a675615",
+            "x11-keysym-MIT.txt": "6bbf351a5d24daecee82f85e7cd6db377e43d6f309b259e1feb6cb8aeee3c529",
+            "Apache-2.0.txt": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+        }
+        rime_notices = dict(NOTICES["RIME_NOTICES"])
+        self.assertEqual(len(rime_notices), len(expected_licenses))
+        for lic, expected_sha in expected_licenses.items():
+            path = ROOT / "docs/upstream/licenses" / lic
+            self.assertTrue(path.is_file(), f"Missing license file: {lic}")
+            self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), expected_sha, lic)
+            self.assertIn(path, rime_notices.values(), f"Unreferenced license in RIME_NOTICES: {lic}")
+
 
 if __name__ == "__main__":
     unittest.main()

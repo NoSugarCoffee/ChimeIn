@@ -1,6 +1,7 @@
 [workspace]
 members = [
     "crates/chimein-core",
+    "crates/chimein-rime",
     "tools/release",
 ]
 exclude = [

@@ -8,6 +8,7 @@ pub mod recovery;
 pub mod registry;
 pub mod session;
 pub mod settings;
+pub mod typing;
 pub mod writing;
 
 use anyhow::{Context, Result};

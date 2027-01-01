@@ -1,0 +1,77 @@
+# ChimeIn minimal Simplified Pinyin schema (MIT License)
+# Backed exclusively by Apache-2.0 pinyin_simp.dict.yaml from rime/rime-pinyin-simp.
+
+schema:
+  schema_id: chimein_pinyin
+  name: "ChimeIn 拼音"
+  version: "0.1"
+  author:
+    - ChimeIn Contributors
+  description: |
+    Minimal MIT-licensed Simplified Pinyin schema backed by Apache-2.0 pinyin_simp.
+
+switches:
+  - name: ascii_mode
+    reset: 0
+    states: [ 中文, English ]
+  - name: full_shape
+    reset: 0
+    states: [ 半角, 全角 ]
+  - name: ascii_punct
+    reset: 0
+    states: [ 。，, ., ]
+
+engine:
+  processors:
+    - ascii_composer
+    - recognizer
+    - key_binder
+    - speller
+    - punctuator
+    - selector
+    - navigator
+    - express_editor
+  segmentors:
+    - ascii_segmentor
+    - matcher
+    - abc_segmentor
+    - punct_segmentor
+    - fallback_segmentor
+  translators:
+    - punct_translator
+    - script_translator
+
+speller:
+  alphabet: zyxwvutsrqponmlkjihgfedcba
+  delimiter: " '"
+  algebra:
+    - erase/^hm$/
+    - erase/^m$/
+    - erase/^n$/
+    - erase/^ng$/
+    - abbrev/^([a-z]).+$/$1/
+    - abbrev/^([zcs]h).+$/$1/
+    - derive/^([nl])ue$/$1ve/
+    - derive/^([jqxy])u/$1v/
+    - derive/un$/uen/
+    - derive/ui$/uei/
+    - derive/iu$/iou/
+
+translator:
+  dictionary: pinyin_simp
+  enable_user_dict: true
+  enable_sentence: true
+  enable_completion: true
+  preedit_format:
+    - xform/([nl])v/$1ü/
+    - xform/([nl])ue/$1üe/
+    - xform/([jqxy])v/$1u/
+
+punctuator:
+  import_preset: default
+
+key_binder:
+  import_preset: default
+
+recognizer:
+  import_preset: default
