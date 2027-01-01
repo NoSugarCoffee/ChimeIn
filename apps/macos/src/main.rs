@@ -31,6 +31,7 @@ mod memory;
 mod microphone;
 mod models;
 mod permissions;
+mod qwen_stream;
 mod settings;
 mod shortcut_ui;
 mod theme;
@@ -618,7 +619,8 @@ fn surface() -> impl IntoElement {
     });
 
     let startup_model = initial_prefs.selected_model_id.clone();
-    spawn_model_load(1, startup_model, initial_prefs.live_preview);
+    let startup_preview = dictation::preview_request_for_model(&initial_prefs, &startup_model);
+    spawn_model_load(1, startup_model, startup_preview);
 
     let showcase_mode = std::env::args().any(|a| a == "--showcase");
 
@@ -949,9 +951,11 @@ fn surface() -> impl IntoElement {
                             failures.update(|errors| {
                                 errors.remove(&model_id);
                             });
+                            let active_preview =
+                                prefs.live_preview_enabled_for(&loaded.capabilities);
                             current = Some(loaded);
                             selected_model.set(prefs.selected_model_id.clone());
-                            live_preview.set(prefs.live_preview);
+                            live_preview.set(active_preview);
                             ready.set(true);
                             status.set(UiText::label(Strings::ready));
                             update_menu(s.ready(), false, &recovery);
@@ -1030,7 +1034,9 @@ fn surface() -> impl IntoElement {
                                 model_loading.set(true);
                                 ready.set(false);
                                 status.set(UiText::label(Strings::switching_model));
-                                spawn_model_load(load_gen, next_id, prefs.live_preview);
+                                let preview_req =
+                                    dictation::preview_request_for_model(&prefs, &next_id);
+                                spawn_model_load(load_gen, next_id, preview_req);
                             }
                             _ => {
                                 help.set(false);
@@ -1047,61 +1053,60 @@ fn surface() -> impl IntoElement {
                     }
                 }
                 Message::ToggleLivePreview if !running && !model_loading.get_untracked() => {
-                    let want = !prefs.live_preview;
-                    if want {
-                        if let Ok(reg) = ModelRegistry::default_macos() {
-                            if matches!(
-                                reg.status(NEMOTRON_MODEL_ID, false),
-                                Ok(ModelStatus::Ready { .. })
-                            ) {
-                                if !current.as_ref().is_some_and(|engine| {
-                                    engine.model_id == NEMOTRON_MODEL_ID
-                                        && engine.capabilities.native_streaming
-                                }) {
-                                    load_gen += 1;
-                                    model_loading.set(true);
-                                    ready.set(false);
-                                    status.set(UiText::label(Strings::switching_model));
-                                    spawn_model_load(load_gen, NEMOTRON_MODEL_ID.into(), true);
-                                    continue;
-                                }
-                                prefs.live_preview = true;
-                                live_preview.set(true);
-                                if let Some(p) = &prefs_path {
-                                    let _ = prefs.save_atomic(p);
-                                }
-                            } else {
-                                help.set(false);
-                                tab.set(NavTab::Models);
-                                status.set(UiText::new(|s| {
-                                    s.pick(
-                                        "请先在「模型」页确认并下载 Nemotron 3.5 (751 MB)",
-                                        "Download Nemotron 3.5 (751 MB) in Models first",
-                                    )
-                                    .into()
-                                }));
-                            }
-                        }
-                    } else {
-                        if prefs.selected_model_id != QWEN_MODEL_ID {
-                            if let Ok(reg) = ModelRegistry::default_macos() {
-                                if matches!(
+                    let (qwen_ready, nemotron_ready) = ModelRegistry::default_macos()
+                        .map(|reg| {
+                            (
+                                matches!(
                                     reg.status(QWEN_MODEL_ID, false),
                                     Ok(ModelStatus::Ready { .. })
-                                ) {
-                                    load_gen += 1;
-                                    model_loading.set(true);
-                                    ready.set(false);
-                                    status.set(UiText::label(Strings::switching_model));
-                                    spawn_model_load(load_gen, QWEN_MODEL_ID.into(), false);
-                                    continue;
-                                }
+                                ),
+                                matches!(
+                                    reg.status(NEMOTRON_MODEL_ID, false),
+                                    Ok(ModelStatus::Ready { .. })
+                                ),
+                            )
+                        })
+                        .unwrap_or((false, false));
+                    let loaded_caps = current.as_ref().map(|e| &e.capabilities);
+                    match dictation::plan_live_preview_toggle(
+                        &prefs,
+                        loaded_caps,
+                        qwen_ready,
+                        nemotron_ready,
+                    ) {
+                        dictation::LivePreviewPlan::SaveInPlace {
+                            live_preview: next_live,
+                            qwen_live_preview: next_qwen,
+                        } => {
+                            let saved = prefs_path.as_deref().is_some_and(|p| {
+                                prefs.save_live_preview(p, next_live, next_qwen).is_ok()
+                            });
+                            if saved {
+                                live_preview.set(
+                                    loaded_caps
+                                        .is_some_and(|caps| prefs.live_preview_enabled_for(caps)),
+                                );
+                            } else {
+                                eprintln!("chimein: failed to save live_preview preference");
                             }
                         }
-                        prefs.live_preview = false;
-                        live_preview.set(false);
-                        if let Some(p) = &prefs_path {
-                            let _ = prefs.save_atomic(p);
+                        dictation::LivePreviewPlan::SwitchAndEnable(target_id) => {
+                            load_gen += 1;
+                            model_loading.set(true);
+                            ready.set(false);
+                            status.set(UiText::label(Strings::switching_model));
+                            spawn_model_load(load_gen, target_id.into(), true);
+                        }
+                        dictation::LivePreviewPlan::NeedsDownload => {
+                            help.set(false);
+                            tab.set(NavTab::Models);
+                            status.set(UiText::new(|s| {
+                                s.pick(
+                                    "请先在「模型」页下载 Qwen3-ASR 0.6B 或 Nemotron 3.5",
+                                    "Download Qwen3-ASR 0.6B or Nemotron 3.5 in Models first",
+                                )
+                                .into()
+                            }));
                         }
                     }
                 }
@@ -1181,7 +1186,9 @@ fn surface() -> impl IntoElement {
                             load_gen += 1;
                             model_loading.set(true);
                             status.set(UiText::label(Strings::loading_model));
-                            spawn_model_load(load_gen, model_id, prefs.live_preview);
+                            let preview_req =
+                                dictation::preview_request_for_model(&prefs, &model_id);
+                            spawn_model_load(load_gen, model_id, preview_req);
                         }
                         Ok(()) if !cancelled && !running && !model_loading.get_untracked() => {
                             status.set(UiText::label(Strings::ready));
@@ -1532,8 +1539,7 @@ fn surface() -> impl IntoElement {
                         _ => 0,
                     };
                     let external_or_practice = token != 0 || practice_sample;
-                    let can_stream = loaded.capabilities.native_streaming;
-                    let overlay_mode = if prefs.live_preview && can_stream {
+                    let overlay_mode = if prefs.live_preview_enabled_for(&loaded.capabilities) {
                         Overlay::Live
                     } else {
                         Overlay::Wave
@@ -1880,7 +1886,9 @@ fn surface() -> impl IntoElement {
             .child(catalog.picker(s, pal, status))
             .child(divider(pal))
             .child(row(
-                detail(pal, s.live_preview_row(), s.live_preview_hint()),
+                detail(pal, s.live_preview_row(), move || {
+                    dictation::live_preview_hint(s, &selected_model.get())
+                }),
                 toggle(
                     pal,
                     s.live_preview_row(),
