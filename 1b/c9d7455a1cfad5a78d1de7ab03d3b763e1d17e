@@ -1,0 +1,28 @@
+scripts/ci-macos-dmg.sh
+  s_049f8f517a4d56::t_e5280ac3fcfcd3 1-10,12-98
+  s_049f8f517a4d56::t_f10ec869ce7d37 11
+docs/release.md
+  s_049f8f517a4d56::t_f10ec869ce7d37 84-91
+scripts/prepare-macos.sh
+  s_049f8f517a4d56::t_e5280ac3fcfcd3 35-36,46
+.github/workflows/ci.yml
+  s_049f8f517a4d56::t_f10ec869ce7d37 65-66,157-177
+scripts/macos-vad.sh
+  s_049f8f517a4d56::t_e5280ac3fcfcd3 1-16
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "1bc9d7455a1cfad5a78d1de7ab03d3b763e1d17e",
+  "prompts": {},
+  "sessions": {
+    "s_049f8f517a4d56": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2d052-42a1-7522-a254-f84b98f1e897",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "NoSugarCoffee <25247325+NoSugarCoffee@users.noreply.github.com>"
+    }
+  }
+}
