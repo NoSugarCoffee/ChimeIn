@@ -1,0 +1,35 @@
+tools/release/src/main.rs
+  s_deb16362955f75::t_3ec4eef746cbc8 3,91,94-110,202-206,224-227,229,252,262-272,313
+tools/release/semantic/package.json
+  s_deb16362955f75::t_6bcb9c1ccd4748 1-10
+tools/release/tests/release.rs
+  s_deb16362955f75::t_3ec4eef746cbc8 19-37,39
+scripts/auto-version.sh
+  s_deb16362955f75::t_98b9e46997e3e6 1-15,17-18
+tools/release/semantic/title.mjs
+  s_deb16362955f75::t_98b9e46997e3e6 1-8
+docs/release.md
+  s_deb16362955f75::t_17f978117d1f25 20-64,67
+tools/release/semantic/package-lock.json
+  s_deb16362955f75::t_520bfc542d88b2 1-255
+tools/release/semantic/auto.mjs
+  s_deb16362955f75::t_98b9e46997e3e6 1-37,39-45,47-48,55-95
+apps/macos/Cargo.toml
+  s_deb16362955f75::t_3ec4eef746cbc8 9
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "bca70ac148d19b64e07ba8c6de86e6f689be7bed",
+  "prompts": {},
+  "sessions": {
+    "s_deb16362955f75": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2cf38-c18b-7b90-bdbc-5c9c3dee7f4a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "NoSugarCoffee <25247325+NoSugarCoffee@users.noreply.github.com>"
+    }
+  }
+}
