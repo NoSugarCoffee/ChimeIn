@@ -18,11 +18,11 @@ env:
   CARGO_TERM_COLOR: always
 
 # Only owner-triggered pushes and same-repository owner PRs use dedicated runners.
-# Both runners also validate the event before checkout.
+# Each runner also validates the event before checkout.
 jobs:
   core:
     name: Core (Linux · fmt, clippy, test)
-    runs-on: &linux >-
+    runs-on: >-
       ${{ github.event.repository.id == 1519694742 && github.event.repository.private &&
           github.actor_id == '25247325' && github.triggering_actor == github.repository_owner &&
           github.event.sender.id == 25247325 &&
@@ -54,7 +54,14 @@ jobs:
 
   verify-hygiene:
     name: Verification Skill & Scripts Hygiene
-    runs-on: *linux
+    runs-on: >-
+      ${{ github.event.repository.id == 1519694742 && github.event.repository.private &&
+          github.actor_id == '25247325' && github.triggering_actor == github.repository_owner &&
+          github.event.sender.id == 25247325 &&
+          (github.event_name == 'push' ||
+           (github.event_name == 'pull_request' && github.event.pull_request.head.repo.id == 1519694742 &&
+            github.event.pull_request.user.id == 25247325 && github.base_ref == 'main')) &&
+          'chimein-hygiene-arm64' || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
