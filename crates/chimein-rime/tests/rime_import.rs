@@ -439,6 +439,82 @@ fn corrupt_manifest_falls_back_and_clears_overlay_files() {
     assert_eq!(state.candidates[0].text, "你好");
 }
 
+#[cfg(unix)]
+#[test]
+fn symlinked_managed_overlay_falls_back_to_bundled_dictionary() {
+    use std::os::unix::fs::symlink;
+
+    let tmp = TempDir::new().unwrap();
+    let shared = resolve_shared_data_dir(None).unwrap();
+    let config = UserDictionaryConfig::for_app_data_dir(shared, tmp.path());
+    let source = tmp.path().join("user_custom.dict.yaml");
+    fs::write(&source, custom_dict()).unwrap();
+    import_user_dictionary(&config, &source).unwrap();
+
+    let outside = tmp.path().join("outside-overlay");
+    fs::write(&outside, "keep-outside\n").unwrap();
+    let deployed = config.user_data_dir.join("user_custom.dict.yaml");
+    fs::remove_file(&deployed).unwrap();
+    symlink(&outside, &deployed).unwrap();
+
+    let opened = open_typing_engine(config.clone()).unwrap();
+    assert!(opened.fallback.is_some());
+    assert_eq!(current_status(&config), PinyinDictionaryStatus::Bundled);
+    assert_eq!(fs::read_to_string(&outside).unwrap(), "keep-outside\n");
+    assert!(fs::symlink_metadata(&deployed).is_err());
+    let mut engine = opened.engine;
+    let state = match type_ascii(&mut engine, "nihao") {
+        TypingOutcome::Composing(s) => s,
+        other => panic!("symlink overlay fallback should keep IME usable, got {other:?}"),
+    };
+    assert_eq!(state.candidates[0].text, "你好");
+}
+
+#[test]
+fn valid_replacement_repairs_a_corrupt_prior_manifest() {
+    let tmp = TempDir::new().unwrap();
+    let shared = resolve_shared_data_dir(None).unwrap();
+    let config = UserDictionaryConfig::for_app_data_dir(shared, tmp.path());
+    let source = tmp.path().join("user_custom.dict.yaml");
+    fs::write(&source, custom_dict()).unwrap();
+    import_user_dictionary(&config, &source).unwrap();
+    fs::write(config.import_dir().join("import.json"), "{not json").unwrap();
+
+    let replacement = tmp.path().join("user_replacement.dict.yaml");
+    fs::write(
+        &replacement,
+        "---\nname: user_replacement\nversion: \"0.1\"\nsort: by_weight\n...\n你好\tni hao\t1000\n替换词\tti huan ci\t50000\n",
+    )
+    .unwrap();
+    let status = import_user_dictionary(&config, &replacement).expect("repair corrupt import");
+    assert_eq!(
+        status,
+        PinyinDictionaryStatus::Custom {
+            display_name: "user_replacement".into()
+        }
+    );
+    assert!(!config.user_data_dir.join("user_custom.dict.yaml").exists());
+    let staging_left = fs::read_dir(&config.user_data_dir)
+        .unwrap()
+        .flatten()
+        .any(|entry| {
+            entry
+                .file_name()
+                .to_str()
+                .is_some_and(|name| name.starts_with(".import-staging-"))
+        });
+    assert!(!staging_left, "staging directory must be removed");
+
+    let opened = open_typing_engine(config).unwrap();
+    assert!(opened.fallback.is_none());
+    let mut engine = opened.engine;
+    let state = match type_ascii(&mut engine, "tihuanci") {
+        TypingOutcome::Composing(s) => s,
+        other => panic!("repaired replacement should type, got {other:?}"),
+    };
+    assert_eq!(state.candidates[0].text, "替换词");
+}
+
 #[test]
 fn missing_overlay_reports_bundled_status() {
     let tmp = TempDir::new().unwrap();

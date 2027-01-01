@@ -7,7 +7,7 @@ use chimein_core::{
         collect_import_files, dictionary_status, display_name_for, is_safe_relative_path,
         overlay_files_are_present, read_manifest, reject_symlink_if_present, write_manifest,
         yaml_header_name, yaml_schema_id, DictionaryMessage, ImportManifest,
-        PinyinDictionaryStatus, IMPORT_MANIFEST_NAME,
+        PinyinDictionaryStatus, IMPORT_MANIFEST_NAME, MAX_IMPORT_FILE_BYTES,
     },
     typing::{KeyInput, TypingEngine, TypingOutcome, UserDictionaryConfig, DEFAULT_SCHEMA_ID},
 };
@@ -150,18 +150,53 @@ fn reject_symlink_ancestors(root: &Path, dest: &Path) -> Result<()> {
     Ok(())
 }
 
+fn overlay_path_for_removal(user_data_dir: &Path, relative: &Path) -> Result<PathBuf> {
+    if !is_safe_relative_path(relative) {
+        return Err(dict_error(DictionaryMessage::new(
+            "拒绝路径穿越：覆盖文件路径不安全。",
+            "Refusing path traversal: overlay path is unsafe.",
+        )));
+    }
+    let dest = user_data_dir.join(relative);
+    reject_symlink_if_present(user_data_dir)?;
+    let mut current = user_data_dir.to_path_buf();
+    let components: Vec<_> = relative.components().collect();
+    // Ancestors must stay real directories. The final component may be a symlink
+    // so cleanup can unlink that managed overlay without following it.
+    for component in components.iter().take(components.len().saturating_sub(1)) {
+        current.push(component);
+        reject_symlink_if_present(&current)?;
+    }
+    Ok(dest)
+}
+
 fn copy_file(source: &Path, dest: &Path) -> Result<()> {
     reject_symlink_if_present(source)?;
     if let Some(parent) = dest.parent() {
         ensure_real_directory(parent)?;
     }
     reject_symlink_if_present(dest)?;
-    let mut input =
+    let input =
         fs::File::open(source).with_context(|| format!("cannot read {}", source.display()))?;
     let mut bytes = Vec::new();
     input
+        .take(MAX_IMPORT_FILE_BYTES + 1)
         .read_to_end(&mut bytes)
         .with_context(|| format!("cannot read {}", source.display()))?;
+    if bytes.len() as u64 > MAX_IMPORT_FILE_BYTES {
+        return Err(dict_error(DictionaryMessage::new(
+            format!(
+                "文件过大：{}（上限 {} MiB）。",
+                source.display(),
+                MAX_IMPORT_FILE_BYTES / (1024 * 1024)
+            ),
+            format!(
+                "File too large: {} (limit {} MiB).",
+                source.display(),
+                MAX_IMPORT_FILE_BYTES / (1024 * 1024)
+            ),
+        )));
+    }
     let mut options = OpenOptions::new();
     options.write(true).create(true).truncate(true);
     #[cfg(unix)]
@@ -378,7 +413,7 @@ fn remove_failed_import_overlays(
 
 fn remove_overlay_files(config: &UserDictionaryConfig, overlay_files: &[String]) -> Result<()> {
     for relative in overlay_files {
-        let dest = overlay_destination(&config.user_data_dir, Path::new(relative))?;
+        let dest = overlay_path_for_removal(&config.user_data_dir, Path::new(relative))?;
         match fs::symlink_metadata(&dest) {
             Ok(meta) if meta.file_type().is_symlink() || meta.is_file() => {
                 fs::remove_file(&dest)
@@ -658,8 +693,8 @@ fn restore_after_failure(config: &UserDictionaryConfig) -> Result<()> {
         if preserved_files.iter().any(|file| file == relative) {
             continue;
         }
-        let dest = overlay_destination(&config.user_data_dir, Path::new(relative))?;
-        if dest.exists() {
+        let dest = overlay_path_for_removal(&config.user_data_dir, Path::new(relative))?;
+        if fs::symlink_metadata(&dest).is_ok() {
             bail!(
                 "custom overlay remains after fallback cleanup: {}",
                 dest.display()
@@ -829,7 +864,25 @@ pub fn import_user_dictionary(
         .map(|path| path.to_string_lossy().replace('\\', "/"))
         .collect();
     let previous = match fs::symlink_metadata(config.import_dir()) {
-        Ok(_) => Some(read_manifest(&config.import_dir())?),
+        Ok(meta) if meta.file_type().is_symlink() || !meta.is_dir() => {
+            let _ = remove_dir_if_exists(&staging);
+            return Err(dict_error(DictionaryMessage::new(
+                "当前导入目录不是可替换的本地词库目录。",
+                "The current import path is not a replaceable local dictionary directory.",
+            )));
+        }
+        Ok(_) => match read_manifest(&config.import_dir()) {
+            Ok(manifest) => Some(manifest),
+            Err(_) => {
+                // A missing or corrupt manifest cannot stay active. Clear that
+                // broken overlay so this validated replacement can repair it.
+                if let Err(err) = restore_after_failure(config) {
+                    let _ = remove_dir_if_exists(&staging);
+                    return Err(err);
+                }
+                None
+            }
+        },
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
         Err(err) => {
             let _ = remove_dir_if_exists(&staging);
@@ -883,4 +936,26 @@ pub fn restore_bundled_dictionary(config: &UserDictionaryConfig) -> Result<Pinyi
 #[must_use]
 pub fn current_status(config: &UserDictionaryConfig) -> PinyinDictionaryStatus {
     dictionary_status(&config.import_dir())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::TempDir;
+
+    #[test]
+    fn copy_file_rejects_a_source_larger_than_the_import_limit() {
+        let tmp = TempDir::new().unwrap();
+        let source = tmp.path().join("huge.dict.yaml");
+        let dest = tmp.path().join("copied.dict.yaml");
+        let oversized = vec![b'a'; (MAX_IMPORT_FILE_BYTES as usize) + 1];
+        fs::write(&source, oversized).unwrap();
+
+        let err = copy_file(&source, &dest).unwrap_err().to_string();
+        assert!(
+            err.contains("过大") || err.contains("too large") || err.contains("File too large"),
+            "unexpected error: {err}"
+        );
+        assert!(!dest.exists());
+    }
 }
