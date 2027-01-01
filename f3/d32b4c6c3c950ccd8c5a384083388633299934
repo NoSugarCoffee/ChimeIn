@@ -1,0 +1,21 @@
+.github/workflows/ci.yml
+  s_dab3e580e9627f::t_d5416ff1c85b5f 20-21,75,77-78,95,102,104,107
+.github/workflows/release.yml
+  s_dab3e580e9627f::t_d5416ff1c85b5f 18-19
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "f3d32b4c6c3c950ccd8c5a384083388633299934",
+  "prompts": {},
+  "sessions": {
+    "s_dab3e580e9627f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2cfc2-ffb8-7e10-94a3-139bdf718ceb",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "NoSugarCoffee <25247325+NoSugarCoffee@users.noreply.github.com>"
+    }
+  }
+}
