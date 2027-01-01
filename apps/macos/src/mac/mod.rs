@@ -7,7 +7,7 @@ pub mod practice;
 pub mod shortcuts;
 mod target;
 
-use crate::{send, Message, MicInfo, RecoverySlotKind};
+use crate::{permissions::MicAccess, send, Message, MicInfo, RecoverySlotKind};
 use block2::RcBlock;
 use chimein_macos::{boundary, on_main};
 use objc2::{
@@ -232,12 +232,12 @@ pub fn settings(pane: Pane) {
         }
     })
 }
-pub fn mic_permission(request: bool) -> i32 {
+pub fn mic_permission(request: bool) -> MicAccess {
     let Some(audio) = (unsafe { AVMediaTypeAudio }) else {
-        return -1;
+        return MicAccess::Unknown;
     };
     match unsafe { AVCaptureDevice::authorizationStatusForMediaType(audio) } {
-        AVAuthorizationStatus::Authorized => 1,
+        AVAuthorizationStatus::Authorized => MicAccess::Granted,
         AVAuthorizationStatus::NotDetermined => {
             if request {
                 let handler = RcBlock::new(|allowed: Bool| {
@@ -253,9 +253,11 @@ pub fn mic_permission(request: bool) -> i32 {
                     AVCaptureDevice::requestAccessForMediaType_completionHandler(audio, &handler)
                 }
             }
-            0
+            MicAccess::NotAsked
         }
-        _ => -1,
+        AVAuthorizationStatus::Denied => MicAccess::Denied,
+        AVAuthorizationStatus::Restricted => MicAccess::Restricted,
+        _ => MicAccess::Unknown,
     }
 }
 pub fn list_microphones() -> Vec<MicInfo> {
