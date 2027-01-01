@@ -141,6 +141,20 @@ pub fn recording_device_missing(recording_id: Option<&str>, devices: &[MicDevice
     }
 }
 
+/// Map a handy-recorder device id onto the AVCapture unique ID used by the
+/// session loss check. Recorder ids may carry a `coreaudio:` prefix.
+pub fn listed_id_for_opened(opened_id: &str, devices: &[MicDevice]) -> Option<String> {
+    devices
+        .iter()
+        .find(|device| device.id == opened_id || ids_match(&device.id, opened_id))
+        .map(|device| device.id.clone())
+}
+
+/// True when a background microphone list is still the latest requested snapshot.
+pub fn mic_snapshot_is_current(snapshot_gen: u64, latest_gen: u64) -> bool {
+    snapshot_gen == latest_gen
+}
+
 /// Existing overlay meter: RMS of spectrum buckets, lightly gained and clamped.
 pub fn spectrum_meter_level(levels: &[f32]) -> f32 {
     if levels.is_empty() {
@@ -315,5 +329,24 @@ mod tests {
             active_device_id(Some("usb-wireless"), &devices()).as_deref(),
             Some("usb-wireless")
         );
+    }
+
+    #[test]
+    fn opened_recorder_id_maps_back_to_the_listed_avcapture_id() {
+        assert_eq!(
+            listed_id_for_opened("coreaudio:BuiltInMicrophoneDevice", &devices()).as_deref(),
+            Some("BuiltInMicrophoneDevice")
+        );
+        assert_eq!(
+            listed_id_for_opened("usb-wireless", &devices()).as_deref(),
+            Some("usb-wireless")
+        );
+        assert_eq!(listed_id_for_opened("coreaudio:gone", &devices()), None);
+    }
+
+    #[test]
+    fn stale_microphone_snapshot_is_discarded() {
+        assert!(mic_snapshot_is_current(3, 3));
+        assert!(!mic_snapshot_is_current(2, 3));
     }
 }

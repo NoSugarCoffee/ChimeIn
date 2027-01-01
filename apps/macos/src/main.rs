@@ -240,7 +240,10 @@ enum Message {
     SelectTab(NavTab),
     SetLanguage(Option<Locale>),
     ShowMainWindow,
-    MicsUpdated(Vec<MicInfo>),
+    MicsUpdated {
+        generation: u64,
+        mics: Vec<MicInfo>,
+    },
     ToggleSmartOrg,
     ToggleProofreadEn,
     ToggleExplicitTranslate,
@@ -608,7 +611,10 @@ fn surface() -> impl IntoElement {
     apply_shortcuts_to_shell(&initial_prefs);
 
     thread::spawn(|| {
-        send(Message::MicsUpdated(list_microphones()));
+        send(Message::MicsUpdated {
+            generation: 1,
+            mics: list_microphones(),
+        });
     });
 
     let startup_model = initial_prefs.selected_model_id.clone();
@@ -637,6 +643,7 @@ fn surface() -> impl IntoElement {
         let mut last_meter_ui = Instant::now() - Duration::from_secs(1);
         let mut mic_session = false;
         let mut recording_device = None::<String>;
+        let mut mic_list_gen = 1u64;
 
         let sync_v11_ui = |p: &Preferences, c: &ConnectionsStore| {
             consent_sig.set(p.privacy_consent.clone());
@@ -741,8 +748,10 @@ fn surface() -> impl IntoElement {
                 Message::ShowMainWindow => {
                     settings.focus();
                 }
-                Message::MicsUpdated(mics) => {
-                    devices.set(mics);
+                Message::MicsUpdated { generation, mics } => {
+                    if microphone::mic_snapshot_is_current(generation, mic_list_gen) {
+                        devices.set(mics);
+                    }
                 }
                 Message::RecheckPermissions => {
                     let mut next = check.get_untracked();
@@ -1108,7 +1117,14 @@ fn surface() -> impl IntoElement {
                     }
                 }
                 Message::RefreshMicrophones => {
-                    thread::spawn(|| send(Message::MicsUpdated(list_microphones())));
+                    mic_list_gen = mic_list_gen.saturating_add(1);
+                    let generation = mic_list_gen;
+                    thread::spawn(move || {
+                        send(Message::MicsUpdated {
+                            generation,
+                            mics: list_microphones(),
+                        });
+                    });
                 }
                 Message::SelectMicrophone(next) if !running => {
                     prefs.microphone_id = next.clone();
@@ -1215,6 +1231,7 @@ fn surface() -> impl IntoElement {
                     sync_recovery_signals(&recovery, s.ready(), false);
                 }
                 Message::Key(Key::MicLost | Key::MicsChanged) => {
+                    mic_list_gen = mic_list_gen.saturating_add(1);
                     let mics = list_microphones();
                     let listed = mic_devices(&mics);
                     let route = microphone::reconcile(prefs.microphone_id.as_deref(), &listed);
@@ -1545,6 +1562,7 @@ fn surface() -> impl IntoElement {
                         recording_device = None;
                         None
                     } else {
+                        mic_list_gen = mic_list_gen.saturating_add(1);
                         let mics = list_microphones();
                         let listed = mic_devices(&mics);
                         recording_device =
@@ -1610,6 +1628,13 @@ fn surface() -> impl IntoElement {
                     }
                 }
                 Message::Audio(ticket, ev) if session.accepts_audio(ticket) => match ev {
+                    Event::Opened(opened) if mic_session => {
+                        let listed = mic_devices(&devices.get_untracked());
+                        recording_device = microphone::listed_id_for_opened(&opened, &listed)
+                            .or_else(|| microphone::active_device_id(None, &listed))
+                            .or(recording_device);
+                    }
+                    Event::Opened(_) => {}
                     Event::Ready if session.recording() => {
                         hud.ready();
                         let lbl: fn(&Strings) -> &'static str = if demo {
@@ -1725,6 +1750,7 @@ fn surface() -> impl IntoElement {
                         mic_session = false;
                         recording_device = None;
                         if !demo {
+                            mic_list_gen = mic_list_gen.saturating_add(1);
                             devices.set(list_microphones());
                         }
                         eprintln!("chimein: capture failed: {reason}");
@@ -1904,7 +1930,7 @@ fn surface() -> impl IntoElement {
                 move || active.get(),
                 move || {
                     view().child(divider(pal)).child(row(
-                        meter(pal, energy, active),
+                        when(move || !finishing.get(), move || meter(pal, energy, active)),
                         action(pal, Secondary, s.cancel_esc(), || {
                             send(Message::Key(crate::Key::Cancel))
                         }),

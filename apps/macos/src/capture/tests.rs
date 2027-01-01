@@ -1,5 +1,5 @@
 use super::*;
-use handy_recorder::testing::FakeMic;
+use handy_recorder::testing::{FakeError, FakeMic};
 
 const N: usize = 512;
 
@@ -60,7 +60,10 @@ fn cancelled_before_open_never_touches_the_device() {
 #[test]
 fn missing_selected_device_opens_the_system_default() {
     let (_controller, actions) = mpsc::channel();
-    let notify: Notify = Arc::new(|_| {});
+    let (event, events) = mpsc::channel();
+    let notify: Notify = Arc::new(move |ev| {
+        let _ = event.send(ev);
+    });
     let mic = FakeMic::new(48000, 1);
     let mut opened = Vec::new();
     let recorder = start_microphone(
@@ -71,6 +74,9 @@ fn missing_selected_device_opens_the_system_default() {
         Some("coreaudio:gone".into()),
         |config| {
             opened.push(config.device.clone());
+            if config.device.as_deref() == Some("coreaudio:gone") {
+                mic.fail_next_open(FakeError::DeviceNotAvailable);
+            }
             mic.open(config, None, Duration::from_secs(2))
         },
     )
@@ -82,7 +88,31 @@ fn missing_selected_device_opens_the_system_default() {
     );
     assert!(recorder.is_some());
     assert!(mic.is_streaming());
+    assert!(matches!(events.try_recv(), Ok(Event::Opened(id)) if id == "fake:mic"));
     drop(recorder);
+}
+
+#[test]
+fn selected_device_permission_error_does_not_fall_back() {
+    let (_controller, actions) = mpsc::channel();
+    let notify: Notify = Arc::new(|_| {});
+    let mic = FakeMic::new(48000, 1);
+    let mut opened = Vec::new();
+    let result = start_microphone(
+        N,
+        test_sink(VadPolicy::Offline, Arc::new(|_| {})),
+        &actions,
+        &notify,
+        Some("fake:mic".into()),
+        |config| {
+            opened.push(config.device.clone());
+            mic.fail_next_open(FakeError::PermissionDenied);
+            mic.open(config, None, Duration::from_secs(2))
+        },
+    );
+    assert!(result.is_err(), "permission failure opened another device");
+    assert_eq!(opened, [Some("fake:mic".into())]);
+    assert!(!mic.is_streaming());
 }
 
 #[test]
@@ -279,7 +309,11 @@ fn compare_synthetic_first_words() -> Result<()> {
         })?;
         assert!(!silent.is_streaming());
         assert!(matches!(
-            events.try_iter().collect::<Vec<_>>().as_slice(),
+            events
+                .try_iter()
+                .filter(|e| !matches!(e, Event::Opened(_)))
+                .collect::<Vec<_>>()
+                .as_slice(),
             [Event::NotReady]
         ));
 
@@ -365,7 +399,7 @@ fn fake_device_startup_distinguishes_cancel_timeout_and_overrun() -> Result<()> 
         });
         let events: Vec<_> = events
             .try_iter()
-            .filter(|e| !matches!(e, Event::Meter(_)))
+            .filter(|e| !matches!(e, Event::Meter(_) | Event::Opened(_)))
             .collect();
         println!(
             "case={case} elapsed_ms={} result={result:?} events={events:?}",

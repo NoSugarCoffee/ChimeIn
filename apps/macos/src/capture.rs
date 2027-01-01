@@ -46,7 +46,12 @@ pub enum Event {
     DurationWarning,
     DurationCapped,
     Finishing,
-    Done { text: String, draft_only: bool },
+    /// handy-recorder id of the device that actually opened, after any fallback.
+    Opened(String),
+    Done {
+        text: String,
+        draft_only: bool,
+    },
     SilentExit,
     Cancelled,
     Failed(String),
@@ -184,9 +189,9 @@ fn start_microphone(
     };
     let recorder = match open(config.clone()) {
         Ok(recorder) => recorder,
-        Err(error) if device.is_some() => {
-            // A stale preferred id must not fail the next shortcut. The system
-            // default is the fallback until that device returns.
+        Err(error) if device.is_some() && error.kind() == ErrorKind::DeviceUnavailable => {
+            // A stale preferred id must not fail the next shortcut. Permission,
+            // backend, and format failures stay on the selected device.
             eprintln!("chimein: selected microphone unavailable ({error}); opening system default");
             let mut fallback = config;
             fallback.device = None;
@@ -204,6 +209,7 @@ fn start_microphone(
     recorder
         .start(sink)
         .map_err(|_| anyhow::anyhow!("Microphone unavailable"))?;
+    notify(Event::Opened(recorder.info().device.id.clone()));
     timing!("capture_start_queued");
     Ok(Some(recorder))
 }
