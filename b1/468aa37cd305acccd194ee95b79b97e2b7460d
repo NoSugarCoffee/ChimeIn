@@ -1,0 +1,73 @@
+apps/macos/src/hud.rs
+  s_d00927e344bf0c::t_e2d5dc4dcb3fd8 58,81-83,105,898-899,907-937
+docs/mac-v1-spec.md
+  s_d00927e344bf0c::t_e2d5dc4dcb3fd8 160-161,283
+apps/macos/src/main.rs
+  s_d00927e344bf0c::t_e2d5dc4dcb3fd8 49,124-157,175-179,222,528,557,580-582,670,1053,1066,1119-1124,1128,1144,1146,1158-1160,1232,1239,1254-1256,1401,1414-1416,1470,1857,1863,2042-2045,2058
+apps/macos/src/mac/menu.rs
+  s_d00927e344bf0c::t_e2d5dc4dcb3fd8 87-91,93
+crates/chimein-core/src/session.rs
+  s_d00927e344bf0c::t_e2d5dc4dcb3fd8 152-158,212-224
+assets/brand/chimein-wordmark-zh-CN-light.svg
+  s_d00927e344bf0c::t_e2d5dc4dcb3fd8 1-19
+README.zh-CN.md
+  s_d00927e344bf0c::t_e2d5dc4dcb3fd8 1-73
+.agents/skills/verify-chimein/RUNBOOK.md
+  s_d00927e344bf0c::t_e2d5dc4dcb3fd8 68-70
+apps/macos/src/mac/delivery.rs
+  s_d00927e344bf0c::t_e2d5dc4dcb3fd8 24,30-56,265,283,294-302,304-305,307,310,314,336,359,463-464,469-470,488,491-543,562-565,567-577
+README.md
+  s_d00927e344bf0c::t_e2d5dc4dcb3fd8 8-9
+docs/linux-ci.md
+  s_d00927e344bf0c::t_e2d5dc4dcb3fd8 1-51
+apps/macos/Info.plist
+  s_d00927e344bf0c::t_e2d5dc4dcb3fd8 10-11
+crates/chimein-core/src/i18n.rs
+  s_d00927e344bf0c::t_e2d5dc4dcb3fd8 138-142,146-163,168-169,188-189
+crates/chimein-core/src/recovery.rs
+  s_d00927e344bf0c::t_e2d5dc4dcb3fd8 48,64,78,91-114,153-155,183,191-211
+CHANGELOG.md
+  s_d00927e344bf0c::t_e2d5dc4dcb3fd8 5-13
+apps/macos/src/mac/ax.rs
+  s_d00927e344bf0c::t_e2d5dc4dcb3fd8 145-149
+crates/chimein-core/src/input.rs
+  s_d00927e344bf0c::t_e2d5dc4dcb3fd8 184-188,191,302-309
+assets/brand/chimein-wordmark-zh-CN-dark.svg
+  s_d00927e344bf0c::t_e2d5dc4dcb3fd8 1-19
+apps/macos/InlineInfo.plist
+  s_d00927e344bf0c::t_e2d5dc4dcb3fd8 9-10
+.agents/skills/verify-chimein/features/dictation-and-hud.md
+  s_d00927e344bf0c::t_e2d5dc4dcb3fd8 46-48
+apps/macos/Cargo.lock
+  s_d00927e344bf0c::t_bd05da31bd029a 313
+apps/macos/src/mac/shortcuts.rs
+  s_d00927e344bf0c::t_e2d5dc4dcb3fd8 591-611
+apps/macos/src/mac/target.rs
+  s_d00927e344bf0c::t_e2d5dc4dcb3fd8 19-25
+.agents/skills/verify-chimein/cases.csv
+  s_d00927e344bf0c::t_e2d5dc4dcb3fd8 262,264
+.github/workflows/release.yml
+  s_d00927e344bf0c::t_e2d5dc4dcb3fd8 18-19,22-29,31,35
+apps/macos/src/mac/target/tests.rs
+  s_d00927e344bf0c::t_bd05da31bd029a 14-15,50-53,216-311,432-433,438,441
+apps/macos/Cargo.toml
+  s_d00927e344bf0c::t_e2d5dc4dcb3fd8 3,8-9
+.github/workflows/ci.yml
+  s_d00927e344bf0c::t_e2d5dc4dcb3fd8 10-12,20-21,25-32,34-36,38-39,44,57,59-61,78-85,87-91,93,109,116-118,120-121,124-128,133,143
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "b1468aa37cd305acccd194ee95b79b97e2b7460d",
+  "prompts": {},
+  "sessions": {
+    "s_d00927e344bf0c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2cffa-2972-7060-8739-0b3c8b7bc48a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "NoSugarCoffee <25247325+NoSugarCoffee@users.noreply.github.com>"
+    }
+  }
+}
