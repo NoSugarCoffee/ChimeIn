@@ -1,0 +1,21 @@
+crates/chimein-core/src/lib.rs
+  s_7663c5f125ec32::t_8057da2df4ce8f 4
+crates/chimein-core/src/input.rs
+  s_7663c5f125ec32::t_8057da2df4ce8f 1-303
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "37c9e41d22de84a4b56b495ad1c1612a90f5a8bd",
+  "prompts": {},
+  "sessions": {
+    "s_7663c5f125ec32": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2cf22-a6ac-70c0-ab9d-c9a741db5fcd",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "NoSugarCoffee <25247325+NoSugarCoffee@users.noreply.github.com>"
+    }
+  }
+}
