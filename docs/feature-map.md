@@ -38,7 +38,7 @@ The [acceptance register](mac-acceptance-register.csv) owns repetitions and cand
 
 ## 2. Settings across the full product
 
-See [Design System — Settings & "Voice Orca" Architecture](../DESIGN.md#62-settings--voice-orca-architecture). Dictation is the home screen; Writing Tools, Personal Dictionary, Personalization & Sync, Privacy, and Connections live in dedicated sub-destinations. First use, temporary results, and sample scenarios stay outside the settings hierarchy.
+See [Design System — Settings & "Voice Orca" Architecture](../DESIGN.md#62-settings--voice-orca-architecture). Dictation is the home screen; Writing Tools, Personal Dictionary, Personalization & Sync, Privacy, and Connections live in dedicated sub-destinations. On Mac, the left rail keeps Dictation, Writing, Dictionary, Models and Privacy available while the right pane changes. [First-use verification](../apps/macos/tests/first_dictation.py) covers all five destinations, settings round trips and an offline sample with a clean profile.
 
 **A small home screen with a clear route to every important choice.** The three everyday controls stay together. Other capabilities have an entry point when they are useful. A feature can be automatic, an action, an optional setting or a safety rule. Only a lasting preference needs a control.
 
@@ -46,6 +46,8 @@ See [Design System — Settings & "Voice Orca" Architecture](../DESIGN.md#62-set
 
 | Entry | Default | What opens from here |
 |---|---|---|
+| Speech to text | One local speech model. | Open Models to download one explicitly, or switch installed models on the speech tile. Try Sample shows a real local result without microphone access, writing services or external insertion. |
+| Optional writing | Off. Local dictionary corrections still apply. | Compare the labeled examples, open Writing for cleanup or translation, and return to Dictation. Selecting a provider alone grants no consent. |
 | Shortcuts | Use a button until a shortcut is chosen. Preserve an existing user choice. | Record, test, change or clear hold and hands-free bindings independently. Explain conflicts, unsupported keys and cancellation. On mobile, use the keyboard microphone. |
 | Microphone | Follow the system device. | Show its actual name, test input, choose another available device and restore the system default. On disconnect, stop safely and explain the change. |
 | Live Preview | Off. Prioritize the final transcript. | Explain the accuracy and download cost before activation. Show words at the caret when a verified client is ready, otherwise on the overlay. Turning it off keeps the downloaded files. |

@@ -1,0 +1,93 @@
+"""Run against a freshly packaged ChimeIn with Qwen cached and cua-driver ready."""
+
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+import time
+
+
+ROOT = Path(__file__).resolve().parents[3]
+VERIFY = ROOT / ".agents/skills/verify-chimein/scripts/verify-chimein.sh"
+
+
+def verify(command, run):
+    return subprocess.check_output(
+        [VERIFY, command, run], text=True, env={**os.environ, "CHIMEIN_LANG": "en"}
+    )
+
+
+def main():
+    run = Path(tempfile.mkdtemp(prefix="chimein-verify-first-", dir="/tmp"))
+    print(run, flush=True)
+    try:
+        verify("launch", run)
+        info = dict(
+            line.split("=", 1)
+            for line in verify("doctor", run).splitlines()
+            if "=" in line
+        )
+        target = {"pid": int(info["PID"]), "window_id": int(info["WINDOW_ID"])}
+        prefs = run / "data/preferences.json"
+
+        def call(tool, **args):
+            payload = json.dumps({"session": info["SESSION"], **args})
+            result = json.loads(subprocess.check_output(["cua-driver", "call", tool, payload]))
+            return result.get("result", result)
+
+        def wait_for(label, timeout=5):
+            deadline = time.monotonic() + timeout
+            while time.monotonic() < deadline:
+                state = call("get_window_state", **target, include_screenshot=False, max_elements=150)
+                if label in state["tree_markdown"]:
+                    return state
+                time.sleep(0.2)
+            raise AssertionError(f"Missing {label} in {state['tree_markdown']}")
+
+        def press(prefix):
+            label = f"AXButton ({prefix}"
+            state = wait_for(label)
+            line = next(line for line in state["tree_markdown"].splitlines() if label in line)
+            index = re.search(r"\[(\d+)\]", line)[1]
+            token = f"{state['snapshot_id']}:{index}"
+            result = call(
+                "run_steps",
+                steps=[{"tool": "click", "args": {**target, "element_token": token}}],
+                observe={**target, "include_screenshot": False},
+            )
+            assert result["executed"] == 1 and result.get("failed_step") is None, result
+
+        home = wait_for("Qwen3-ASR 0.6B · Ready")["tree_markdown"]
+        assert "Optional Writing → Off" in home and "Sample transcript" not in home
+        initial = json.loads(prefs.read_text())
+        assert not any(initial["privacy_consent"].values())
+        assert not any(v for v in initial["writing"].values() if isinstance(v, bool))
+        press("Optional Writing →")
+        wait_for("Smart Organization")
+        press("← Back to Dictation)")
+        wait_for("Try Sample")
+        press("Models)")
+        wait_for("850 MB")
+        press("← Back to Dictation)")
+        wait_for("Try Sample")
+        press("Dictionary)")
+        wait_for("Add Term")
+        press("Privacy)")
+        wait_for("Recheck")
+        press("Dictation)")
+        press("Try Sample)")
+        result = wait_for("Sample transcript (60 s)", 30)["tree_markdown"]
+        assert "Lisa" in result and "API" in result
+        assert "AXButton (Copy)" in result and "AXButton (Dismiss)" in result
+        assert json.loads(prefs.read_text()) == initial
+        assert not (run / "data/connections.json").exists()
+        (run / "artifacts/first-dictation.ax.txt").write_text(result)
+        print("First dictation passed")
+    finally:
+        verify("cleanup", run)
+
+
+if __name__ == "__main__":
+    main()
