@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.7.0
+
+- feat(macos): compare and download speech models from dictation
+- fix(packaging): preserve handy attribution and bundle third-party notices
+
 ## 0.6.0
 
 - feat(macos): copy final dictation when no editor is focused
