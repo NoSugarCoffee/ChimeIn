@@ -12,7 +12,7 @@ Milestone 1.1 activates ChimeIn's `TextProcessor` seam ([architecture.md §3.4](
 1. **Audio never leaves the device.** Only explicit text-processing operations with active per-feature consent may transmit transcript text to a user-configured endpoint.
 2. **Fail-closed consent (`M118`).** Saving or testing a connection in **Connections** never authorizes transmission. Every cloud-capable feature (`Organize`, `ProofreadEn`, `Translate`) has an independent, default-off switch in **Privacy** bound to the active destination's fingerprint (`provider|base_url|model`). Changing the destination or deleting the connection immediately revokes affected grants.
 3. **Zero credential leakage.** BYOK API keys live strictly in macOS Keychain (`com.chimein.macos.byok`) via `Security.framework`, masked in `NSSecureTextField`, and are never written to JSON preferences, logs, or prompts.
-4. **Local failure never escalates to cloud.** Any local or remote processor error/timeout returns the untouched raw transcript (`original_text`) so dictation never blocks or silently reroutes.
+4. **Local failure never escalates to cloud.** Any local or remote processor error/timeout retains the original transcript and falls back to locally corrected text or local rules so dictation never blocks or silently reroutes.
 5. **Non-agent boundary (`M103–M106`).** All system prompts strictly constrain output to text editing/translation; no tool calls, browsing, or host submission interfaces exist.
 
 ---
@@ -20,10 +20,13 @@ Milestone 1.1 activates ChimeIn's `TextProcessor` seam ([architecture.md §3.4](
 ## 2. Core Modules (`crates/chimein-core`)
 
 ### 2.1 `dictionary.rs` — `PersonalDictionary` (`M117`)
-- **Storage:** `~/Library/Application Support/com.chimein.macos/dictionary.json` (atomic `.tmp` + `rename`).
-- **Entry schema:** `{ id: String, preferred: String, aliases: Vec<String> }`.
-- **Collision rule:** Adding or editing an entry rejects any alias (trimmed, case-insensitive) already used by another entry's alias or preferred form.
-- **Word-boundary application:** Replaces exact alias occurrences without corrupting longer ASCII words (e.g., alias `"api"` never rewrites `"capital"`). Applies deterministic replacements before optional LLM processing and supplies `preferred` terms as spelling hints.
+In **Dictionary**, choose **Enable** under **Developer terms** to apply the bundled [40 spellings and 19 aliases](../crates/chimein-core/src/dictionary/developer.tsv). **Disable** leaves personal entries untouched. Both new and existing profiles start with the pack off. A personal spelling or alias that collides with a preset suppresses that preset. For example, `ClaudeCode` and `克劳德代码` become `Claude Code`, while `Google Cloud Code` stays intact. Review case-sensitive paths such as `/api` before using the pack for code.
+
+**Import…** accepts UTF-8 text with one term per line or two tab-separated columns, preferred spelling and optional comma-separated aliases. Both comma styles work. The `preferred` and `aliases` header is optional. The preview marks every nonblank row. An identical spelling with no new aliases is a duplicate. Existing personal forms and earlier valid rows win conflicts. Invalid rows, duplicates and conflicts are skipped. **Import new terms** commits all new rows together. **Cancel** discards the preview.
+
+Files are limited to 1 MiB and 2,000 lines. The personal dictionary accepts up to 1,000 entries with up to 16 aliases each and 128 characters per spelling or alias. Reject a whole batch exceeding capacity. Never overwrite a changed or unreadable dictionary. Store only `entries` (id, preferred, aliases) and `developer_enabled` in the app data directory's `dictionary.json`. Under an exclusive writer lock, compare the saved state, sync a temporary file and atomically rename it before publishing changes in memory.
+
+Match case-insensitively at ASCII letter, digit and underscore boundaries, including terms adjacent to Chinese. Prefer the longest match at a given position within each source. Never reprocess replacement text. Corrections run once after ASR finalization, before any writing tool. Live previews and decoding receive no dictionary input. Authorized providers receive the current corrected text, including any matched terms. No vocabulary list, alias table, import file or audio is attached.
 
 ### 2.2 `connections.rs` — `ConnectionsStore` & `PrivacyConsent` (`M118`)
 - **Storage:** `~/Library/Application Support/com.chimein.macos/connections.json` (secrets excluded).
@@ -75,7 +78,7 @@ The macOS window keeps a labeled Material 3 navigation rail on the left and scro
 - **Navigation:** Dictation, Writing, Dictionary, Models and Privacy stay in the same order at 560 and 700 points. Writing and Models also link back to Dictation.
 - **Dictation:** One local speech model is sufficient. If none is available, the primary button opens Models without starting a transfer. With a loaded model, Try Sample transcribes bundled audio on the Mac and shows the temporary result in ChimeIn. Both sample paths apply dictionary replacements and skip writing services, even with saved grants. The two examples illustrate cleanup separately from the real sample.
 - **Voice input:** Start Dictation uses the microphone and displays the result in ChimeIn. A configured shortcut and Accessibility access enable insertion at the original cursor. Unconfirmed writes remain recoverable for five minutes.
-- **Writing route:** Smart Organization can use local rules. A combined organization and proofreading request needs authorization for both. Explicit translation acts on the dictionary-corrected phrase before the trigger, skipping cleanup. Provider prompts include preferred terms.
+- **Writing route:** Smart Organization can use local rules. A combined organization and proofreading request needs authorization for both. Explicit translation acts on the dictionary-corrected phrase before the trigger, skipping cleanup. Only the current task text may contain matching local corrections. Providers receive no vocabulary list.
 - **Writing tab:** Independent switches for Smart Organization, English Grammar Proofreading, Explicit Translation + target language selector, plus **Connections** list (Add, Edit, Test, Set Active, Remove).
-- **Dictionary tab:** View, add, and remove Personal Dictionary entries with live alias-collision protection.
+- **Dictionary tab:** Enable developer terms, preview imports and manage personal terms.
 - **Privacy tab:** Preserves `"Audio stays on this Mac"` & OS permission status, and adds independent per-feature cloud consent toggles displaying the exact authorized destination and instant revoke controls.

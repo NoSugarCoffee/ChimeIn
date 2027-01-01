@@ -1,16 +1,22 @@
-//! Personal Dictionary (`F8`, `M117`).
-//!
-//! Stores preferred terms and optional aliases, rejects colliding aliases across
-//! entries, and applies replacements strictly on word boundaries so unrelated
-//! longer words are never corrupted.
+//! Personal spellings and opt-in local presets for final transcripts.
 
-use anyhow::{bail, Result};
+mod import;
+pub use import::{ImportPreview, RowStatus, MAX_FILE_BYTES};
+
+use anyhow::{bail, ensure, Result};
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     fs,
+    io::Write,
     path::{Path, PathBuf},
+    sync::OnceLock,
 };
+
+pub const MAX_ENTRIES: usize = 1000;
+pub const MAX_ALIASES: usize = 16;
+pub const MAX_CHARS: usize = 128;
+pub const DEVELOPER_TSV: &str = include_str!("dictionary/developer.tsv");
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DictionaryEntry {
@@ -19,9 +25,50 @@ pub struct DictionaryEntry {
     pub aliases: Vec<String>,
 }
 
+impl DictionaryEntry {
+    fn forms(&self) -> impl Iterator<Item = &str> {
+        std::iter::once(self.preferred.as_str()).chain(self.aliases.iter().map(String::as_str))
+    }
+
+    fn checked(id: String, preferred: String, aliases: Vec<String>) -> Result<Self> {
+        let preferred = preferred.trim().to_owned();
+        ensure!(!preferred.is_empty() && !id.is_empty(), "Empty term or ID");
+        let mut seen = HashSet::new();
+        let mut clean = Vec::new();
+        for a in &aliases {
+            let a = a.trim();
+            if a.is_empty() || a == preferred {
+                continue;
+            }
+            ensure!(seen.insert(a.to_lowercase()), "Duplicate alias");
+            ensure!(
+                !preferred.eq_ignore_ascii_case("Claude Code")
+                    || !matches!(a.to_ascii_lowercase().as_str(), "cloud code" | "cloudcode"),
+                "Ambiguous cloud product"
+            );
+            clean.push(a.to_owned());
+        }
+        let entry = Self {
+            id,
+            preferred,
+            aliases: clean,
+        };
+        ensure!(entry.aliases.len() <= MAX_ALIASES, "Too many aliases");
+        ensure!(
+            entry
+                .forms()
+                .all(|v| v.chars().count() <= MAX_CHARS && !v.chars().any(char::is_control)),
+            "Invalid term"
+        );
+        Ok(entry)
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PersonalDictionary {
     pub entries: Vec<DictionaryEntry>,
+    #[serde(default)]
+    pub developer_enabled: bool,
 }
 
 impl PersonalDictionary {
@@ -30,74 +77,68 @@ impl PersonalDictionary {
     }
 
     pub fn load(path: &Path) -> Result<Self> {
-        if !path.is_file() {
-            return Ok(Self::default());
+        let raw = match fs::read(path) {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Self::default()),
+            Err(e) => return Err(e.into()),
+        };
+        let dict: Self = serde_json::from_slice(&raw)?;
+        let mut ids = HashSet::new();
+        let mut forms = HashSet::new();
+        for e in &dict.entries {
+            ensure!(
+                !e.id.is_empty() && ids.insert(&e.id) && !e.preferred.trim().is_empty(),
+                "Invalid entry"
+            );
+            let keys: HashSet<_> = e.forms().map(str::to_lowercase).collect();
+            ensure!(
+                keys.into_iter()
+                    .all(|key| !key.is_empty() && forms.insert(key)),
+                "Invalid forms"
+            );
         }
-        let raw = fs::read_to_string(path)?;
-        Ok(serde_json::from_str(&raw)?)
+        Ok(dict)
     }
 
     pub fn save_atomic(&self, path: &Path) -> Result<()> {
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        let tmp = path.with_extension("json.tmp");
-        fs::write(&tmp, serde_json::to_vec_pretty(self)?)?;
-        fs::rename(&tmp, path)?;
+        let parent = path.parent().unwrap_or(Path::new("."));
+        fs::create_dir_all(parent)?;
+        let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
+        serde_json::to_writer_pretty(&mut tmp, self)?;
+        tmp.flush()?;
+        tmp.as_file().sync_all()?;
+        tmp.persist(path)?;
         Ok(())
     }
 
-    /// Adds or updates an entry while rejecting empty terms and any alias collision
-    /// with another entry's aliases or preferred form (`M117`).
+    pub fn commit(&mut self, path: &Path, next: Self) -> Result<()> {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let lock = fs::File::options()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(path.with_extension("lock"))?;
+        lock.try_lock()?;
+        ensure!(Self::load(path)? == *self, "Dictionary changed on disk");
+        next.save_atomic(path)?;
+        *self = next;
+        Ok(())
+    }
+
     pub fn upsert(&mut self, id: String, preferred: String, aliases: Vec<String>) -> Result<()> {
-        let preferred = preferred.trim().to_owned();
-        if preferred.is_empty() {
-            bail!("Preferred term cannot be empty");
-        }
-        let mut clean_aliases = Vec::new();
-        let mut local_seen = HashSet::new();
-        for a in aliases {
-            let trimmed = a.trim();
-            if trimmed.is_empty() {
-                continue;
-            }
-            let key = trimmed.to_lowercase();
-            if trimmed == preferred {
-                continue;
-            }
-            if !local_seen.insert(key) {
-                bail!("Duplicate alias inside entry: {trimmed}");
-            }
-            clean_aliases.push(trimmed.to_owned());
-        }
-
-        // Check collisions against every other existing entry
-        for existing in self.entries.iter().filter(|e| e.id != id) {
-            if existing.preferred.eq_ignore_ascii_case(&preferred) {
-                bail!("Preferred term already exists: {preferred}");
-            }
-            for a in &clean_aliases {
-                if existing.preferred.eq_ignore_ascii_case(a)
-                    || existing.aliases.iter().any(|ea| ea.eq_ignore_ascii_case(a))
-                {
-                    bail!("Alias collides with existing dictionary entry: {a}");
-                }
-            }
-            for ea in &existing.aliases {
-                if ea.eq_ignore_ascii_case(&preferred) {
-                    bail!("Preferred term collides with existing alias: {preferred}");
-                }
+        let entry = DictionaryEntry::checked(id, preferred, aliases)?;
+        let keys: HashSet<_> = entry.forms().map(str::to_lowercase).collect();
+        for existing in self.entries.iter().filter(|e| e.id != entry.id) {
+            if existing.forms().any(|s| keys.contains(&s.to_lowercase())) {
+                bail!("Term or alias in use");
             }
         }
-
-        let entry = DictionaryEntry {
-            id: id.clone(),
-            preferred,
-            aliases: clean_aliases,
-        };
-        if let Some(pos) = self.entries.iter().position(|e| e.id == id) {
+        if let Some(pos) = self.entries.iter().position(|e| e.id == entry.id) {
             self.entries[pos] = entry;
         } else {
+            ensure!(self.entries.len() < MAX_ENTRIES, "Dictionary full");
             self.entries.push(entry);
         }
         Ok(())
@@ -109,103 +150,93 @@ impl PersonalDictionary {
         self.entries.len() != before
     }
 
-    /// Returns preferred terms for LLM spelling hints.
-    pub fn preferred_terms(&self) -> Vec<String> {
-        self.entries.iter().map(|e| e.preferred.clone()).collect()
+    pub fn developer_terms() -> &'static [DictionaryEntry] {
+        static TERMS: OnceLock<Vec<DictionaryEntry>> = OnceLock::new();
+        TERMS.get_or_init(|| {
+            Self::default()
+                .preview(DEVELOPER_TSV.as_bytes())
+                .expect("bundled terms")
+                .merged
+                .entries
+        })
     }
 
-    /// Applies deterministic alias replacements while preserving ASCII word boundaries.
-    /// Longer aliases are matched first to prevent partial prefix clobbering.
+    /// Match original input once. Never apply another rule to a replacement.
     pub fn apply(&self, input: &str) -> String {
-        if self.entries.is_empty() || input.is_empty() {
+        if input.is_empty() || (self.entries.is_empty() && !self.developer_enabled) {
             return input.to_owned();
         }
-        let mut pairs: Vec<(&str, &str)> = Vec::new();
-        for e in &self.entries {
-            pairs.push((e.preferred.as_str(), e.preferred.as_str()));
-            for a in &e.aliases {
-                pairs.push((a.as_str(), e.preferred.as_str()));
+        let personal: HashSet<_> = self
+            .entries
+            .iter()
+            .flat_map(DictionaryEntry::forms)
+            .map(str::to_lowercase)
+            .collect();
+        let mut rules = HashMap::<char, Vec<(&str, &str, bool)>>::new();
+        let presets = Self::developer_terms().iter().filter(|e| {
+            self.developer_enabled && !e.forms().any(|f| personal.contains(&f.to_lowercase()))
+        });
+        for (preset, entry) in self
+            .entries
+            .iter()
+            .map(|e| (false, e))
+            .chain(presets.map(|e| (true, e)))
+        {
+            for form in entry.forms() {
+                if let Some(c) = form.chars().next() {
+                    rules
+                        .entry(lower(c))
+                        .or_default()
+                        .push((form, &entry.preferred, preset));
+                }
             }
         }
-        pairs.sort_by_key(|a| std::cmp::Reverse(a.0.len()));
-
-        let mut text = input.to_owned();
-        for (alias, preferred) in pairs {
-            text = replace_respecting_ascii_boundaries(&text, alias, preferred);
+        for group in rules.values_mut() {
+            group.sort_by_key(|(form, _, preset)| (*preset, std::cmp::Reverse(form.len())));
         }
-        text
+        let mut out = String::with_capacity(input.len());
+        let mut pos = 0;
+        while pos < input.len() {
+            let c = input[pos..].chars().next().unwrap();
+            let hit = rules.get(&lower(c)).and_then(|group| {
+                group
+                    .iter()
+                    .find_map(|&(form, to, _)| match_end(input, pos, form).map(|end| (end, to)))
+            });
+            if let Some((end, to)) = hit {
+                out.push_str(to);
+                pos = end;
+            } else {
+                out.push(c);
+                pos += c.len_utf8();
+            }
+        }
+        out
     }
 }
 
-fn is_ascii_word_char(c: char) -> bool {
+fn lower(c: char) -> char {
+    c.to_lowercase().next().unwrap()
+}
+
+fn word(c: char) -> bool {
     c.is_ascii_alphanumeric() || c == '_'
 }
 
-fn replace_respecting_ascii_boundaries(haystack: &str, needle: &str, replacement: &str) -> String {
-    if needle.is_empty() {
-        return haystack.to_owned();
+fn match_end(input: &str, start: usize, form: &str) -> Option<usize> {
+    if form.starts_with(word) && input[..start].ends_with(word) {
+        return None;
     }
-    let needle_lower = needle.to_lowercase();
-    let needle_starts_ascii = needle.chars().next().is_some_and(is_ascii_word_char);
-    let needle_ends_ascii = needle.chars().last().is_some_and(is_ascii_word_char);
-
-    let mut out = String::with_capacity(haystack.len());
-    let mut cursor = 0;
-    let bytes = haystack.as_bytes();
-
-    while cursor < haystack.len() {
-        let rest = &haystack[cursor..];
-        let matched_len = if rest.len() >= needle.len() {
-            // Check case-insensitive match at current char boundary
-            let mut end = 0;
-            let mut matched = true;
-            let mut h_chars = rest.chars();
-            let mut n_chars = needle_lower.chars();
-            loop {
-                match (n_chars.next(), h_chars.next()) {
-                    (Some(nc), Some(hc)) => {
-                        if hc.to_lowercase().next() != Some(nc) {
-                            matched = false;
-                            break;
-                        }
-                        end += hc.len_utf8();
-                    }
-                    (None, _) => break,
-                    (Some(_), None) => {
-                        matched = false;
-                        break;
-                    }
-                }
-            }
-            if matched {
-                Some(end)
-            } else {
-                None
-            }
-        } else {
-            None
-        };
-
-        if let Some(len) = matched_len {
-            let prev_char = haystack[..cursor].chars().next_back();
-            let next_char = haystack[cursor + len..].chars().next();
-            let left_ok = !needle_starts_ascii || !prev_char.is_some_and(is_ascii_word_char);
-            let right_ok = !needle_ends_ascii || !next_char.is_some_and(is_ascii_word_char);
-            if left_ok && right_ok {
-                out.push_str(replacement);
-                cursor += len;
-                continue;
-            }
+    let mut chars = input[start..].chars();
+    for expected in form.chars() {
+        if !expected.to_lowercase().eq(chars.next()?.to_lowercase()) {
+            return None;
         }
-
-        // Advance one UTF-8 char
-        let ch = haystack[cursor..].chars().next().unwrap();
-        let ch_len = ch.len_utf8();
-        debug_assert!(cursor + ch_len <= bytes.len());
-        out.push(ch);
-        cursor += ch_len;
     }
-    out
+    if form.ends_with(word) && chars.as_str().starts_with(word) {
+        return None;
+    }
+    Some(input.len() - chars.as_str().len())
 }
 
 #[cfg(test)]
