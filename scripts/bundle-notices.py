@@ -124,7 +124,7 @@ def assemble(target: str) -> str:
         for label, license_path in (*RIME_NOTICES, *DICTIONARY_NOTICES):
             texts[license_path.read_text(encoding="utf-8")].append(label)
     for name, version in sorted(dependencies):
-        if name in {"chimein-core", "chimein-ios", "chimein-macos"}:
+        if name in {"chimein-core", "chimein-ios", "chimein-macos", "chimein-rime"}:
             continue
         package = packages[name, version]
         directory = Path(package["manifest_path"]).parent

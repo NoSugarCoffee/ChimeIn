@@ -136,5 +136,5 @@ Executable script: [`.agents/skills/verify-chimein/scripts/verify-chimein.sh`](.
 | `verify-chimein.sh capture <run_dir> <window_id> <out.png>` | Capture a crisp window screenshot (`screencapture -x -l <window_id>`) into `<run_dir>/artifacts/...` |
 | `verify-chimein.sh hud-capture <run_dir> <out.png> [timeout_s]` | Poll the owned PID's live `ChimeIn HUD` overlay window (layer > 0) and capture its screenshot + geometry |
 | `verify-chimein.sh cli <run_dir> <args...>` | Run `ChimeIn` CLI flags (`--check-catalog`, `--probe`, `--probe --batch`, `--cycles`) with `CHIMEIN_DATA_DIR="$run_dir/data"` |
-| `verify-chimein.sh verify-inline <run_dir>` | Run nested `ChimeIn Inline.app` `--verify-server` IMK check |
+| `verify-chimein.sh verify-inline <run_dir>` | Run nested `ChimeIn Inline.app` `--verify-server` with `CHIMEIN_DATA_DIR="$run_dir/data"` |
 | `verify-chimein.sh cleanup <run_dir>` | End `cua-driver` session, terminate ONLY owned PID, delete disposable `data/`, keep `artifacts/` and `chimein.log` |

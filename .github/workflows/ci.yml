@@ -123,10 +123,17 @@ jobs:
         working-directory: apps/macos
         run: |
           IME="$RUNNER_TEMP/ChimeIn Inline.app/Contents"
-          mkdir -p "$IME/MacOS"
+          rm -rf "$RUNNER_TEMP/ChimeIn Inline.app"
+          mkdir -p "$IME/MacOS" "$IME/Frameworks" "$IME/Resources/rime"
           cp InlineInfo.plist "$IME/Info.plist"
+          cp ../../vendor/librime/lib/librime.1.19.2.dylib "$IME/Frameworks/"
+          chmod 755 "$IME/Frameworks/librime.1.19.2.dylib"
+          install_name_tool -id "@loader_path/librime.1.19.2.dylib" "$IME/Frameworks/librime.1.19.2.dylib"
+          cp ../../crates/chimein-rime/data/{default.yaml,chimein_pinyin.schema.yaml,pinyin_simp.dict.yaml} "$IME/Resources/rime/"
           cp target/release/ChimeInInline "$IME/MacOS/"
-          "$IME/MacOS/ChimeInInline" --verify-server
+          install_name_tool -change "@rpath/librime.1.dylib" "@loader_path/../Frameworks/librime.1.19.2.dylib" "$IME/MacOS/ChimeInInline"
+          otool -L "$IME/MacOS/ChimeInInline" | grep -F "@loader_path/../Frameworks/librime.1.19.2.dylib"
+          CHIMEIN_DATA_DIR="$RUNNER_TEMP/inline-verify-data" "$IME/MacOS/ChimeInInline" --verify-server
 
   macos-rust:
     name: macOS App (Rust + NSH + Metal ASR)
@@ -161,6 +168,15 @@ jobs:
         working-directory: apps/macos
         run: source ./toolchain.sh
 
+      - name: Cache pinned librime macOS release
+        uses: actions/cache@v4
+        with:
+          path: vendor/librime
+          key: librime-1.19.2-5d31e4a2f9d93410e0a63e6f5787104446b08225c08693e2c66ec93e78a64bd4
+
+      - name: Prepare pinned librime (BSD-3-Clause)
+        run: ./scripts/prepare-librime.sh
+
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: |
@@ -168,6 +184,8 @@ jobs:
 
       - name: Run macOS Rust tests (HUD, VAD, protocol, M118 mock-HTTP BYOK/consent)
         working-directory: apps/macos
+        env:
+          DYLD_LIBRARY_PATH: ${{ github.workspace }}/vendor/librime/lib
         run: cargo test --locked --release
 
       - name: Build macOS release binary
