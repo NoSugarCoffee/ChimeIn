@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.12.0
+
+- feat(ios): add lightweight host model downloads and unified IME bridge foundation
+- feat(macos): add on-demand mic level meter and hotplug recovery
+- feat(macos): upgrade ChimeIn Inline into unified librime IME with NSPanel candidates
+
 ## 0.11.0
 
 - feat(core): expand built-in IT and developer terminology dictionary
