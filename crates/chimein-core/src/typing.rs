@@ -690,6 +690,9 @@ impl<E: TypingEngine> TypingEngine for PersonalDictionaryTypingEngine<E> {
                         if idx < page.state.candidates.len() {
                             return self.select_candidate(idx);
                         }
+                        // Digits past the visible window must not fall through to the
+                        // underlying engine page, which can still hold hidden candidates.
+                        return TypingOutcome::Composing(page.state.clone());
                     }
                     KeyInput::ArrowDown if !page.state.candidates.is_empty() => {
                         page.state.highlighted_index =
@@ -735,6 +738,9 @@ impl<E: TypingEngine> TypingEngine for PersonalDictionaryTypingEngine<E> {
                         return self.wrap_outcome(outcome);
                     }
                 }
+            }
+            if index >= page.state.candidates.len() {
+                return TypingOutcome::Composing(page.state);
             }
         }
         let outcome = self.inner.select_candidate(index);
@@ -1269,6 +1275,46 @@ mod tests {
         assert_eq!(page2.candidates.len(), 1);
         assert_eq!(page2.candidates[0].text, "彩明");
         assert_eq!(page2.candidates[0].source, CandidateSource::Engine);
+    }
+
+    #[test]
+    fn fused_window_consumes_out_of_range_digits_without_selecting_hidden_candidates() {
+        let mut dict = PersonalDictionary::default();
+        dict.upsert(
+            "1".into(),
+            "ChimeIn".into(),
+            vec!["chimein".into(), "菜明".into()],
+        )
+        .unwrap();
+
+        let inner =
+            FakeTypingEngine::with_lexicon(&[("caiming", &["才名", "菜明", "采明", "彩明"])]);
+        let mut engine = PersonalDictionaryTypingEngine::new(inner, dict);
+
+        for ch in "caiming".chars() {
+            engine.process_key(KeyInput::Char(ch));
+        }
+        let overflow = match engine.process_key(KeyInput::PageDown) {
+            TypingOutcome::Composing(s) => s,
+            other => panic!("expected overflow page, got {other:?}"),
+        };
+        assert_eq!(overflow.candidates.len(), 1);
+        assert_eq!(overflow.candidates[0].text, "采明");
+
+        // Digit 2 is past the visible overflow window. The underlying engine page
+        // still holds "菜明" at index 1 and must not commit it.
+        let still = match engine.process_key(KeyInput::Digit(2)) {
+            TypingOutcome::Composing(s) => s,
+            other => panic!("out-of-range digit must stay composing, got {other:?}"),
+        };
+        assert_eq!(still.candidates[0].text, "采明");
+        assert_eq!(
+            engine.process_key(KeyInput::Digit(1)),
+            TypingOutcome::Commit {
+                text: "采明".into(),
+                next: None,
+            }
+        );
     }
 
     #[test]

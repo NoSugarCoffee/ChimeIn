@@ -9,9 +9,10 @@ use chimein_macos::{
     boundary,
     inline_ime::{ImeActions, InlineSession, KeyEventInput, MarkedUpdate},
     inline_panel::{
-        compute_panel_layout, estimate_text_width, hex_to_rgb, place_panel_rect,
-        CandidatePanelState, PanelHit, PanelLayout, PanelPalette, Rect, CANDIDATE_FONT_SIZE,
-        INDEX_FONT_SIZE, PANEL_CORNER_RADIUS, PILL_CORNER_RADIUS, PREEDIT_FONT_SIZE,
+        compute_panel_layout, compute_panel_layout_for_width, estimate_text_width, hex_to_rgb,
+        place_panel_rect, CandidatePanelState, PanelHit, PanelLayout, PanelPalette, Rect,
+        CANDIDATE_FONT_SIZE, INDEX_FONT_SIZE, PANEL_CORNER_RADIUS, PILL_CORNER_RADIUS,
+        PREEDIT_FONT_SIZE, SCREEN_MARGIN,
     },
     later, on_main, secure_input,
     wire::{self, Op, Payload},
@@ -577,6 +578,21 @@ fn show_panel(mtm: MainThreadMarker, client: &AnyObject, state: &CompositionStat
 
     let caret = query_caret_rect(client, state.caret_utf16);
     let screen_visible = visible_screen_for_caret(mtm, caret);
+    let available_width = (screen_visible.width - SCREEN_MARGIN * 2.0).max(1.0);
+    let layout = if layout.width > available_width {
+        let Some(fitted) =
+            compute_panel_layout_for_width(state, measure_text_appkit, available_width)
+        else {
+            hide_panel();
+            return;
+        };
+        PANEL_STATE.with_borrow_mut(|panel_state| {
+            panel_state.layout = Some(fitted.clone());
+        });
+        fitted
+    } else {
+        layout
+    };
     let placed = place_panel_rect(caret, layout.width, layout.height, screen_visible);
     let frame = NSRect::new(
         NSPoint::new(placed.x, placed.y),

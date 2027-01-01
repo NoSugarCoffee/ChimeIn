@@ -5,6 +5,7 @@
 //! cleanly without a GUI session.
 
 use chimein_core::typing::{CandidateSource, CompositionState};
+use unicode_segmentation::UnicodeSegmentation;
 
 /// Outer panel corner radius (`DESIGN.md` §5: 12 pt panel radius).
 pub const PANEL_CORNER_RADIUS: f64 = 12.0;
@@ -220,14 +221,14 @@ fn fit_candidate_text(text: &str, max_width: f64, measure: impl Fn(&str) -> f64)
     }
     let ellipsis = "…";
     let mut fitted = String::new();
-    for ch in text.chars() {
+    for grapheme in text.graphemes(true) {
         let mut next = fitted.clone();
-        next.push(ch);
+        next.push_str(grapheme);
         next.push_str(ellipsis);
         if measure(&next) > max_width {
             break;
         }
-        fitted.push(ch);
+        fitted.push_str(grapheme);
     }
     if fitted.is_empty() {
         ellipsis.to_owned()
@@ -244,6 +245,19 @@ pub fn compute_panel_layout(
     state: &CompositionState,
     measure: impl Fn(&str, f64) -> f64,
 ) -> Option<PanelLayout> {
+    compute_panel_layout_for_width(state, measure, MAX_PANEL_WIDTH)
+}
+
+/// Lays out the candidate panel against a concrete maximum width.
+///
+/// Callers shrink this width to the visible screen before drawing so pills wrap
+/// inside the placed `NSPanel` instead of clipping against a pre-shrink layout.
+pub fn compute_panel_layout_for_width(
+    state: &CompositionState,
+    measure: impl Fn(&str, f64) -> f64,
+    max_width: f64,
+) -> Option<PanelLayout> {
+    let max_width = max_width.clamp(1.0, MAX_PANEL_WIDTH);
     let preedit_text = if state.preedit.is_empty() {
         state.raw_input.trim()
     } else {
@@ -265,7 +279,7 @@ pub fn compute_panel_layout(
 
     let mut items = Vec::with_capacity(state.candidates.len());
     let mut cursor_x = PANEL_PAD_X;
-    let max_content_right = MAX_PANEL_WIDTH - PANEL_PAD_X;
+    let max_content_right = (max_width - PANEL_PAD_X).max(PANEL_PAD_X + 12.0);
     let content_width = (max_content_right - PANEL_PAD_X).max(12.0);
     let mut row_right = PANEL_PAD_X;
     // Digit keys select 1-9; fusion paginates any overflow onto later pages.
@@ -319,7 +333,7 @@ pub fn compute_panel_layout(
     } else {
         fit_candidate_text(
             preedit_text,
-            (MAX_PANEL_WIDTH - PANEL_PAD_X * 2.0 - 48.0).max(24.0),
+            (max_width - PANEL_PAD_X * 2.0 - 48.0).max(24.0),
             |text| measure(text, PREEDIT_FONT_SIZE),
         )
     };
@@ -356,9 +370,10 @@ pub fn compute_panel_layout(
         0.0
     };
 
+    let min_width = MIN_PANEL_WIDTH.min(max_width);
     let width = candidates_width
         .max(header_width)
-        .clamp(MIN_PANEL_WIDTH, MAX_PANEL_WIDTH)
+        .clamp(min_width, max_width)
         .ceil();
 
     let height = if items.is_empty() {
@@ -616,6 +631,61 @@ mod tests {
         assert_eq!(wide.width, screen.width - SCREEN_MARGIN * 2.0);
         assert!(wide.x >= screen.x + SCREEN_MARGIN);
         assert!(wide.x + wide.width <= screen.x + screen.width - SCREEN_MARGIN + 0.1);
+    }
+
+    #[test]
+    fn layout_reflows_to_available_width_after_screen_shrink() {
+        let mut state = sample_state();
+        state.candidates = vec![Candidate::personal(
+            "A very long personal dictionary candidate that must stay clickable even when the label exceeds the panel maximum width by a wide margin",
+            None,
+        )];
+        state.candidates.extend((0..8).map(|i| {
+            Candidate::engine(format!("candidate-{i}-with-a-moderately-long-label"), None)
+        }));
+
+        let unconstrained = compute_panel_layout(&state, estimate_text_width).expect("layout");
+        assert!(unconstrained.width > 360.0);
+
+        let available = 360.0;
+        let layout =
+            compute_panel_layout_for_width(&state, estimate_text_width, available).expect("layout");
+        assert!(layout.width <= available);
+        for item in &layout.items {
+            assert!(item.pill_rect.x >= PANEL_PAD_X);
+            assert!(item.pill_rect.x + item.pill_rect.width <= layout.width - PANEL_PAD_X + 0.1);
+            assert!(item.pill_rect.y + item.pill_rect.height <= layout.height);
+        }
+        assert!(layout
+            .items
+            .iter()
+            .any(|item| item.pill_rect.y > layout.items[0].pill_rect.y));
+    }
+
+    #[test]
+    fn fit_candidate_text_truncates_on_grapheme_cluster_boundaries() {
+        let measure = |text: &str| text.chars().count() as f64 * 10.0;
+
+        let combining = "e\u{0301}cole";
+        let fitted = fit_candidate_text(combining, 25.0, measure);
+        assert_ne!(fitted, "e…");
+        assert!(
+            fitted == "…" || fitted.starts_with("e\u{0301}"),
+            "combining cluster was split: {fitted:?}"
+        );
+        assert!(!fitted.contains('\u{0301}') || fitted.contains("e\u{0301}"));
+
+        let family = "A👨\u{200d}👩\u{200d}👧\u{200d}👦Z";
+        let fitted_family = fit_candidate_text(family, 35.0, measure);
+        assert!(
+            !fitted_family.contains('👨')
+                || fitted_family.contains("👨\u{200d}👩\u{200d}👧\u{200d}👦"),
+            "emoji ZWJ sequence was split: {fitted_family:?}"
+        );
+        assert!(
+            !fitted_family.contains('\u{200d}')
+                || fitted_family.contains("👨\u{200d}👩\u{200d}👧\u{200d}👦")
+        );
     }
 
     #[test]

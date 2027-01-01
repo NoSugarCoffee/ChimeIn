@@ -6,8 +6,8 @@ use objc2_application_services::{
     AXError, AXIsProcessTrusted, AXObserver, AXUIElement, AXValue, AXValueType,
 };
 use objc2_core_foundation::{
-    kCFRunLoopCommonModes, kCFRunLoopDefaultMode, CFArray, CFBoolean, CFNumber, CFRange,
-    CFRetained, CFRunLoop, CFString, CFType, CFURL,
+    kCFRunLoopCommonModes, CFArray, CFBoolean, CFNumber, CFRange, CFRetained, CFRunLoop, CFString,
+    CFType, CFURL,
 };
 use objc2_core_graphics::CGPreflightPostEventAccess;
 use std::{
@@ -26,12 +26,13 @@ unsafe extern "C" {
     static kTISPropertyInputSourceID: &'static CFString;
     fn TISRegisterInputSource(url: &CFURL) -> i32;
 }
-/// Drain AXObserver callbacks queued while the main thread was blocked in IPC.
-pub fn drain_pending_notifications() {
-    let Some(mode) = (unsafe { kCFRunLoopDefaultMode }) else {
-        return;
-    };
-    let _ = CFRunLoop::run_in_mode(Some(mode), 0.05, false);
+/// Run-loop mode that contains only AXObserver sources. Nested default-mode
+/// pumping would re-enter cancellation, preview, and completion while
+/// `Delivery::open` is still initializing.
+const AX_OBSERVER_DRAIN_MODE: &str = "com.chimein.macos.ax-observer-drain";
+
+fn ax_observer_drain_mode() -> CFRetained<CFString> {
+    CFString::from_str(AX_OBSERVER_DRAIN_MODE)
 }
 
 pub fn input_notification() -> String {
@@ -531,22 +532,35 @@ impl Watch {
             }
             watch.registrations.push((e.clone(), key));
         }
+        let drain_mode = ax_observer_drain_mode();
         unsafe {
             watch.run_loop.add_source(
                 Some(&watch.observer.run_loop_source()),
                 kCFRunLoopCommonModes,
-            )
+            );
+            watch
+                .run_loop
+                .add_source(Some(&watch.observer.run_loop_source()), Some(&drain_mode));
         }
         Some(watch)
+    }
+
+    /// Drain AXObserver callbacks queued while the main thread was blocked in IPC.
+    pub fn drain_pending(&self) {
+        let mode = ax_observer_drain_mode();
+        let _ = CFRunLoop::run_in_mode(Some(&mode), 0.05, false);
     }
 }
 impl Drop for Watch {
     fn drop(&mut self) {
+        let drain_mode = ax_observer_drain_mode();
         unsafe {
             self.run_loop.remove_source(
                 Some(&self.observer.run_loop_source()),
                 kCFRunLoopCommonModes,
             );
+            self.run_loop
+                .remove_source(Some(&self.observer.run_loop_source()), Some(&drain_mode));
             for (e, k) in &self.registrations {
                 self.observer.remove_notification(e, k);
             }

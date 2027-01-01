@@ -256,7 +256,7 @@ impl Delivery {
                     // notifications have been delivered on the main run loop.
                     if let Some(h) = host.as_mut() {
                         let refreshed = h.target.refresh_after_inline_clear();
-                        ax::drain_pending_notifications();
+                        h._ax.drain_pending();
                         h.changes.composing.set(false);
                         if begin == Edit::Applied && !refreshed {
                             let _ = wire::request(Payload {
