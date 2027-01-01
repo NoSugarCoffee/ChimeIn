@@ -62,6 +62,8 @@ jobs:
 
       - name: Syntax check shell scripts
         run: |
+          bash -n scripts/ci-macos-dmg.sh
+          bash -n scripts/macos-vad.sh
           bash -n apps/macos/package.sh
           bash -n apps/macos/test-native.sh
           bash -n apps/macos/toolchain.sh
@@ -152,3 +154,24 @@ jobs:
       - name: Build macOS release binary
         working-directory: apps/macos
         run: cargo build --locked --release
+
+      # Only the owner events routed by *macos pass the dedicated runner gate.
+      - name: Build and verify ad-hoc Apple Silicon test DMG
+        id: dmg
+        if: runner.environment == 'self-hosted' && (github.event_name == 'pull_request' || github.event_name == 'push')
+        env:
+          SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: ./scripts/ci-macos-dmg.sh
+
+      - name: Upload private test DMG and checksums
+        if: steps.dmg.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.dmg.outputs.name }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/chimein-dmg/${{ steps.dmg.outputs.name }}.dmg
+            ${{ runner.temp }}/chimein-dmg/BUILD.txt
+            ${{ runner.temp }}/chimein-dmg/SHA256SUMS
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
