@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.5.1
+
+- fix(ios): use read-only app group access for keyboard candidates
+- fix(macos): start dictation without waiting for preview initialization
+- fix(macos): distinguish blocked insertions from unconfirmed writes
+
 ## 0.5.0
 
 - feat(ios): insert short-lived dictation candidates with a custom keyboard
