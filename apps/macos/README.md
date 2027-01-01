@@ -1,6 +1,6 @@
 # ChimeIn for macOS (`apps/macos`)
 
-Native macOS 14+ (Apple Silicon) client for **ChimeIn**, built with **Rust + Longbridge NSH 0.12.0 + Swift/AppKit + `transcribe.cpp` (Metal)**.
+Native macOS 14+ (Apple Silicon) client for **ChimeIn**, built with **Rust + Longbridge NSH 0.12.0 + AppKit via objc2 + `transcribe.cpp` (Metal)**.
 
 ## Build & Package
 
@@ -8,7 +8,7 @@ Native macOS 14+ (Apple Silicon) client for **ChimeIn**, built with **Rust + Lon
 ./package.sh
 ```
 
-`package.sh` verifies the pinned `longbridge/nsh` checkout (`v0.12.0`), generates `ChimeIn.icns` and the 18pt@2x monochrome **Balanced Arch Chime** menu bar template icon from `../../assets/brand/`, compiles `libChimeInShell.dylib` and the `chimein` Rust binary, assembles `out/ChimeIn.app` and the nested optional `ChimeIn Inline.app` InputMethodKit helper, signs both, and verifies the bundle with `codesign --verify --strict --deep`.
+`package.sh` verifies the pinned `longbridge/nsh` checkout (`v0.12.0`), generates `ChimeIn.icns` and the 18pt@2x monochrome **Balanced Arch Chime** menu bar template icon from `../../assets/brand/`, builds both Rust binaries, assembles `out/ChimeIn.app` and the nested optional `ChimeIn Inline.app` InputMethodKit helper, signs both, and verifies the bundle with `codesign --verify --strict --deep`.
 
 To sign with your local Apple Development certificate instead of ad-hoc signing:
 
@@ -25,7 +25,7 @@ cd ../.. && cargo test -p chimein-core
 # 2. macOS Rust unit tests (Material 3 HUD, Audio/VAD)
 cd apps/macos && DYLD_LIBRARY_PATH="$PWD/out" cargo test -- --test-threads=1
 
-# 3. Swift PlatformShell, Shortcut Recorder, Composition, Delivery, and Clipboard checks
+# 3. Rust PlatformShell, Shortcut Recorder, Composition, Delivery, and Clipboard checks
 ./test-native.sh
 
 # 4. Verify bundled IMK server registration

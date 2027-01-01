@@ -50,16 +50,9 @@ V1.1 activates ChimeIn's `TextProcessor` seam ([architecture.md §3.4](architect
 
 ---
 
-## 3. Swift Keychain & Native Modal Editors (`apps/macos/swift/Shell.swift`)
+## 3. Keychain and native modal editors
 
-| Symbol | Purpose |
-|---|---|
-| `chimein_keychain_set(account, secret) -> bool` | Upserts BYOK key under service `com.chimein.macos.byok` via `SecItemAdd` / `SecItemUpdate`. |
-| `chimein_keychain_get(account) -> *mut c_char` | Reads key into transient memory for request execution (freed via `chimein_free_string`). |
-| `chimein_keychain_has(account) -> bool` | Checks whether a key exists without exposing secret bytes to UI state. |
-| `chimein_keychain_delete(account) -> bool` | Deletes Keychain item when a connection is removed or key cleared. |
-| `chimein_open_connection_editor(is_zh, current_json, on_save)` | Native AppKit dialog with Provider selector, Base URL, Model ID, and masked `NSSecureTextField` (writes key straight to Keychain on Save). |
-| `chimein_open_dictionary_editor(is_zh, on_save)` | Native AppKit dialog capturing preferred term + comma-separated aliases. |
+`apps/macos/src/mac/keychain.rs` uses Security framework queries scoped to service `com.chimein.macos.byok` and the connection ID. The secure field in `mac/dialogs.rs` passes the key directly to Keychain. An empty field preserves the existing key. Only the public connection profile enters the Rust UI channel. The dictionary dialog submits a preferred spelling and optional aliases for validation by the core.
 
 ---
 

@@ -8,7 +8,7 @@ adaptive
 
 ## Stack
 
-delegated: Native macOS shell (Rust + NSH + Swift/AppKit) with Handy upstream `audio_toolkit` + `engine_supervisor` + `transcribe.cpp` (Metal); mobile (iOS Keyboard Extension + Companion App, Android InputMethodService) deferred until physical-device validation.
+delegated: Native macOS shell (Rust + NSH + AppKit via objc2) with Handy upstream `audio_toolkit` + `engine_supervisor` + `transcribe.cpp` (Metal); mobile (iOS Keyboard Extension + Companion App, Android InputMethodService) deferred until physical-device validation.
 
 ## Users
 

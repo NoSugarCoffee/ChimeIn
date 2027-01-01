@@ -27,7 +27,7 @@ ChimeIn (`NoSugarCoffee/ChimeIn`) is a model-agnostic, local-first, Chinese-firs
   cargo clippy -p chimein-core --all-targets -- -D warnings
   cargo test -p chimein-core
   ```
-- **macOS Swift native checks:**
+- **macOS Rust native checks:**
   ```bash
   ./apps/macos/test-native.sh
   ```
@@ -45,6 +45,6 @@ ChimeIn (`NoSugarCoffee/ChimeIn`) is a model-agnostic, local-first, Chinese-firs
 ## Delivery & CI
 
 - Use lower-case `type(scope): summary` commit subjects and PR titles.
-- Open PRs against `main` and wait for all four GitHub Actions jobs in [.github/workflows/ci.yml](.github/workflows/ci.yml) (`core`, `verify-hygiene`, `macos-swift`, `macos-rust`) to pass before merging.
+- Open PRs against `main` and wait for all four GitHub Actions jobs in [.github/workflows/ci.yml](.github/workflows/ci.yml) (`core`, `verify-hygiene`, `macos-native`, `macos-rust`) to pass before merging.
 - Merge GitHub PRs with `gh pr merge --squash --delete-branch` only with owner approval.
 - Keep `.agents/skills/verify-chimein/` and its 6-feature map in sync with user-facing changes (run `/maintain-verification-skill` periodically and `python3 scripts/check-verify-skill.py` in CI).
