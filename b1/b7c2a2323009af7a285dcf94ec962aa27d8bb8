@@ -1,0 +1,39 @@
+tools/release/src/main.rs
+  s_7663c5f125ec32::t_171f2a68330410 3,91,94-110,202-206,224-227,229,252,262-272,313
+tools/release/tests/release.rs
+  s_7663c5f125ec32::t_171f2a68330410 19-37,39
+tools/release/semantic/package.json
+  s_7663c5f125ec32::t_171f2a68330410 1-10
+docs/release.md
+  s_7663c5f125ec32::t_171f2a68330410 20-64,67
+tools/release/semantic/package-lock.json
+  s_7663c5f125ec32::t_5387d2e29ce515 1-255
+apps/macos/Cargo.toml
+  s_7663c5f125ec32::t_171f2a68330410 9
+tools/release/semantic/auto.test.mjs
+  s_7663c5f125ec32::t_171f2a68330410 1-126
+scripts/auto-version.sh
+  s_7663c5f125ec32::t_171f2a68330410 1-18
+.github/workflows/release.yml
+  s_7663c5f125ec32::t_171f2a68330410 5,26-33,44-48
+tools/release/semantic/title.mjs
+  s_7663c5f125ec32::t_171f2a68330410 1-8
+tools/release/semantic/auto.mjs
+  s_7663c5f125ec32::t_171f2a68330410 1-95
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "b1b7c2a2323009af7a285dcf94ec962aa27d8bb8",
+  "prompts": {},
+  "sessions": {
+    "s_7663c5f125ec32": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2cf22-a6ac-70c0-ab9d-c9a741db5fcd",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "NoSugarCoffee <25247325+NoSugarCoffee@users.noreply.github.com>"
+    }
+  }
+}
