@@ -8,7 +8,7 @@ Dictation lets a user capture Chinese-English mixed speech locally on Apple Sili
 - `dictation-sample-live` enables Live Preview (auto-switching to Nemotron 3.5 Streaming 0.6B) and renders live streaming captions in the floating `ChimeIn HUD` capsule.
 - `dictation-cross-app` inserts once in the original editor or copies once with confirmed non-text focus. Failed and uncertain deliveries retain a draft.
 - `dictation-recovery-slot` populates the 60-second Sample transcript or Most Recent Result slot with `Copy` and `Dismiss` actions while leaving next dictation unblocked.
-- `dictation-model-switch` switches between Qwen3-ASR 0.6B (Batch) and Nemotron 3.5 Streaming directly from the Speech to text ⇄ row.
+- `dictation-model-switch` switches between Qwen3-ASR 0.6B (Batch) and Nemotron 3.5 Streaming directly from the Speech to text ⇄ row. `Compare & Download More Models →` opens Models without switching or downloading.
 - `dictation-cli-probes` proves real Metal batch (`--probe --batch`) and streaming (`--probe`) transcription on the bundled sample.
 - `dictation-device` cycles input devices and handles disconnections and sleep.
 - `dictation-record` starts and stops real recording, including cancellation and deadlines.

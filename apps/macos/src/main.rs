@@ -28,6 +28,7 @@ mod llm;
 mod mac;
 #[allow(dead_code)]
 mod memory;
+mod models;
 mod permissions;
 mod shortcut_ui;
 mod theme;
@@ -38,7 +39,7 @@ use chimein_core::{
     dictionary::PersonalDictionary,
     i18n::{Locale, Strings},
     recovery::{DraftReason, RecoverySlotKind, RecoveryStore},
-    registry::{ModelRegistry, ModelStatus, NEMOTRON_MODEL_ID, QWEN_MODEL_ID},
+    registry::{ModelRegistry, ModelStatus, NEMOTRON_MODEL_ID, QWEN_MODEL_ID, V1_CATALOG},
     session::{SessionEngine, StopReason},
     settings::Preferences,
 };
@@ -205,7 +206,7 @@ enum Message {
     HandsFreeToggle(u64),
     Timeout(u64),
     ExpireSlot(RecoverySlotKind, u64),
-    Loaded(u64, bool, Result<LoadedEngine, String>),
+    Loaded(u64, String, bool, Result<LoadedEngine, String>),
     Audio(u64, Event),
     TextProcessed {
         ticket: u64,
@@ -227,7 +228,7 @@ enum Message {
     Delivery(u64, Receipt),
     StartDownload(String),
     CancelDownload,
-    DownloadProgress(String, u64, u64),
+    DownloadProgress(String, u64),
     DownloadFinished(String, Result<(), String>),
     DeleteManagedModel(String),
     RecheckPermissions,
@@ -324,7 +325,7 @@ fn schedule(after: Duration, msg: Message) {
 fn spawn_model_load(load_gen: u64, model_id: String, preview_requested: bool) {
     thread::spawn(move || {
         let res = capture::load_model(&model_id).map_err(|e| e.to_string());
-        send(Message::Loaded(load_gen, preview_requested, res));
+        send(Message::Loaded(load_gen, model_id, preview_requested, res));
     });
 }
 
@@ -337,7 +338,21 @@ fn spawn_model_download(model_id: String, cancel_flag: Arc<AtomicBool>) {
                 .ok_or_else(|| anyhow::anyhow!("Unknown model"))?;
             let url = desc.download_url();
             let mut child = Command::new("/usr/bin/curl")
-                .args(["-fSL", "--retry", "2", &url])
+                .args([
+                    "-q",
+                    "-fsSL",
+                    "--proto",
+                    "=https",
+                    "--proto-redir",
+                    "=https",
+                    "--connect-timeout",
+                    "15",
+                    "--speed-limit",
+                    "1",
+                    "--speed-time",
+                    "15",
+                    &url,
+                ])
                 .stdout(Stdio::piped())
                 .stderr(Stdio::null())
                 .spawn()?;
@@ -350,7 +365,7 @@ fn spawn_model_download(model_id: String, cancel_flag: Arc<AtomicBool>) {
             let staged = reg.stage_from_reader(&model_id, stdout, &cancel_flag, |done, total| {
                 if last_report.elapsed() >= Duration::from_millis(120) || done == total {
                     last_report = Instant::now();
-                    send(Message::DownloadProgress(id_cb.clone(), done, total));
+                    send(Message::DownloadProgress(id_cb.clone(), done));
                 }
             });
             let _ = child.kill();
@@ -425,9 +440,10 @@ fn compute_keychain_set(conns: &ConnectionsStore) -> HashSet<String> {
 
 fn compute_model_statuses() -> HashMap<String, Availability> {
     let registry = ModelRegistry::default_macos().ok();
-    [QWEN_MODEL_ID, NEMOTRON_MODEL_ID]
-        .into_iter()
-        .map(|id| {
+    V1_CATALOG
+        .iter()
+        .map(|desc| {
+            let id = desc.id;
             let status = registry.as_ref().and_then(|r| r.status(id, false).ok());
             (id.to_owned(), Availability::from_status(status))
         })
@@ -539,7 +555,8 @@ fn surface() -> impl IntoElement {
     let failed_text = signal(Option::<(u64, String, DraftReason)>::None);
     let success_text = signal(Option::<(u64, String)>::None);
     let original_raw_text = signal(Option::<(u64, String)>::None);
-    let download_state = signal(Option::<(String, u64, u64)>::None);
+    let download_state = signal(None::<models::Transfer>);
+    let failures = signal(HashMap::<String, models::Failure>::new());
     let check = signal(PermissionCheck::new(Permissions::read()));
 
     let (tx, mut rx) = unbounded_channel();
@@ -845,25 +862,36 @@ fn surface() -> impl IntoElement {
                     sync_v11_ui(&prefs, &conns);
                 }
 
-                Message::Loaded(gen, preview_requested, res) => {
+                Message::Loaded(gen, model_id, preview_requested, res) => {
                     if gen != load_gen {
                         continue;
                     }
                     model_loading.set(false);
                     model_status_sig.set(compute_model_statuses());
-                    dictation::apply_model_load(
-                        &mut prefs,
-                        preview_requested,
-                        res.as_ref().ok().map(|engine| &engine.capabilities),
-                    );
+                    let res = res
+                        .map_err(|err| {
+                            eprintln!("chimein: load error: {err}");
+                            models::Failure::Load
+                        })
+                        .and_then(|loaded| {
+                            let path = prefs_path.as_deref().ok_or(models::Failure::Save)?;
+                            dictation::save_model_load(
+                                &mut prefs,
+                                preview_requested,
+                                &loaded.capabilities,
+                                path,
+                            )
+                            .map_err(|_| models::Failure::Save)?;
+                            Ok(loaded)
+                        });
                     match res {
                         Ok(loaded) => {
+                            failures.update(|errors| {
+                                errors.remove(&model_id);
+                            });
                             current = Some(loaded);
                             selected_model.set(prefs.selected_model_id.clone());
                             live_preview.set(prefs.live_preview);
-                            if let Some(p) = &prefs_path {
-                                let _ = prefs.save_atomic(p);
-                            }
                             ready.set(true);
                             status.set(UiText::label(Strings::ready));
                             update_menu(s.ready(), false, &recovery);
@@ -896,8 +924,16 @@ fn surface() -> impl IntoElement {
                                 });
                             }
                         }
-                        Err(err) => {
-                            eprintln!("chimein: load error: {err}");
+                        Err(failure) => {
+                            if model_status_sig
+                                .get_untracked()
+                                .get(&model_id)
+                                .is_some_and(|m| m.installed())
+                            {
+                                failures.update(|errors| {
+                                    errors.insert(model_id, failure);
+                                });
+                            }
                             ready.set(current.is_some());
                             let installed = model_status_sig
                                 .get_untracked()
@@ -987,8 +1023,6 @@ fn surface() -> impl IntoElement {
                             }
                         }
                     } else {
-                        prefs.live_preview = false;
-                        live_preview.set(false);
                         if prefs.selected_model_id != QWEN_MODEL_ID {
                             if let Ok(reg) = ModelRegistry::default_macos() {
                                 if matches!(
@@ -1000,9 +1034,12 @@ fn surface() -> impl IntoElement {
                                     ready.set(false);
                                     status.set(UiText::label(Strings::switching_model));
                                     spawn_model_load(load_gen, QWEN_MODEL_ID.into(), false);
+                                    continue;
                                 }
                             }
                         }
+                        prefs.live_preview = false;
+                        live_preview.set(false);
                         if let Some(p) = &prefs_path {
                             let _ = prefs.save_atomic(p);
                         }
@@ -1032,49 +1069,77 @@ fn surface() -> impl IntoElement {
                 {
                     shortcuts.handle(action, &mut prefs, prefs_path.as_deref());
                 }
-                Message::StartDownload(model_id) => {
-                    if dl_cancel.is_none() {
-                        let cancel = Arc::new(AtomicBool::new(false));
-                        dl_cancel = Some(cancel.clone());
-                        download_state.set(Some((model_id.clone(), 0, 1)));
-                        spawn_model_download(model_id, cancel);
-                    }
+                Message::StartDownload(model_id) if dl_cancel.is_none() => {
+                    let Some(desc) = V1_CATALOG.iter().find(|d| d.id == model_id) else {
+                        continue;
+                    };
+                    let cancel = Arc::new(AtomicBool::new(false));
+                    dl_cancel = Some(cancel.clone());
+                    failures.update(|errors| {
+                        errors.remove(&model_id);
+                    });
+                    download_state.set(Some(models::Transfer::new(desc)));
+                    spawn_model_download(model_id, cancel);
                 }
                 Message::CancelDownload => {
-                    if let Some(flag) = dl_cancel.take() {
+                    // Keep the slot until the writer has closed and cleaned its .part file.
+                    if let Some(flag) = &dl_cancel {
                         flag.store(true, Ordering::Relaxed);
+                        download_state.update(|state| {
+                            if let Some(t) = state {
+                                t.cancelling = true;
+                            }
+                        });
                     }
-                    download_state.set(None);
                 }
-                Message::DownloadProgress(model_id, done, total) => {
-                    download_state.set(Some((model_id, done, total.max(1))));
+                Message::DownloadProgress(model_id, done) => {
+                    download_state.update(|state| {
+                        if let Some(t) = state.as_mut().filter(|t| t.id == model_id) {
+                            t.done = done;
+                        }
+                    });
                 }
                 Message::DownloadFinished(model_id, res) => {
-                    dl_cancel = None;
+                    let cancelled = dl_cancel.take().is_some_and(|f| f.load(Ordering::Relaxed));
                     download_state.set(None);
                     model_status_sig.set(compute_model_statuses());
                     match res {
-                        Ok(()) => {
-                            status.set(UiText::new(|s| {
-                                s.pick("模型下载并校验完成", "Model downloaded and verified")
-                                    .into()
-                            }));
-                            if current.is_none() {
-                                load_gen += 1;
-                                model_loading.set(true);
-                                spawn_model_load(load_gen, model_id, prefs.live_preview);
-                            }
+                        Ok(())
+                            if !cancelled
+                                && current.is_none()
+                                && !model_loading.get_untracked() =>
+                        {
+                            load_gen += 1;
+                            model_loading.set(true);
+                            status.set(UiText::label(Strings::loading_model));
+                            spawn_model_load(load_gen, model_id, prefs.live_preview);
                         }
-                        Err(e) => {
-                            status.set(UiText::new(|s| {
-                                format!("{}: {e}", s.pick("下载失败", "Download failed"))
-                            }));
+                        Ok(()) if !cancelled && !running && !model_loading.get_untracked() => {
+                            status.set(UiText::label(Strings::ready));
                         }
+                        Err(_) if !cancelled => {
+                            failures.update(|errors| {
+                                errors.insert(model_id, models::Failure::Download);
+                            });
+                        }
+                        _ => {}
                     }
                 }
-                Message::DeleteManagedModel(model_id) if !running => {
+                Message::DeleteManagedModel(model_id)
+                    if !running && !model_loading.get_untracked() =>
+                {
+                    if download_state
+                        .get_untracked()
+                        .is_some_and(|t| t.id == model_id)
+                    {
+                        continue;
+                    }
                     if let Ok(reg) = ModelRegistry::default_macos() {
-                        let _ = reg.remove_managed(&model_id);
+                        if reg.remove_managed(&model_id).is_ok() {
+                            failures.update(|errors| {
+                                errors.remove(&model_id);
+                            });
+                        }
                         model_status_sig.set(compute_model_statuses());
                     }
                 }
@@ -2142,6 +2207,7 @@ fn surface() -> impl IntoElement {
                                 ),
                         ),
                 )
+                .child(models::browse(s, pal))
                 .child(
                     view()
                         .flex_row()
@@ -2689,237 +2755,30 @@ fn surface() -> impl IntoElement {
 
     let make_dictionary_view = move || dictionary.render(ui.get().1, pal);
 
-    let model_card = move |model_id: &'static str,
-                           title: &'static str,
-                           desc: &'static str,
-                           size_mb: u64,
-                           license: &'static str| {
-        let (_, s) = ui.get();
-        let availability =
-            move || model_status_sig.with(|m| m.get(model_id).copied().unwrap_or_default());
-        let in_use = move || ready.get() && selected_model.get() == model_id;
-        let downloading =
-            move || download_state.with(|d| d.as_ref().is_some_and(|(id, _, _)| id == model_id));
-        view()
-            .rounded_2xl()
-            .p_4()
-            .bg(rgb(pal.surface_card))
-            .border_1()
-            .border_color(rgb(pal.border_card))
-            .gap_2()
-            .child(
-                view()
-                    .flex_row()
-                    .flex_wrap()
-                    .gap_2()
-                    .items_center()
-                    .justify_between()
-                    .child(
-                        text(title)
-                            .text_size(px(15.0))
-                            .font_weight(FontWeight::BOLD)
-                            .text_color(rgb(pal.text_primary)),
-                    )
-                    .child(
-                        text(format!("{size_mb} MB · {license}"))
-                            .text_size(px(11.5))
-                            .text_color(rgb(pal.text_secondary)),
-                    ),
-            )
-            .child(
-                text(desc)
-                    .text_size(px(12.5))
-                    .text_color(rgb(pal.text_secondary)),
-            )
-            .child(
-                view()
-                    .flex_row()
-                    .flex_wrap()
-                    .gap_2()
-                    .items_center()
-                    .justify_between()
-                    .child(
-                        text(move || {
-                            if let Some((dl_id, done, total)) = download_state.get() {
-                                if dl_id == model_id {
-                                    let pct = ((done as f64 / total as f64) * 100.0).min(100.0);
-                                    return format!(
-                                        "{} {:.0}% ({} / {} MB)",
-                                        s.pick("下载中", "Downloading"),
-                                        pct,
-                                        done / 1_000_000,
-                                        total / 1_000_000
-                                    );
-                                }
-                            }
-                            availability().label(s).to_owned()
-                        })
-                        .text_size(px(12.0))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(rgb(pal.text_secondary)),
-                    )
-                    .child(
-                        view()
-                            .flex_row()
-                            .flex_wrap()
-                            .gap_2()
-                            .child(when(
-                                move || availability().installed() || in_use(),
-                                move || {
-                                    button()
-                                        .on_press(move || {
-                                            send(Message::SwitchModel(model_id.into()))
-                                        })
-                                        .disabled(move || {
-                                            active.get() || in_use() || model_loading.get()
-                                        })
-                                        .px_3()
-                                        .py_1()
-                                        .rounded_full()
-                                        .bg(move || {
-                                            rgb(if in_use() {
-                                                pal.accent_tonal
-                                            } else {
-                                                pal.accent_primary
-                                            })
-                                        })
-                                        .focus_visible(|st| {
-                                            st.border_1().border_color(rgb(pal.text_primary))
-                                        })
-                                        .child(
-                                            text(move || {
-                                                if in_use() {
-                                                    s.pick("当前使用", "Active")
-                                                } else {
-                                                    s.pick("切换使用", "Use Model")
-                                                }
-                                            })
-                                            .text_size(px(12.0))
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(move || {
-                                                rgb(if in_use() {
-                                                    pal.accent_on_tonal
-                                                } else {
-                                                    pal.accent_on_primary
-                                                })
-                                            }),
-                                        )
-                                },
-                            ))
-                            .child(
-                                button()
-                                    .on_press(move || {
-                                        if download_state
-                                            .get_untracked()
-                                            .is_some_and(|(id, _, _)| id == model_id)
-                                        {
-                                            send(Message::CancelDownload);
-                                        } else {
-                                            send(Message::StartDownload(model_id.into()));
-                                        }
-                                    })
-                                    .disabled(move || {
-                                        download_state.get().is_some() && !downloading()
-                                    })
-                                    .disabled_style(|st| st.opacity(0.5))
-                                    .px_3()
-                                    .py_1()
-                                    .rounded_full()
-                                    .bg(move || {
-                                        rgb(if availability().installed() || downloading() {
-                                            pal.surface_card_elevated
-                                        } else {
-                                            pal.accent_primary
-                                        })
-                                    })
-                                    .border_1()
-                                    .border_color(rgb(pal.border_card))
-                                    .focus_visible(|st| st.border_color(rgb(pal.text_primary)))
-                                    .child(
-                                        text(move || {
-                                            if downloading() {
-                                                s.pick("取消下载", "Cancel")
-                                            } else if availability().installed() {
-                                                s.pick("重新下载", "Redownload")
-                                            } else {
-                                                s.pick("下载", "Download")
-                                            }
-                                        })
-                                        .text_size(px(12.0))
-                                        .text_color(
-                                            move || {
-                                                rgb(
-                                                    if availability().installed() || downloading() {
-                                                        pal.text_primary
-                                                    } else {
-                                                        pal.accent_on_primary
-                                                    },
-                                                )
-                                            },
-                                        ),
-                                    ),
-                            )
-                            .child(when(
-                                move || availability() == Availability::Managed,
-                                move || {
-                                    button()
-                                        .on_press(move || {
-                                            send(Message::DeleteManagedModel(model_id.into()))
-                                        })
-                                        .disabled(move || {
-                                            active.get() || model_loading.get() || downloading()
-                                        })
-                                        .px_2()
-                                        .py_1()
-                                        .rounded_full()
-                                        .bg(rgb(pal.surface_card_elevated))
-                                        .child(
-                                            text(s.pick("删除本地副本", "Remove"))
-                                                .text_size(px(11.5))
-                                                .text_color(rgb(pal.text_secondary)),
-                                        )
-                                },
-                            )),
-                    ),
-            )
+    let catalog = models::Panel {
+        availability: model_status_sig,
+        selected: selected_model,
+        ready,
+        loading: model_loading,
+        active,
+        transfer: download_state,
+        failures,
     };
-
     let make_models_view = move || {
         let (_, s) = ui.get();
-        let is_zh = s.is_zh();
-        scroll().flex_1().child(view()
-            .gap_3()
-            .child(view().flex_row().flex_wrap().gap_3().items_center()
-                .child(back_to_dictation(s))
-                .child(text(move || status.get().render(s).to_owned())
+        let header = view()
+            .flex_row()
+            .flex_wrap()
+            .gap_2()
+            .items_center()
+            .child(back_to_dictation(s))
+            .child(
+                text(move || status.get().render(s).to_owned())
                     .accessibility_live_region(|| nsh_core::LiveRegion::Polite)
-                    .text_size(px(13.0)).text_color(rgb(pal.accent_primary))))
-            .child(text(s.pick(
-                "只需一个语音模型。首次使用推荐千问，下载完成后返回听写试用样音。",
-                "Choose one speech model. Start with Qwen, then return to Dictation to try the sample.",
-            )).text_size(px(13.5)).text_color(rgb(pal.text_primary)))
-            .child(model_card(
-                QWEN_MODEL_ID,
-                if is_zh { "千问 Qwen3-ASR 0.6B（整句高准）" } else { "Qwen3-ASR 0.6B (Batch)" },
-                if is_zh {
-                    "默认本地模型，中英文混说与专业术语保留最佳。"
-                } else {
-                    "Default accuracy-first local model for Chinese + English mixed speech."
-                },
-                850,
-                "Apache-2.0",
-            ))
-            .child(model_card(
-                NEMOTRON_MODEL_ID,
-                if is_zh { "Nemotron 3.5 流式 0.6B（实时预览）" } else { "Nemotron 3.5 Streaming 0.6B" },
-                if is_zh {
-                    "可选本地流式模型，支持边说边出字（略降混说准确率）。"
-                } else {
-                    "Optional local streaming model for Live Preview (trades mixed-language accuracy for early words)."
-                },
-                751,
-                "NVIDIA Open Model",
-            )))
+                    .text_size(px(13.0))
+                    .text_color(rgb(pal.accent_primary)),
+            );
+        catalog.render(s, pal, header)
     };
 
     let make_consent_row = move |feature: ConsentFeature, label: &'static str| {

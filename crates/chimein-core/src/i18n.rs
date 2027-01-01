@@ -305,8 +305,8 @@ impl Strings {
 
     pub fn live_preview_hint(&self) -> &'static str {
         self.pick(
-            "使用 Nemotron 3.5 流式模型边说边出字（会略降中英混说准确率）",
-            "Uses Nemotron 3.5 Streaming for early words (slightly lower mixed-language accuracy)",
+            "使用 Nemotron 3.5 边说边出字。在中英混说测试中，它保留的英文词较少。",
+            "Nemotron shows words as you speak. It kept fewer English words in our mixed speech test.",
         )
     }
 
