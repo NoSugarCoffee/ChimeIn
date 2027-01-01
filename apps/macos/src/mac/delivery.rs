@@ -67,6 +67,37 @@ thread_local! {
     static CURRENT:RefCell<Option<Delivery>>=const{RefCell::new(None)};
     static ENTERED: RefCell<Option<(i32, objc2_core_foundation::CFRetained<objc2_application_services::AXUIElement>)>> =
         const { RefCell::new(None) };
+    static WATCH: Cell<u64> = const { Cell::new(0) };
+    static WATCH_ID: Cell<u64> = const { Cell::new(0) };
+}
+
+fn poll_watch_active(id: u64, watch: u64) -> bool {
+    WATCH_ID.get() == id && WATCH.get() == watch
+}
+
+fn begin_poll_watch(id: u64) -> u64 {
+    WATCH_ID.set(id);
+    WATCH.get()
+}
+
+fn invalidate_poll_watch(id: u64) {
+    if WATCH_ID.get() == id
+        || POLL.with_borrow(|poll| poll.as_ref().is_some_and(|(ticket, ..)| *ticket == id))
+        || CURRENT
+            .with_borrow(|delivery| delivery.as_ref().is_some_and(|delivery| delivery.id == id))
+    {
+        WATCH.set(WATCH.get().wrapping_add(1));
+        WATCH_ID.set(0);
+        POLL.take();
+        ENTERED.set(None);
+    }
+}
+
+fn invalidate_any_poll_watch() {
+    WATCH.set(WATCH.get().wrapping_add(1));
+    WATCH_ID.set(0);
+    POLL.take();
+    ENTERED.set(None);
 }
 
 fn remember_entered(host: Option<&External>, receipt: Receipt) {
@@ -605,7 +636,7 @@ impl Delivery {
             Edit::Uncertain if !remote && target.pollable() => {
                 let id = self.id;
                 POLL.set(Some((id, self.host.take()?, text)));
-                poll(id, 0);
+                poll(id, 0, begin_poll_watch(id));
                 return None;
             }
             Edit::Uncertain => Receipt::Uncertain,
@@ -618,26 +649,34 @@ impl Delivery {
 }
 type Poll = (u64, Box<External>, String);
 thread_local! {static POLL:RefCell<Option<Poll>>=const{RefCell::new(None)};}
-fn poll(id: u64, index: usize) {
+fn poll(id: u64, index: usize, watch: u64) {
     later(Duration::from_millis([90, 130, 160][index]), move |_| {
-        if !POLL.with_borrow(|p| p.as_ref().is_some_and(|(ticket, ..)| *ticket == id)) {
+        if !poll_watch_active(id, watch)
+            || !POLL.with_borrow(|p| p.as_ref().is_some_and(|(ticket, ..)| *ticket == id))
+        {
             return;
         }
         let Some((_, host, text)) = POLL.take() else {
             return;
         };
         let Destination::Editor(target) = &host.target else {
+            WATCH_ID.set(0);
             return;
         };
         if boundary(false, || target.verified(&text)) {
+            if !poll_watch_active(id, watch) {
+                return;
+            }
+            WATCH_ID.set(0);
             remember_entered(Some(&host), Receipt::Entered);
             inform(id, Receipt::Entered)
         } else if index == 2 {
+            WATCH_ID.set(0);
             ENTERED.set(None);
             inform(id, Receipt::Uncertain)
         } else {
             POLL.set(Some((id, host, text)));
-            poll(id, index + 1)
+            poll(id, index + 1, watch)
         }
     })
 }
@@ -645,6 +684,7 @@ pub fn revoke() {
     PERMIT.revoke();
     // Escape or lock can arrive between the shortcut snapshot and start.
     PENDING.take();
+    invalidate_any_poll_watch();
 }
 fn take(id: u64) -> Option<Delivery> {
     CURRENT.with_borrow_mut(|d| {
@@ -676,7 +716,7 @@ fn verify_later(id: u64) {
 pub fn start(id: u64, live: bool, token: u64, sample: bool) {
     PERMIT.begin(id);
     on_main(move |m| {
-        POLL.take();
+        invalidate_any_poll_watch();
         if let Some(mut old) = CURRENT.take() {
             old.abort()
         }
@@ -750,6 +790,9 @@ pub fn preview(id: u64, text: String) {
 pub fn cancel(id: u64) -> bool {
     let revoked = PERMIT.cancel(id);
     on_main(move |_| {
+        // Finish can leave a delayed AX poll after CURRENT is gone. Drop that
+        // watch so a late verified receipt cannot retain the entered field.
+        invalidate_poll_watch(id);
         if let Some(d) = take(id) {
             stop(d, Receipt::Cancelled)
         }
@@ -1033,5 +1076,23 @@ mod tests {
             None
         );
         assert_eq!(sent, ["今天", "今天先不要，等Lisa"]);
+    }
+
+    #[test]
+    fn cancelled_poll_watch_rejects_a_late_entered_receipt() {
+        WATCH.set(3);
+        WATCH_ID.set(9);
+        assert!(poll_watch_active(9, 3));
+        invalidate_poll_watch(9);
+        assert!(!poll_watch_active(9, 3));
+        assert!(ENTERED.with_borrow(Option::is_none));
+        assert!(POLL.with_borrow(Option::is_none));
+
+        WATCH.set(4);
+        WATCH_ID.set(10);
+        invalidate_poll_watch(9);
+        assert!(poll_watch_active(10, 4));
+        invalidate_any_poll_watch();
+        assert!(!poll_watch_active(10, 4));
     }
 }

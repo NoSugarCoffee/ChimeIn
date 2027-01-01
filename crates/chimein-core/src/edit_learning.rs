@@ -813,4 +813,34 @@ mod tests {
         assert!(store.pending.is_empty());
         assert_eq!(store.dismissed.len(), 1);
     }
+
+    #[test]
+    fn dismissed_history_keeps_only_the_latest_200_pairs() {
+        let dict = PersonalDictionary::default();
+        let mut store = EditLearningStore::default();
+        let pair = |index: usize| {
+            let mut n = index;
+            let mut suffix = String::new();
+            loop {
+                suffix.push(char::from(b'a' + (n % 26) as u8));
+                n /= 26;
+                if n == 0 {
+                    break;
+                }
+            }
+            (format!("wrong{suffix}"), format!("Right{suffix}"))
+        };
+        for index in 0..=MAX_DISMISSED {
+            let (wrong, right) = pair(index);
+            assert!(store.observe(&wrong, &right, &dict), "{wrong} -> {right}");
+            assert!(store.dismiss_suggestion(&wrong, &right));
+        }
+        assert_eq!(store.dismissed.len(), MAX_DISMISSED);
+        let (oldest_wrong, oldest_right) = pair(0);
+        let (kept_wrong, kept_right) = pair(1);
+        let (newest_wrong, newest_right) = pair(MAX_DISMISSED);
+        assert!(store.observe(&oldest_wrong, &oldest_right, &dict));
+        assert!(!store.observe(&kept_wrong, &kept_right, &dict));
+        assert!(!store.observe(&newest_wrong, &newest_right, &dict));
+    }
 }
