@@ -1,0 +1,19 @@
+.agents/skills/verify-chimein/cases.csv
+  s_af6912500f7626::t_8138605a38ceb5 75
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "9b4bcb4103a05c898ee0a7071997daf16ca377a6",
+  "prompts": {},
+  "sessions": {
+    "s_af6912500f7626": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2cf94-3705-7062-b83f-d80255197c79",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "NoSugarCoffee <25247325+NoSugarCoffee@users.noreply.github.com>"
+    }
+  }
+}
