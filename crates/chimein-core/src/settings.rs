@@ -140,6 +140,8 @@ pub struct Preferences {
     pub ui_language: Option<Locale>,
     pub selected_model_id: String,
     pub live_preview: bool,
+    #[serde(default = "default_true")]
+    pub auto_space_cjk: bool,
     pub hold_shortcut: Option<ShortcutBinding>,
     pub hands_free_shortcut: Option<ShortcutBinding>,
     /// `None` follows macOS System default input device.
@@ -156,6 +158,10 @@ pub struct Preferences {
     pub privacy_consent: PrivacyConsent,
 }
 
+fn default_true() -> bool {
+    true
+}
+
 fn read_ui_language<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<Locale>, D::Error> {
@@ -170,6 +176,7 @@ impl Default for Preferences {
             ui_language: None,
             selected_model_id: crate::registry::QWEN_MODEL_ID.into(),
             live_preview: false,
+            auto_space_cjk: true,
             hold_shortcut: None,
             hands_free_shortcut: None,
             microphone_id: None,
@@ -249,8 +256,17 @@ mod tests {
         let p = Preferences::default();
         assert_eq!(p.selected_model_id, crate::registry::QWEN_MODEL_ID);
         assert!(!p.live_preview);
+        assert!(p.auto_space_cjk);
         assert!(p.hold_shortcut.is_none());
         assert!(p.hands_free_shortcut.is_none());
+    }
+
+    #[test]
+    fn legacy_preferences_without_auto_space_cjk_default_to_true() {
+        let mut legacy = serde_json::to_value(Preferences::default()).unwrap();
+        legacy.as_object_mut().unwrap().remove("auto_space_cjk");
+        let loaded: Preferences = serde_json::from_value(legacy).unwrap();
+        assert!(loaded.auto_space_cjk);
     }
 
     #[test]
