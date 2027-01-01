@@ -9,6 +9,8 @@ body:
       options:
         - macOS
         - iOS
+        - Core (shared Rust logic)
+        - Cross-platform
     validations:
       required: true
 

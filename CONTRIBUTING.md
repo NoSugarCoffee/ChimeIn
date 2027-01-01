@@ -21,7 +21,7 @@ ChimeIn is a model-agnostic, local-first, Chinese-first bilingual voice input pl
 ## Finding Work & Opening Issues
 
 - Check existing [issues](https://github.com/NoSugarCoffee/ChimeIn/issues) and [pull requests](https://github.com/NoSugarCoffee/ChimeIn/pulls) before starting work.
-- Use the **Bug report** and **Feature request** forms when opening new issues so maintainers have platform, OS, version, model, and reproduction details up front.
+- Use the **Bug report** form for bug reports so maintainers have platform, OS, version, model, and reproduction details up front; use the **Feature request** form for proposals with a target platform, problem, and proposed behavior.
 - For large architectural, UX, or cross-platform changes, open an issue to align on scope and boundaries before writing code.
 
 ## Local Setup & Verification
@@ -72,7 +72,7 @@ GitHub Actions runs four CI jobs (`core`, `verify-hygiene`, `macos-native`, `mac
 ## Pull Request Guidelines
 
 - **Focused branches:** Open one focused branch per pull request targeting `main`. Keep diffs clean and scoped to a single goal.
-- **Conventional Commits PR titles:** Pull requests are squash-merged with the PR title preserved as the squash commit subject, which drives automated macOS versioning (`feat` → minor, `fix`/`perf` → patch, `!` or `BREAKING CHANGE:` → major, `docs`/`chore`/`ci`/`refactor`/`style`/`test` → no bump). Use a single-line lowercase title such as `feat(macos): ...`, `fix(core): ...`, or `docs(github): ...` (see [docs/release.md](docs/release.md#automatic-macos-version-prs)).
+- **Conventional Commits PR titles:** Pull requests are squash-merged with the PR title preserved as the squash commit subject, which drives automated macOS versioning (`feat` → minor, `fix`/`perf` → patch, `!` in the title → major, `docs`/`chore`/`ci`/`refactor`/`style`/`test` → no bump). Use a single-line lowercase title such as `feat(macos): ...`, `fix(core): ...`, `feat(core)!: ...`, or `docs(github): ...` (`tools/release/semantic/title.mjs` validates `!` in the title; if using a `BREAKING CHANGE:` footer instead, place it separately in the squash commit message body rather than the PR title — see [docs/release.md](docs/release.md#automatic-macos-version-prs)).
 - **UI evidence:** Attach screenshots or recordings (Light and Dark appearances when applicable) captured from the real running app.
 - **No secrets or personal data:** Never commit BYOK API keys, Keychain exports, signing certificates/profiles, private audio recordings, or personal transcripts.
 - **License compliance:** ChimeIn's original code is MIT-licensed ([LICENSE](LICENSE)). New dependencies and bundled assets must be compatible with MIT distribution; do not bundle GPL-3.0 code or assets (for example, `MSIME` is reference-only). Update [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and run `python3 -B scripts/test-notices.py -v` whenever third-party code or bundled resources change.

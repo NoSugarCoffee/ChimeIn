@@ -11,6 +11,7 @@
 <!-- List the exact verification commands you ran (for example `cargo test -p chimein-core`, `./apps/macos/test-native.sh`, `python3 scripts/check-verify-skill.py`, or isolated `verify-chimein` runs). Attach screenshots or recordings for UI changes. -->
 
 - [ ] Core checks (`cargo fmt -p chimein-core -- --check`, `cargo clippy -p chimein-core --all-targets -- -D warnings`, `cargo test -p chimein-core`)
+- [ ] iOS adapter boundary (`rustc --edition 2021 --test apps/ios/tests/boundary.rs -o /tmp/check-ios-boundary`, `/tmp/check-ios-boundary`) — if iOS code changed
 - [ ] macOS native / Rust checks (`./apps/macos/test-native.sh`, `(cd apps/macos && cargo test --locked --release)`) — if macOS code changed
 - [ ] Repository hygiene scripts (`python3 scripts/check-verify-skill.py`, `python3 -B scripts/test-verify-skill.py -v`, `python3 -B scripts/test-notices.py -v`)
 - [ ] Screenshots / recordings attached — if UI changed
