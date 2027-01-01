@@ -1792,7 +1792,11 @@ fn surface() -> impl IntoElement {
         }
     });
 
-    let rail = dynamic(move || settings::rail(pal, ui.get().1, tab, mark.clone(), select_tab));
+    let rail = dynamic(move || {
+        settings::rail(pal, ui.get().1, tab, mark.clone(), |target| {
+            send(Message::SelectTab(target));
+        })
+    });
     let catalog = models::Panel {
         availability: model_status_sig,
         selected: selected_model,

@@ -129,6 +129,9 @@ impl Panel {
     }
 
     pub fn handle(self, action: Action, dict: &mut PersonalDictionary, path: Option<&Path>) {
+        if matches!(action, Action::RestoreRime) && self.rime_importing.get_untracked() {
+            return;
+        }
         self.notice.set(UiText::default());
         self.notice_ok.set(false);
         self.refresh_rime_status();
@@ -452,7 +455,7 @@ impl Panel {
                             s.pick("恢复默认", "Restore default"),
                             || send(Message::Dictionary(Action::RestoreRime)),
                         )
-                        .disabled(!imported),
+                        .disabled(!imported || rime_importing),
                     ),
             ))
             .child(divider(pal))

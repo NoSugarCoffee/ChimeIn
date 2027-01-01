@@ -342,6 +342,40 @@ fn probe_overlay(
     decode_nihao(&mut engine)
 }
 
+fn remove_failed_import_overlays(
+    config: &UserDictionaryConfig,
+    overlay_files: &[String],
+) -> Result<()> {
+    for relative in overlay_files {
+        if !is_safe_relative_path(Path::new(relative)) {
+            bail!("import manifest contains an unsafe overlay path");
+        }
+        let dest = config.user_data_dir.join(relative);
+        match fs::symlink_metadata(&dest) {
+            // A symlink or directory blocked activation before this import wrote
+            // the overlay. Leave that pre-existing path alone and keep rolling back.
+            Ok(meta) if meta.file_type().is_symlink() || meta.is_dir() => {}
+            Ok(meta) if meta.is_file() => {
+                let imported = config.import_dir().join(relative);
+                let same_as_import = fs::read(&dest).ok() == fs::read(&imported).ok()
+                    && fs::symlink_metadata(&imported)
+                        .map(|item| item.is_file() && !item.file_type().is_symlink())
+                        .unwrap_or(false);
+                if same_as_import {
+                    fs::remove_file(&dest)
+                        .with_context(|| format!("failed to remove overlay {}", dest.display()))?;
+                }
+            }
+            Ok(_) => bail!("overlay path is not a file: {}", dest.display()),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+            Err(err) => {
+                return Err(err).with_context(|| format!("cannot stat {}", dest.display()));
+            }
+        }
+    }
+    Ok(())
+}
+
 fn remove_overlay_files(config: &UserDictionaryConfig, overlay_files: &[String]) -> Result<()> {
     for relative in overlay_files {
         let dest = overlay_destination(&config.user_data_dir, Path::new(relative))?;
@@ -467,7 +501,15 @@ fn activate_manifest(
                 format!("Imported dictionary is missing file: {relative}"),
             )));
         }
+        let preserved_before = preserved.len();
         preserve_collision(config, relative, &owned, &mut preserved)?;
+        if preserved.len() != preserved_before {
+            // Persist immediately so a later activation failure can roll the
+            // user's original file back from the on-disk manifest.
+            let mut partial = manifest.clone();
+            partial.preserved_files = preserved.iter().cloned().collect();
+            write_manifest(&import_dir, &partial)?;
+        }
         let dest = overlay_destination(&config.user_data_dir, Path::new(relative))?;
         copy_file(&source, &dest)?;
     }
@@ -530,6 +572,23 @@ fn collect_import_relatives(import_dir: &Path) -> Result<Vec<String>> {
     Ok(files)
 }
 
+fn collect_preserved_relatives(config: &UserDictionaryConfig) -> Result<Vec<String>> {
+    let root = preserve_dir(config);
+    match fs::symlink_metadata(&root) {
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(err) => {
+            return Err(err).with_context(|| format!("cannot stat {}", root.display()));
+        }
+        Ok(meta) if meta.file_type().is_symlink() || !meta.is_dir() => {
+            bail!("preserved overlay directory is not a real directory");
+        }
+        Ok(_) => {}
+    }
+    let mut files = Vec::new();
+    collect_relative_files(&root, &root, &mut files)?;
+    Ok(files)
+}
+
 fn collect_relative_files(root: &Path, current: &Path, out: &mut Vec<String>) -> Result<()> {
     reject_symlink_if_present(current)?;
     let entries = fs::read_dir(current)
@@ -576,6 +635,11 @@ fn restore_after_failure(config: &UserDictionaryConfig) -> Result<()> {
                 overlay_files = collect_import_relatives(&import_dir).unwrap_or_default();
             }
         },
+    }
+    for relative in collect_preserved_relatives(config).unwrap_or_default() {
+        if !preserved_files.iter().any(|file| file == &relative) {
+            preserved_files.push(relative);
+        }
     }
     if !overlay_files
         .iter()
@@ -680,26 +744,29 @@ fn rollback_import(
     newly_activated: Option<&ImportManifest>,
     backup: &Path,
 ) -> Result<()> {
+    let previous_overlays = owned_overlays(previous);
+    let previous_preserved: BTreeSet<String> = previous
+        .map(|manifest| manifest.preserved_files.iter().cloned().collect())
+        .unwrap_or_default();
     if let Some(activated) = newly_activated {
-        let previous_overlays = owned_overlays(previous);
         let extra: Vec<String> = activated
             .overlay_files
             .iter()
             .filter(|file| !previous_overlays.contains(*file))
             .cloned()
             .collect();
-        remove_overlay_files(config, &extra)?;
-        let previous_preserved: BTreeSet<String> = previous
-            .map(|manifest| manifest.preserved_files.iter().cloned().collect())
-            .unwrap_or_default();
-        let newly_preserved: Vec<String> = activated
-            .preserved_files
-            .iter()
-            .filter(|file| !previous_preserved.contains(*file))
-            .cloned()
-            .collect();
-        restore_preserved_files(config, &newly_preserved, &previous_overlays)?;
+        remove_failed_import_overlays(config, &extra)?;
     }
+    let mut preserved_now: BTreeSet<String> = newly_activated
+        .map(|manifest| manifest.preserved_files.iter().cloned().collect())
+        .unwrap_or_default();
+    preserved_now.extend(collect_preserved_relatives(config)?);
+    let newly_preserved: Vec<String> = preserved_now
+        .into_iter()
+        .filter(|file| !previous_preserved.contains(file))
+        .collect();
+    restore_preserved_files(config, &newly_preserved, &previous_overlays)?;
+
     if backup.exists() {
         remove_dir_if_exists(&config.import_dir())?;
         fs::rename(backup, config.import_dir())
@@ -792,9 +859,10 @@ pub fn import_user_dictionary(
             Ok(PinyinDictionaryStatus::Custom { display_name })
         }
         Err(err) => {
-            let activated = read_manifest(&config.import_dir()).ok();
+            let activated =
+                read_manifest(&config.import_dir()).unwrap_or_else(|_| manifest.clone());
             if let Err(rollback_err) =
-                rollback_import(config, previous.as_ref(), activated.as_ref(), &backup)
+                rollback_import(config, previous.as_ref(), Some(&activated), &backup)
             {
                 return Err(err.context(format!(
                     "import failed and the previous dictionary could not be restored: {rollback_err:#}"

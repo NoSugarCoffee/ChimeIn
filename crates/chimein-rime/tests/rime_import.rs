@@ -266,8 +266,12 @@ fn import_directory_deploys_and_types_custom_term() {
     assert_eq!(state.candidates[0].text, "赛博铁头");
 }
 
+fn replacement_dict() -> &'static str {
+    "---\nname: user_replacement\nversion: \"0.1\"\nsort: by_weight\n...\n你好\tni hao\t1000\n替换词\tti huan ci\t50000\n"
+}
+
 #[test]
-fn failed_replacement_keeps_the_active_custom_dictionary() {
+fn corrupt_replacement_keeps_the_active_custom_dictionary() {
     let tmp = TempDir::new().unwrap();
     let shared = resolve_shared_data_dir(None).unwrap();
     let config = UserDictionaryConfig::for_app_data_dir(shared, tmp.path());
@@ -284,6 +288,63 @@ fn failed_replacement_keeps_the_active_custom_dictionary() {
             display_name: "user_custom".into()
         }
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn failed_replacement_keeps_the_active_custom_dictionary() {
+    let tmp = TempDir::new().unwrap();
+    let shared = resolve_shared_data_dir(None).unwrap();
+    let config = UserDictionaryConfig::for_app_data_dir(shared, tmp.path());
+    let source = tmp.path().join("user_custom.dict.yaml");
+    fs::write(&source, custom_dict()).unwrap();
+    import_user_dictionary(&config, &source).unwrap();
+
+    let prior_manifest = fs::read(config.import_dir().join("import.json")).unwrap();
+    let prior_overlay = fs::read(config.import_dir().join("user_custom.dict.yaml")).unwrap();
+    let prior_deployed = fs::read(config.user_data_dir.join("user_custom.dict.yaml")).unwrap();
+
+    // Probe copies into a temporary directory, so a symlink at the live overlay
+    // destination fails only after activation starts and must roll the previous
+    // import back. A directory would also fail activation, but rollback cannot
+    // remove a non-file overlay path.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::symlink;
+        let outside = tmp.path().join("outside-target");
+        fs::write(&outside, "keep\n").unwrap();
+        symlink(
+            &outside,
+            config.user_data_dir.join("user_replacement.dict.yaml"),
+        )
+        .unwrap();
+    }
+    let replacement = tmp.path().join("user_replacement.dict.yaml");
+    fs::write(&replacement, replacement_dict()).unwrap();
+    assert!(import_user_dictionary(&config, &replacement).is_err());
+
+    assert_eq!(
+        current_status(&config),
+        PinyinDictionaryStatus::Custom {
+            display_name: "user_custom".into()
+        }
+    );
+    assert_eq!(
+        fs::read(config.import_dir().join("import.json")).unwrap(),
+        prior_manifest
+    );
+    assert_eq!(
+        fs::read(config.import_dir().join("user_custom.dict.yaml")).unwrap(),
+        prior_overlay
+    );
+    assert_eq!(
+        fs::read(config.user_data_dir.join("user_custom.dict.yaml")).unwrap(),
+        prior_deployed
+    );
+    assert!(!config
+        .import_dir()
+        .join("user_replacement.dict.yaml")
+        .exists());
 
     let opened = open_typing_engine(config).unwrap();
     assert!(opened.fallback.is_none());
@@ -293,6 +354,47 @@ fn failed_replacement_keeps_the_active_custom_dictionary() {
         other => panic!("previous custom dictionary should stay active, got {other:?}"),
     };
     assert_eq!(state.candidates[0].text, "赛博铁头");
+}
+
+#[cfg(unix)]
+#[test]
+fn failed_activation_restores_a_preserved_user_file() {
+    use std::os::unix::fs::symlink;
+
+    let tmp = TempDir::new().unwrap();
+    let shared = resolve_shared_data_dir(None).unwrap();
+    let config = UserDictionaryConfig::for_app_data_dir(shared, tmp.path());
+    fs::create_dir_all(&config.user_data_dir).unwrap();
+    let original = "---\nname: kept\n...\n保留\tbao liu\n";
+    fs::write(config.user_data_dir.join("a.dict.yaml"), original).unwrap();
+    let outside = tmp.path().join("outside-z");
+    fs::write(&outside, "keep\n").unwrap();
+    symlink(&outside, config.user_data_dir.join("z.dict.yaml")).unwrap();
+
+    let pack = tmp.path().join("pack");
+    fs::create_dir(&pack).unwrap();
+    fs::write(
+        pack.join("a.dict.yaml"),
+        "---\nname: a\nversion: \"0.1\"\nsort: by_weight\n...\n你好\tni hao\t1000\n",
+    )
+    .unwrap();
+    fs::write(
+        pack.join("z.dict.yaml"),
+        "---\nname: z\nversion: \"0.1\"\nsort: by_weight\n...\n词\tci\t1\n",
+    )
+    .unwrap();
+
+    assert!(import_user_dictionary(&config, &pack).is_err());
+    assert_eq!(
+        fs::read_to_string(config.user_data_dir.join("a.dict.yaml")).unwrap(),
+        original
+    );
+    assert!(!config
+        .user_data_dir
+        .join(".import-preserved")
+        .join("a.dict.yaml")
+        .exists());
+    assert_eq!(current_status(&config), PinyinDictionaryStatus::Bundled);
 }
 
 #[test]

@@ -350,11 +350,28 @@ fn yaml_scalar_value(raw: &str) -> String {
         return String::new();
     }
     let quote = raw.as_bytes()[0];
-    if quote == b'"' || quote == b'\'' {
+    if quote == b'\'' {
+        // YAML single-quoted scalars escape a quote by doubling it; backslash is literal.
+        let mut value = String::new();
+        let mut chars = raw[1..].chars().peekable();
+        while let Some(ch) = chars.next() {
+            if ch == '\'' {
+                if chars.peek() == Some(&'\'') {
+                    chars.next();
+                    value.push('\'');
+                    continue;
+                }
+                break;
+            }
+            value.push(ch);
+        }
+        return value;
+    }
+    if quote == b'"' {
         let mut value = String::new();
         let mut chars = raw[1..].chars();
         while let Some(ch) = chars.next() {
-            if ch as u32 == u32::from(quote) {
+            if ch == '"' {
                 break;
             }
             if ch == '\\' {
@@ -379,12 +396,19 @@ fn require_regular_overlay(import_dir: &Path, relative: &str) -> Result<()> {
     if !is_safe_relative_path(Path::new(relative)) {
         bail!("import manifest contains an unsafe overlay path");
     }
-    let path = import_dir.join(relative);
-    reject_symlink_if_present(&path)?;
-    let meta = fs::symlink_metadata(&path)
-        .with_context(|| format!("imported overlay is missing: {}", path.display()))?;
+    reject_symlink_if_present(import_dir)?;
+    let mut current = import_dir.to_path_buf();
+    for component in Path::new(relative).components() {
+        current.push(component);
+        reject_symlink_if_present(&current)?;
+    }
+    let meta = fs::symlink_metadata(&current)
+        .with_context(|| format!("imported overlay is missing: {}", current.display()))?;
     if !meta.is_file() {
-        bail!("imported overlay is not a regular file: {}", path.display());
+        bail!(
+            "imported overlay is not a regular file: {}",
+            current.display()
+        );
     }
     Ok(())
 }
@@ -540,6 +564,44 @@ mod tests {
         assert_eq!(yaml_header_name(commented).as_deref(), Some("My Schema"));
         let quoted_hash = "schema_id: \"my # schema\" # comment\n";
         assert_eq!(yaml_schema_id(quoted_hash).as_deref(), Some("my # schema"));
+        let single_quoted = "name: 'Bob''s Dictionary'\n";
+        assert_eq!(
+            yaml_header_name(single_quoted).as_deref(),
+            Some("Bob's Dictionary")
+        );
+        let single_backslash = "name: 'Bob\\s Dictionary'\n";
+        assert_eq!(
+            yaml_header_name(single_backslash).as_deref(),
+            Some("Bob\\s Dictionary")
+        );
+    }
+
+    #[test]
+    fn rejects_symlinked_overlay_parent_directory() {
+        let tmp = TempDir::new().unwrap();
+        let outside = tmp.path().join("outside");
+        fs::create_dir(&outside).unwrap();
+        fs::write(
+            outside.join("custom.dict.yaml"),
+            "---\nname: outside\n...\n",
+        )
+        .unwrap();
+        let import_dir = tmp.path().join("user");
+        fs::create_dir(&import_dir).unwrap();
+        symlink(&outside, import_dir.join("nested")).unwrap();
+        fs::write(
+            import_dir.join(IMPORT_MANIFEST_NAME),
+            r#"{"display_name":"custom","schema_id":"chimein_pinyin","overlay_files":["nested/custom.dict.yaml"]}"#,
+        )
+        .unwrap();
+        assert!(!overlay_files_are_present(
+            &import_dir,
+            &read_manifest(&import_dir).unwrap()
+        ));
+        assert_eq!(
+            dictionary_status(&import_dir),
+            PinyinDictionaryStatus::Bundled
+        );
     }
 
     #[test]

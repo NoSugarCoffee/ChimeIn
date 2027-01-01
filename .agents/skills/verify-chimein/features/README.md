@@ -12,7 +12,7 @@ Use the [matrix](../cases.csv) and [runbook](../RUNBOOK.md) with each chapter. E
 - R001–R073 cover behavioral outcomes such as receipt loss and data retention. C001–C008 are CLI branches. N001–N038 cover language, app version, permission feedback, Keychain error dismissal, cross-chat risks, the left rail, model-dependent first use and setup persistence.
 - S001–S006 cover shortcut persistence failure, key repeat during editing, narrow bilingual controls, typing with a solo modifier, multi-modifier combo recording and `CGEventTap` key/repeat suppression.
 - P001–P003 cover shortcut copy without an editor, clipboard ownership changes and interruptions.
-- D001–D020 cover developer terms, import review, pagination, persistence, vocabulary isolation, and local Rime dictionary import with restore.
+- D001–D023 cover developer terms, import review, pagination, persistence, vocabulary isolation, and local Rime dictionary import with restore.
 - I001–I004 cover unified `ChimeIn Inline` Chinese/English `librime` typing, lone `Shift` toggle, non-activating `NSPanel` candidate panel, single-owner Pinyin-vs-voice arbitration, and `Begin`-failure HUD fallback.
 - A single gesture can supply proof for multiple assertions. Preserve each result separately. Run `python3 scripts/check-verify-skill.py` and `python3 -B scripts/test-verify-skill.py` when editing the catalog.
 
