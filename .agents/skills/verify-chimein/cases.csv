@@ -3,7 +3,7 @@ U001,window-close-hide-reopen,M114,Ready,Click the red close control on Settings
 U002,window-navigation,M88,Ready,Open Privacy then press the left Dictation button,Shortcut and routing rows return with Dictation selected
 U003,window-navigation,M88,Ready,Press Writing on the left rail,"Show Smart Organization, connections and + Add Connection"
 U004,dict-empty-state,M117,Ready,Press Dictionary on the left rail,"Show Personal Dictionary, + Add Term and UTF-8 guidance"
-U005,models-catalog-display,M55,Ready,Press Models on the left rail,"Qwen 850 MB Apache-2.0 and Nemotron 751 MB NVIDIA Open Model, Installed with correct origins"
+U005,models-catalog-display,M55,Ready,Press Models on the left rail,"Qwen 850 MB Apache-2.0 and Nemotron 751 MB NVIDIA Open Model, correct origins, Live Preview only for Nemotron, 33 vs 14 of 39 English words scoped to the two-speaker 20-sentence test"
 U006,window-navigation,M88,Ready,Press Privacy on the left rail without using the footer,"Audio stays on this Mac, Recheck and Clear Drafts appear"
 U007,privacy-audio-local-banner,M88,Ready,From each other page press Privacy & Cloud Consent →,Privacy becomes selected with microphone and Accessibility rows
 U008,dictation-model-switch,M88,Ready,In Dictation click Speech to text ⇄ on Qwen,"Wait for new Nemotron loaded line and Ready, verify selected_model_id and Live remains off"
@@ -29,7 +29,7 @@ U027,dictation-record,M68,Ready,Start Try Sample and press Finish after three se
 U028,dictation-record,M68,Ready,Press Cancel during Try Sample with a prior result,"Cancelled, no new result, prior entry intact and next sample starts"
 U029,dictation-record,M110,Delayed,Click Cancel on the main panel during Transcribing before submission,"Cancelled, delayed callback creates no result or write"
 U030,dictation-record,M110,Delayed,Click Cancel after host dispatch and before receipt,"Verifying or pending receipt, no rollback claim and no second attempt"
-U031,dictation-record,M54,Missing,Inspect Start and press Download Speech Model before any installation,"Start disabled, no Try Sample, Models opens with no transfer or permission prompt"
+U031,dictation-record,M54,Missing,Inspect Start and press Download Speech Model before any installation,"Start disabled, no Try Sample or Compare & Download More Models link, Models opens with no transfer or permission prompt"
 U032,dictation-record,M68,Delayed,Press Finish again during finalization,"Transcribing control disabled, one final at most"
 U033,dictation-record,M88,Playing,"Attempt Practice during playback, repeat in Missing fixture",Disabled each time and no practice window
 U034,dictation-record,M88,Playing,Press Speech while playing,"Disabled, unchanged model and no new load"
@@ -180,14 +180,14 @@ U178,dict-remove,M117,Dictionary,Add Lisa then click Remove on the only row,Pers
 U179,dict-remove,M117,Dictionary,"Add Lisa and Cedar, remove Cedar then relaunch","Only Lisa remains, deleted alias no longer applied"
 U180,dict-remove,M117,Dictionary,"Add terms T01 through T12, scroll and remove T12",First eleven entries remain in order
 U181,models-switch-active,M86,Ready,Click Use Model on Nemotron then on Qwen after Ready,"New load log and Active swap each time, selected_model_id survives relaunch"
-U182,models-switch-active,M86,Batch,Inspect absent Nemotron card then attempt to switch via Speech row,"Use Model absent for missing weights, no automatic download, Qwen still usable"
+U182,models-switch-active,M86,Batch,From Dictation choose Compare & Download More Models → and inspect absent Nemotron,"Download available and Use Model absent for missing weights, no automatic download, Qwen still usable"
 U183,models-switch-active,M86,Ready,Attempt Active while idle,"Disabled, no new load or change to engine ID"
 U184,models-switch-active,M86,Playing,Open Models and try both Use Model and Active,Neither changes engine during playback
 U185,models-acquisition,M107,Missing,Click Download on Qwen and wait for completion,"Progress reaches full byte count, verified managed file and Ready after load"
 U186,models-acquisition,M84,Managed,Redownload installed Qwen with a corrupted final chunk,"Prior verified bytes preserved, error and no partial activation"
 U187,models-acquisition,M85,Managed,Start a transfer and click Cancel on its card midstream,"Progress clears, no part file or replacement, retry possible"
 U188,models-acquisition,M84,Managed,Begin Qwen Redownload and attempt the other transfer control,Other transfer disabled and Qwen continues until explicit Cancel
-U189,models-acquisition,M84,Managed,Interrupt network then restore and retry Download,"Failure visible, retry verifies, stale completion cannot replace latest state"
+U189,models-acquisition,M84,Managed,Interrupt network then restore and press Retry Download,"Failure visible on the chosen row, retry verifies, existing selection remains active until Use Model succeeds"
 U190,models-acquisition,M84,Managed,Remove managed inactive model,"Only its owned copy disappears, status updates"
 U191,models-acquisition,M84,Ready,Inspect both cards with shared cache only,"Remove absent, Installed · Shared local cache and Redownload visible"
 U192,models-acquisition,M85,Managed,Click Remove on active model and relaunch,"No false Ready without valid bytes, shared files untouched"

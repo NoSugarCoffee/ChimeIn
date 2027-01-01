@@ -81,7 +81,7 @@ pub fn menu_icon_path() -> PathBuf {
 
 pub fn load_model(model_id: &str) -> Result<LoadedEngine> {
     let registry = ModelRegistry::default_macos()?;
-    let status = registry.status(model_id, false)?;
+    let status = registry.status(model_id, true)?;
     let path = match status {
         ModelStatus::Ready { path, .. } => path,
         ModelStatus::NotInstalled { required_bytes } => {

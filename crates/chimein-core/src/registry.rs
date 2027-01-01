@@ -55,9 +55,9 @@ pub const V1_CATALOG: &[ModelDescriptor] = &[
     ModelDescriptor {
         id: QWEN_MODEL_ID,
         display_name_en: "Qwen3-ASR 0.6B (Batch)",
-        display_name_zh: "千问 Qwen3-ASR 0.6B（整句高准）",
-        summary_en: "Default accuracy-first local model for Chinese + English mixed speech.",
-        summary_zh: "默认本地高准模型，擅长中英文混说与专业术语保留。",
+        display_name_zh: "千问 Qwen3-ASR 0.6B（整句）",
+        summary_en: "For mixed-language notes with English names and terms.",
+        summary_zh: "适合夹杂英文人名和术语的中文笔记。",
         repository: "handy-computer/Qwen3-ASR-0.6B-gguf",
         revision: "e4e16599b900eb0cb36e524514756bb92eb092b7",
         filename: "Qwen3-ASR-0.6B-Q8_0.gguf",
@@ -69,9 +69,9 @@ pub const V1_CATALOG: &[ModelDescriptor] = &[
     ModelDescriptor {
         id: NEMOTRON_MODEL_ID,
         display_name_en: "Nemotron 3.5 Streaming 0.6B",
-        display_name_zh: "Nemotron 3.5 流式 0.6B（实时出字）",
-        summary_en: "Optional local streaming model for Live Preview. Trades mixed-language accuracy for early words.",
-        summary_zh: "可选本地流式模型，用于实时预览，以少量混说准确率为代价换取边说边出字。",
+        display_name_zh: "Nemotron 3.5 流式 0.6B",
+        summary_en: "For following your words as you speak.",
+        summary_zh: "适合边说边看转写内容。",
         repository: "handy-computer/nemotron-3.5-asr-streaming-0.6b-gguf",
         revision: "6d44e540bc31b0de1dbe174a3cea87f53a7f22fb",
         filename: "nemotron-3.5-asr-streaming-0.6b-Q8_0.gguf",
@@ -229,6 +229,10 @@ impl ModelRegistry {
                 if n == 0 {
                     break;
                 }
+                ensure!(
+                    n as u64 <= desc.bytes - written,
+                    "Download exceeds pinned size"
+                );
                 file.write_all(&buf[..n])?;
                 hasher.update(&buf[..n]);
                 written += n as u64;
@@ -249,6 +253,7 @@ impl ModelRegistry {
                 desc.sha256
             );
 
+            ensure!(!cancel.load(Ordering::Relaxed), "Download cancelled");
             fs::rename(&part, &dest)?;
             Ok(dest)
         })();
@@ -422,6 +427,20 @@ mod tests {
                 origin: ModelOrigin::Managed
             }
         );
+
+        // A failed replacement must preserve the verified file, even on late cancellation.
+        let mut oversized = payload.clone();
+        oversized.push(0);
+        assert!(reg
+            .stage_from_reader("test-model", Cursor::new(oversized), &cancel, |_, _| {})
+            .is_err());
+        assert!(reg
+            .stage_from_reader("test-model", Cursor::new(&payload), &cancel, |_, _| {
+                cancel.store(true, Ordering::Relaxed);
+            })
+            .is_err());
+        assert!(!path.with_extension("gguf.part").exists());
+        assert_eq!(fs::read(&path).unwrap(), payload);
 
         // Removing managed file succeeds cleanly
         assert!(reg.remove_managed("test-model").unwrap());

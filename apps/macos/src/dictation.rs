@@ -63,6 +63,22 @@ pub fn apply_model_load(
     }
 }
 
+pub fn save_model_load(
+    prefs: &mut Preferences,
+    preview_requested: bool,
+    loaded: &AsrCapabilities,
+    path: &std::path::Path,
+) -> anyhow::Result<()> {
+    let mut next = prefs.clone();
+    apply_model_load(&mut next, preview_requested, Some(loaded));
+    // A read-only volume must not prevent using the already selected model offline.
+    if next != *prefs || !path.is_file() {
+        next.save_atomic(path)?;
+        *prefs = next;
+    }
+    Ok(())
+}
+
 pub fn model_name(id: &str) -> &str {
     match id {
         QWEN_MODEL_ID => "Qwen3-ASR 0.6B",
@@ -235,6 +251,31 @@ pub fn process(
 mod tests {
     use super::*;
     use chimein_core::{connections::ProviderKind, i18n::Locale};
+
+    #[test]
+    fn failed_selection_save_preserves_the_current_engine_and_preview() {
+        let mut prefs = Preferences::default();
+        let stream = AsrCapabilities {
+            id: NEMOTRON_MODEL_ID.into(),
+            native_streaming: true,
+            supports_hotwords: false,
+            locality: chimein_core::recognizer::Locality::Local,
+        };
+        let root = std::env::temp_dir().join(format!("chimein-selection-{}", std::process::id()));
+        let path = root.join("preferences.json");
+        prefs.save_atomic(&path).unwrap();
+        std::fs::create_dir(path.with_extension("json.tmp")).unwrap();
+        assert!(save_model_load(&mut prefs, true, &stream, &path).is_err());
+        assert_eq!(prefs, Preferences::default());
+        assert_eq!(Preferences::load(&path).unwrap(), prefs);
+        std::fs::remove_dir(path.with_extension("json.tmp")).unwrap();
+        save_model_load(&mut prefs, true, &stream, &path).unwrap();
+        assert_eq!(prefs.selected_model_id, NEMOTRON_MODEL_ID);
+        assert!(prefs.live_preview);
+        assert_eq!(Preferences::load(&path).unwrap(), prefs);
+        std::fs::remove_file(path).unwrap();
+        std::fs::remove_dir(root).unwrap();
+    }
 
     #[test]
     fn preview_requires_a_successful_streaming_load_and_explicit_opt_in() {
