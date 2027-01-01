@@ -1,0 +1,62 @@
+apps/macos/Cargo.toml
+  s_d00927e344bf0c::t_d0537a3d55c90c 74-76
+apps/macos/src/hud.rs
+  s_d00927e344bf0c::t_4b721225b2e23a 424-437
+  s_d00927e344bf0c::t_f10b71e02ff771 12,51-53,73-75,234,258,395-397,423,832-833
+apps/macos/src/capture.rs
+  s_d00927e344bf0c::t_d0537a3d55c90c 43,148-157,188-189,192,329-330
+  s_d00927e344bf0c::t_930fb60e8cf107 59,98-100,107,121,128-129,158-160,166-173,181-184,187,190-191,193-210,219,222-224,232-234,236,238,252-256,328,334-342,347,378-382,384,386-391,416-418,430,489-490,513-514
+  s_d00927e344bf0c::t_f10b71e02ff771 270,290-293,344-345
+  s_d00927e344bf0c::t_4b721225b2e23a 9-11,161-165,174-180,185-186,211-218,220-221,225-231,240,243,245-251,353,497-498,519-520
+  s_d00927e344bf0c::t_24f4e4242dc42e 235,237,239
+crates/chimein-core/src/i18n.rs
+  s_d00927e344bf0c::t_f10b71e02ff771 123-126
+.agents/skills/verify-chimein/RUNBOOK.md
+  s_d00927e344bf0c::t_ccf40c384ce329 72-86
+.agents/skills/verify-chimein/features/dictation-and-hud.md
+  s_d00927e344bf0c::t_ccf40c384ce329 43,53
+apps/macos/src/audio_toolkit/vad/silero.rs
+  s_d00927e344bf0c::t_e43eec9b8e27c2 21-22,24,26,34-40
+docs/upstream/HANDY_LEDGER.md
+  s_d00927e344bf0c::t_ccf40c384ce329 15,17-18
+apps/macos/src/engine_supervisor/supervisor.rs
+  s_d00927e344bf0c::t_c3130a735b4416 1541-1542,1552-1559,1563-1565,1569-1573,1577-1579
+  s_d00927e344bf0c::t_e43eec9b8e27c2 445-457,463,989,992
+  s_d00927e344bf0c::t_24f4e4242dc42e 1001
+  s_d00927e344bf0c::t_ccf40c384ce329 937-940
+  s_d00927e344bf0c::t_4b721225b2e23a 464-479,482-484,486-487,1543-1551,1560-1562,1566-1568,1574-1576
+apps/macos/src/capture/tests.rs
+  s_d00927e344bf0c::t_f10b71e02ff771 32
+  s_d00927e344bf0c::t_d0537a3d55c90c 1-31,33-43,47-51,54-65,72-77,80-83
+  s_d00927e344bf0c::t_4b721225b2e23a 44-46,52-53,66-71,78-79,94-97,100-104,127-130,133,150-161,163-167,176-182,204-220,222-226,234-237
+  s_d00927e344bf0c::t_c3130a735b4416 84-93,98-99,105-126,131-132,134-136
+  s_d00927e344bf0c::t_24f4e4242dc42e 137-149,162,168-175,183-203,221,227-233,238-242
+apps/macos/src/mac/shortcuts.rs
+  s_d00927e344bf0c::t_c3130a735b4416 179,192,236,240,284-286,353,356,389,398,403-406,408-411
+apps/macos/src/main.rs
+  s_d00927e344bf0c::t_d0537a3d55c90c 1470
+  s_d00927e344bf0c::t_f10b71e02ff771 1152,1246,1262-1265,1267-1271,1318,1326,1329-1330,1332,1336-1337,1380,1385,1393-1394,1396,1448,1462,1476-1483
+  s_d00927e344bf0c::t_e43eec9b8e27c2 1-18
+apps/macos/src/audio_toolkit/audio/sink.rs
+  s_d00927e344bf0c::t_4b721225b2e23a 210-214,217
+  s_d00927e344bf0c::t_f10b71e02ff771 1,92-93,110,129-130,176-178,180-181,184,194,208-209,215-216
+apps/macos/src/audio_toolkit/audio/sink/tests.rs
+  s_d00927e344bf0c::t_f10b71e02ff771 91
+  s_d00927e344bf0c::t_4b721225b2e23a 66-68
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "38baea9511a23967594b8742f0b56306c476be5d",
+  "prompts": {},
+  "sessions": {
+    "s_d00927e344bf0c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2cffa-2972-7060-8739-0b3c8b7bc48a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "NoSugarCoffee <25247325+NoSugarCoffee@users.noreply.github.com>"
+    }
+  }
+}
