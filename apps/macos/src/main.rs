@@ -536,6 +536,15 @@ fn surface() -> impl IntoElement {
     let selected_model = signal(initial_prefs.selected_model_id.clone());
     let live_preview = signal(initial_prefs.live_preview);
     let shortcuts = shortcut_ui::Panel::new(&initial_prefs);
+    let select_tab = move |target: NavTab| {
+        shortcuts.cancel();
+        if help.get_untracked() {
+            help.set(false);
+        }
+        if tab.get_untracked() != target {
+            tab.set(target);
+        }
+    };
     settings.on_close_press(move |_| {
         shortcuts.cancel();
         help.set(false);
@@ -702,8 +711,7 @@ fn surface() -> impl IntoElement {
                     );
                 }
                 Message::SelectTab(t) => {
-                    help.set(false);
-                    tab.set(t);
+                    select_tab(t);
                 }
                 Message::FinishGuide => {
                     if guiding.get_untracked() {
@@ -1680,7 +1688,7 @@ fn surface() -> impl IntoElement {
         }
     });
 
-    let rail = dynamic(move || settings::rail(pal, ui.get().1, tab, mark.clone()));
+    let rail = dynamic(move || settings::rail(pal, ui.get().1, tab, mark.clone(), select_tab));
     let catalog = models::Panel {
         availability: model_status_sig,
         selected: selected_model,
@@ -1738,7 +1746,7 @@ fn surface() -> impl IntoElement {
                     if ready.get_untracked() {
                         send(Message::Demo)
                     } else {
-                        send(Message::SelectTab(NavTab::Models))
+                        select_tab(NavTab::Models)
                     }
                 },
             )
@@ -1795,7 +1803,7 @@ fn surface() -> impl IntoElement {
                 pal,
                 s.pick("文字整理", "Writing tools"),
                 move || writing_route(s),
-                NavTab::Writing,
+                move || select_tab(NavTab::Writing),
             ));
         let original = move |generation| {
             action(
@@ -2336,6 +2344,14 @@ fn surface() -> impl IntoElement {
         )
     };
 
+    let tab_page = |target: NavTab, content: AnyElement| {
+        view()
+            .flex_1()
+            .min_h(px(0.))
+            .style_when(move || tab.get() != target, |s| s.hidden())
+            .child(content)
+    };
+
     view()
         .flex_1()
         .bg(rgb(pal.surface_canvas))
@@ -2357,26 +2373,11 @@ fn surface() -> impl IntoElement {
                             .text_color(rgb(pal.status_recovery))
                     },
                 ))
-                .child(when(
-                    move || tab.get() == NavTab::Dictation,
-                    move || dynamic(make_dictation_view),
-                ))
-                .child(when(
-                    move || tab.get() == NavTab::Writing,
-                    move || dynamic(make_writing_view),
-                ))
-                .child(when(
-                    move || tab.get() == NavTab::Dictionary,
-                    move || dynamic(make_dictionary_view),
-                ))
-                .child(when(
-                    move || tab.get() == NavTab::Models,
-                    move || dynamic(make_models_view),
-                ))
-                .child(when(
-                    move || tab.get() == NavTab::Privacy,
-                    move || dynamic(make_privacy_view),
-                ))
+                .child(tab_page(NavTab::Dictation, dynamic(make_dictation_view)))
+                .child(tab_page(NavTab::Writing, dynamic(make_writing_view)))
+                .child(tab_page(NavTab::Dictionary, dynamic(make_dictionary_view)))
+                .child(tab_page(NavTab::Models, dynamic(make_models_view)))
+                .child(tab_page(NavTab::Privacy, dynamic(make_privacy_view)))
                 .child(settings::note(pal, concat!("v", env!("CARGO_PKG_VERSION"))).self_end()),
         )
 }
