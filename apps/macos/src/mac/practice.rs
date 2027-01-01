@@ -74,6 +74,27 @@ impl Pad {
         let view = NSTextView::initWithFrame(NSTextView::alloc(m), rect(0., 0., 580., 177.));
         view.setTextContainerInset(NSSize::new(14., 15.));
         view.setRichText(false);
+        let paragraph = NSMutableParagraphStyle::new();
+        paragraph.setParagraphSpacing(6.);
+        view.setDefaultParagraphStyle(Some(&paragraph));
+        if let Some(container) = unsafe { view.textContainer() } {
+            container.setWidthTracksTextView(true)
+        }
+        let font = NSFont::systemFontOfSize(18.);
+        let underline = NSNumber::numberWithInteger(1);
+        let secondary = NSColor::secondaryLabelColor();
+        let attributes = NSDictionary::<NSString, AnyObject>::from_slices(
+            &unsafe {
+                [
+                    NSFontAttributeName,
+                    NSUnderlineStyleAttributeName,
+                    NSForegroundColorAttributeName,
+                    NSParagraphStyleAttributeName,
+                ]
+            },
+            &[&*font, &*underline, &*secondary, &*paragraph],
+        );
+        unsafe { view.setMarkedTextAttributes(Some(&attributes)) }
         view.setVerticallyResizable(true);
         view.setHorizontallyResizable(false);
         view.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable);
@@ -82,7 +103,7 @@ impl Pad {
         view.setContinuousSpellCheckingEnabled(false);
         view.setAllowsUndo(true);
         view.setString(&ns("大家早上好，\n\n辛苦大家了。"));
-        view.setFont(Some(&NSFont::systemFontOfSize(18.)));
+        view.setFont(Some(&font));
         view.setTextColor(Some(&NSColor::textColor()));
         view.setSelectedRange(NSRange::new("大家早上好，\n".encode_utf16().count(), 0));
         scroll.setDocumentView(Some(&view));
@@ -112,12 +133,19 @@ impl Pad {
         })
         .collect();
         let window = w.clone();
+        let input = view.clone();
         let monitor = shortcuts::Monitor::local(
             NSEventMask::KeyDown | NSEventMask::LeftMouseDown | NSEventMask::RightMouseDown,
             move |m, e| {
                 if e.window(m).as_ref() == Some(&window) && !delivery::idle() {
-                    delivery::interrupt_practice();
-                    return e.r#type() == NSEventType::KeyDown && e.keyCode() == 53;
+                    if e.r#type() == NSEventType::KeyDown {
+                        delivery::interrupt_practice();
+                        return e.keyCode() == 53;
+                    }
+                    let point = input.convertPoint_fromView(e.locationInWindow(), None);
+                    if input.mouse_inRect(point, input.visibleRect()) {
+                        delivery::interrupt_practice()
+                    }
                 }
                 false
             },

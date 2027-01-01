@@ -108,6 +108,7 @@ pub fn snapshot(m: MainThreadMarker) -> Result<u64, Key> {
     Ok(token)
 }
 
+#[derive(Default)]
 struct Delivery {
     id: u64,
     external: bool,
@@ -181,10 +182,8 @@ impl Delivery {
             remote,
             local,
             changed,
-            wrote: false,
-            unsafe_write: false,
             live,
-            previous: String::new(),
+            ..Self::default()
         })
     }
     fn transmit(&self, op: Op, text: String) -> Edit {
@@ -426,4 +425,38 @@ pub fn finish(id: u64, text: String, deadline: Instant) {
             }
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chimein_core::session::WRITE_PERMIT_LIMIT;
+
+    #[test]
+    fn local_result_and_queued_finals() {
+        let queue = |id| {
+            PERMIT.begin(id);
+            CURRENT.set(Some(Delivery {
+                id,
+                ..Delivery::default()
+            }));
+        };
+        let finish =
+            |id, text: &str, deadline| take(id).and_then(|d| d.finish(text.into(), deadline));
+        let before = Instant::now() + WRITE_PERMIT_LIMIT;
+        queue(300);
+        assert_eq!(finish(300, "仅本地", before), Some(Receipt::Local));
+        queue(301);
+        PERMIT.cancel(301);
+        assert_eq!(finish(301, "拒绝", before), Some(Receipt::Cancelled));
+        queue(302);
+        assert_eq!(finish(302, "逾期", Instant::now()), Some(Receipt::Draft));
+        queue(304);
+        assert_eq!(finish(304, "", before), Some(Receipt::Draft));
+        queue(303);
+        PERMIT.cancel(302);
+        assert_eq!(finish(302, "迟到", before), None);
+        assert_eq!(finish(303, "三点", before), Some(Receipt::Local));
+        assert_eq!(finish(303, "重复", before), None);
+    }
 }

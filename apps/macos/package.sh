@@ -86,10 +86,7 @@ printf '"com.chimein.inputmethod.Inline.voice" = "ChimeIn 框内听写";\n' > "$
 
 cp "$(dirname "$BIN_PATH")/ChimeInInline" "$IME/Contents/MacOS/ChimeInInline"
 
-# Prefer an explicit CHIMEIN_SIGN_IDENTITY, otherwise auto-select the first valid
-# local Apple Development / Developer ID identity so macOS TCC permissions
-# (Accessibility, Microphone) persist across rebuilds instead of resetting on
-# every ad-hoc cdhash change. Falls back to ad-hoc "-" on CI / unsigned hosts.
+# Reuse a local signing identity so TCC grants survive rebuilds.
 if [[ -n "${CHIMEIN_SIGN_IDENTITY+x}" ]]; then
   SIGN_ID="$CHIMEIN_SIGN_IDENTITY"
 else

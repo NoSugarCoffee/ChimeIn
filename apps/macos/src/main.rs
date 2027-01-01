@@ -166,7 +166,6 @@ enum Message {
     SelectTab(NavTab),
     ShowMainWindow,
     MicsUpdated(Vec<MicInfo>),
-    // V1.1 Writing, Dictionary, Connections & Privacy Consent
     ToggleSmartOrg,
     ToggleProofreadEn,
     ToggleExplicitTranslate,
@@ -480,7 +479,6 @@ fn surface() -> impl IntoElement {
     let llm_route_title = signal(init_llm_title);
     let llm_route_sub = signal(init_llm_sub);
 
-    // V1.1 reactive state signals (precomputed — zero blocking IPC/FS calls inside UI closures)
     let smart_org_on = signal(initial_prefs.writing.smart_organization);
     let proofread_en_on = signal(initial_prefs.writing.english_proofread);
     let translate_on = signal(initial_prefs.writing.explicit_translation);
@@ -1412,7 +1410,6 @@ fn surface() -> impl IntoElement {
                         text: raw_text,
                         draft_only,
                     } => {
-                        // Offload V1.1 TextProcessor pipeline (Dictionary + Writing + BYOK/Local LLM)
                         let writing_cfg = prefs.writing.clone();
                         let dict_snap = dict.clone();
                         let conn_snap = conns.active().cloned();
@@ -1575,7 +1572,6 @@ fn surface() -> impl IntoElement {
         view()
             .flex_1()
             .gap_3()
-            // Twin Model Routing Cards (ASR + live Text LLM route)
             .child(
                 view()
                     .flex_row()
@@ -1652,7 +1648,6 @@ fn surface() -> impl IntoElement {
                             ),
                     ),
             )
-            // Primary Dictation, Non-Blocking Recovery & Original Transcript Card
             .child(
                 view()
                     .flex_1()
@@ -1714,7 +1709,6 @@ fn surface() -> impl IntoElement {
                         scroll().flex_1().child(
                             view()
                                 .gap_2()
-                                // Failed draft slot (only rendered when populated)
                                 .child(when(move || failed_text.get().is_some(), move || {
                                     view()
                                         .rounded_xl()
@@ -1800,7 +1794,6 @@ fn surface() -> impl IntoElement {
                                             .text_color(rgb(pal.text_primary)),
                                         )
                                 }))
-                                // Recent Success Slot
                                 .child(
                                     view()
                                         .gap_1()
@@ -1891,7 +1884,6 @@ fn surface() -> impl IntoElement {
                                             }),
                                         ),
                                 )
-                                // Reversible original raw transcript (M115) when edited by V1.1 tools
                                 .child(when(
                                     move || original_raw_text.get().is_some(),
                                     move || {
@@ -2001,7 +1993,6 @@ fn surface() -> impl IntoElement {
                             ),
                     ),
             )
-            // Everyday 3-row Settings Group
             .child(
                 view()
                     .rounded_2xl()
@@ -2203,7 +2194,6 @@ fn surface() -> impl IntoElement {
         scroll().flex_1().child(
             view()
                 .gap_3()
-                // Writing Tools Switches
                 .child(
                     view()
                         .rounded_2xl()
@@ -2281,7 +2271,6 @@ fn surface() -> impl IntoElement {
                                 ),
                         ),
                 )
-                // Connections (BYOK / Local Ollama)
                 .child(
                     view()
                         .rounded_2xl()
@@ -2866,7 +2855,6 @@ fn surface() -> impl IntoElement {
                             .text_color(rgb(pal.text_primary)),
                         ),
                 )
-                // Per-Feature Cloud Text Consent (M118)
                 .child(
                     view()
                         .rounded_2xl()
@@ -2932,7 +2920,6 @@ fn surface() -> impl IntoElement {
                             s.pick("显式语音翻译（发送「翻译一下」前原文）", "Explicit Translation (source phrase only)"),
                         )),
                 )
-                // OS Permissions & Retention
                 .child(
                     view()
                         .rounded_2xl()
