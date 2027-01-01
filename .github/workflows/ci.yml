@@ -33,31 +33,20 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
 
-# Only owner-triggered pushes and same-repository owner PRs use dedicated runners.
-# Each runner also validates the event before checkout.
 jobs:
   core:
     name: Core (Linux · fmt, clippy, test)
-    runs-on: >-
-      ${{ github.event.repository.id == 1519694742 && github.event.repository.private &&
-          github.actor_id == '25247325' && github.triggering_actor == github.repository_owner &&
-          github.event.sender.id == 25247325 &&
-          (github.event_name == 'push' ||
-           (github.event_name == 'pull_request' && github.event.pull_request.head.repo.id == 1519694742 &&
-            github.event.pull_request.user.id == 25247325 && github.base_ref == 'main')) &&
-          'chimein-linux-arm64' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
 
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-        if: runner.environment == 'github-hosted'
         with:
           components: rustfmt, clippy
 
       - uses: Swatinem/rust-cache@v2
-        if: runner.environment == 'github-hosted'
 
       - name: Check the iOS adapter boundary
         run: |
@@ -75,14 +64,7 @@ jobs:
 
   verify-hygiene:
     name: Verification Skill & Scripts Hygiene
-    runs-on: >-
-      ${{ github.event.repository.id == 1519694742 && github.event.repository.private &&
-          github.actor_id == '25247325' && github.triggering_actor == github.repository_owner &&
-          github.event.sender.id == 25247325 &&
-          (github.event_name == 'push' ||
-           (github.event_name == 'pull_request' && github.event.pull_request.head.repo.id == 1519694742 &&
-            github.event.pull_request.user.id == 25247325 && github.base_ref == 'main')) &&
-          'chimein-hygiene-arm64' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -108,22 +90,13 @@ jobs:
 
   macos-native:
     name: macOS Native Rust & IMK Helper
-    runs-on: &macos >-
-      ${{ github.event.repository.id == 1519694742 && github.event.repository.private &&
-          github.actor_id == '25247325' && github.triggering_actor == github.repository_owner &&
-          github.event.sender.id == 25247325 &&
-          (github.event_name == 'push' ||
-           (github.event_name == 'pull_request' && github.event.pull_request.head.repo.id == 1519694742 &&
-            github.event.pull_request.user.id == 25247325 && github.base_ref == 'main')) &&
-          'chimein-macos-arm64' || 'macos-15' }}
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-        if: runner.environment == 'github-hosted'
       - uses: Swatinem/rust-cache@v2
-        if: runner.environment == 'github-hosted'
         with:
           workspaces: apps/macos -> target
       - name: Run native editor, shortcut, delivery, Keychain and IPC checks
@@ -139,7 +112,7 @@ jobs:
 
   macos-rust:
     name: macOS App (Rust + NSH + Metal ASR)
-    runs-on: *macos
+    runs-on: macos-15
     env:
       MACOSX_DEPLOYMENT_TARGET: "14.0"
       CMAKE_POLICY_VERSION_MINIMUM: "3.5"
@@ -151,11 +124,10 @@ jobs:
           persist-credentials: false
 
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-        if: runner.environment == 'github-hosted'
 
       - name: Ensure cmake is installed
         run: |
-          if [[ "$RUNNER_ENVIRONMENT" == github-hosted ]] && ! command -v cmake; then
+          if ! command -v cmake; then
             brew install cmake
           fi
           cmake --version
@@ -163,7 +135,6 @@ jobs:
       - name: Cache pinned longbridge/nsh checkout
         id: cache-nsh
         uses: actions/cache@v4
-        if: runner.environment == 'github-hosted'
         with:
           path: apps/macos/vendor/nsh
           key: nsh-v0.12.0-${{ env.PINNED_NSH_COMMIT }}
@@ -173,7 +144,6 @@ jobs:
         run: source ./toolchain.sh
 
       - uses: Swatinem/rust-cache@v2
-        if: runner.environment == 'github-hosted'
         with:
           workspaces: |
             apps/macos -> target
@@ -186,7 +156,6 @@ jobs:
         working-directory: apps/macos
         run: cargo build --locked --release
 
-      # Public owner builds can verify packaging on hosted macOS without uploading.
       - name: Build and verify ad-hoc Apple Silicon test DMG
         id: dmg
         if: >-
@@ -195,32 +164,7 @@ jobs:
           github.event.sender.id == 25247325 &&
           (github.event_name == 'push' ||
            (github.event_name == 'pull_request' && github.event.pull_request.head.repo.id == 1519694742 &&
-            github.event.pull_request.user.id == 25247325 && github.base_ref == 'main')) &&
-          ((github.event.repository.private && runner.environment == 'self-hosted') ||
-           (!github.event.repository.private && runner.environment == 'github-hosted'))
+            github.event.pull_request.user.id == 25247325 && github.base_ref == 'main'))
         env:
           SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: ./scripts/ci-macos-dmg.sh
-
-      # A queued event or rerun may predate a repository visibility change.
-      - name: Check live repository visibility before upload
-        if: steps.dmg.outcome == 'success' && github.event.repository.private && runner.environment == 'self-hosted'
-        id: visibility
-        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
-        with:
-          script: |
-            const {data} = await github.rest.repos.get(context.repo)
-            return data.id === 1519694742 && data.private === true && data.visibility === 'private'
-
-      - name: Upload private test DMG and checksums
-        if: steps.visibility.outputs.result == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ${{ steps.dmg.outputs.name }}-${{ github.run_attempt }}
-          path: |
-            ${{ runner.temp }}/chimein-dmg/${{ steps.dmg.outputs.name }}.dmg
-            ${{ runner.temp }}/chimein-dmg/BUILD.txt
-            ${{ runner.temp }}/chimein-dmg/SHA256SUMS
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 3
