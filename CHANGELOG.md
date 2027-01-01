@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.8.0
+
+- feat(macos): unify the settings design
+
 ## 0.7.0
 
 - feat(macos): compare and download speech models from dictation
