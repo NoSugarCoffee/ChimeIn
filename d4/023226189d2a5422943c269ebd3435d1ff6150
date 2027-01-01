@@ -1,0 +1,21 @@
+apps/macos/swift/Target.swift
+  s_a2622be9b35c24::t_a46a6c9b8d0e93 35-36,199,202,205,215
+apps/macos/tests/NativeChecks.swift
+  s_a2622be9b35c24::t_1577817b12f1a3 216-220
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "d4023226189d2a5422943c269ebd3435d1ff6150",
+  "prompts": {},
+  "sessions": {
+    "s_a2622be9b35c24": {
+      "agent_id": {
+        "tool": "grok",
+        "id": "2ae8f631-9602-46c9-9df8-067f158fcd26",
+        "model": "unknown"
+      },
+      "human_author": "NoSugarCoffee <25247325+NoSugarCoffee@users.noreply.github.com>"
+    }
+  }
+}
