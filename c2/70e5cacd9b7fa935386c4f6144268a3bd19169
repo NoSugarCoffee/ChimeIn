@@ -1,0 +1,21 @@
+.agents/skills/verify-chimein/features/dictation-and-hud.md
+  s_d00927e344bf0c::t_822562cca6090a 49
+.agents/skills/verify-chimein/RUNBOOK.md
+  s_d00927e344bf0c::t_822562cca6090a 83,88-89
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "c270e5cacd9b7fa935386c4f6144268a3bd19169",
+  "prompts": {},
+  "sessions": {
+    "s_d00927e344bf0c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2cffa-2972-7060-8739-0b3c8b7bc48a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "NoSugarCoffee <25247325+NoSugarCoffee@users.noreply.github.com>"
+    }
+  }
+}
