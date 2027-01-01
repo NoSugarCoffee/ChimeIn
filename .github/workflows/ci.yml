@@ -17,8 +17,8 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
 
-# Opt in one reviewed head SHA at a time. Start repository-scoped, one-job
-# runners only after verifying the queued jobs and the PR merge commit.
+# CHIMEIN_CI_SHA opts one reviewed head into single-job Linux runners.
+# Verify the queue and merge commit before registration. macOS stays hosted.
 jobs:
   core:
     name: Core (Linux · fmt, clippy, test)
@@ -72,19 +72,11 @@ jobs:
 
   macos-native:
     name: macOS Native Rust & IMK Helper
-    runs-on: &macos >-
-      ${{ github.event.repository.id == 1519694742 && github.event.repository.private &&
-          github.actor == github.repository_owner &&
-          (github.event_name == 'push' || github.event.pull_request.head.repo.id == 1519694742) &&
-          vars.CHIMEIN_CI_SHA == (github.event.pull_request.head.sha || github.sha) &&
-          format('chimein-macos-{0}', vars.CHIMEIN_CI_SHA) || 'macos-15' }}
+    runs-on: macos-15
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-        if: runner.environment == 'github-hosted'
         with:
           workspaces: apps/macos -> target
       - name: Run native editor, shortcut, delivery, Keychain and IPC checks
@@ -100,30 +92,23 @@ jobs:
 
   macos-rust:
     name: macOS App (Rust + NSH + Metal ASR)
-    runs-on: *macos
+    runs-on: macos-15
     env:
       MACOSX_DEPLOYMENT_TARGET: "14.0"
       CMAKE_POLICY_VERSION_MINIMUM: "3.5"
       TRANSCRIBE_CMAKE_ARGS: "-DTRANSCRIBE_USE_SYSTEM_BLAS=OFF"
       PINNED_NSH_COMMIT: "7b4d3a743925613d6b709ed111032741c7f49383"
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
+      - uses: actions/checkout@v4
 
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: dtolnay/rust-toolchain@stable
 
       - name: Ensure cmake is installed
-        run: |
-          if [[ "$RUNNER_ENVIRONMENT" == github-hosted ]] && ! command -v cmake; then
-            brew install cmake
-          fi
-          cmake --version
+        run: command -v cmake >/dev/null || brew install cmake
 
       - name: Cache pinned longbridge/nsh checkout
         id: cache-nsh
         uses: actions/cache@v4
-        if: runner.environment == 'github-hosted'
         with:
           path: apps/macos/vendor/nsh
           key: nsh-v0.12.0-${{ env.PINNED_NSH_COMMIT }}
@@ -133,7 +118,6 @@ jobs:
         run: source ./toolchain.sh
 
       - uses: Swatinem/rust-cache@v2
-        if: runner.environment == 'github-hosted'
         with:
           workspaces: |
             apps/macos -> target

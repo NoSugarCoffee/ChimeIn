@@ -15,8 +15,8 @@ on:
 permissions:
   contents: read
 
-# Opt in one reviewed head SHA at a time. Start repository-scoped, one-job
-# runners only after verifying the queued jobs and the PR merge commit.
+# CHIMEIN_CI_SHA opts one reviewed head into single-job Linux runners.
+# Verify the queue and merge commit before registration. macOS stays hosted.
 jobs:
   version:
     runs-on: >-
