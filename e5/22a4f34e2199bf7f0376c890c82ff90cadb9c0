@@ -1,0 +1,21 @@
+.agents/skills/verify-chimein/features/privacy-and-consent.md
+  s_8377aae17a2ddd::t_b19d0231b590bb 10,26-29
+apps/macos/src/permissions.rs
+  s_8377aae17a2ddd::t_ac42662050b885 32
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "e522a4f34e2199bf7f0376c890c82ff90cadb9c0",
+  "prompts": {},
+  "sessions": {
+    "s_8377aae17a2ddd": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2cf5f-9b5d-7812-a986-b5da3984d3ef",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "NoSugarCoffee <25247325+NoSugarCoffee@users.noreply.github.com>"
+    }
+  }
+}
