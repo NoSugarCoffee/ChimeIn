@@ -31,13 +31,13 @@ ChimeIn is a clean independent repository ([ADR-0001](../adr/0001-native-macos-s
 
 - **Repository:** `https://github.com/longbridge/nsh`
 - **Pinned Tag / Commit:** `v0.12.0` (`7b4d3a743925613d6b709ed111032741c7f49383`)
-- **Local Checkout Path:** `apps/macos/vendor/nsh` (gitignored; automatically fetched and verified by `apps/macos/package.sh`)
+- **Local Checkouts:** `apps/macos/vendor/nsh` and `apps/ios/vendor/nsh` (gitignored; fetched and verified by each app's `package.sh`)
 
 ## 3. Offline notices
 
 [`bundle-notices.py`](../../scripts/bundle-notices.py) reads the locked target's normal dependency tree and groups matching license files by content. The engine's `THIRD-PARTY-LICENSES.md` includes the [Silero VAD v6.2 MIT text](https://github.com/snakers4/silero-vad/blob/be95df9152c0d7618fa1edfeb296fc3dae32376f/LICENSE) applicable to the Mac weights. The [iPhone Q8_0 model card](https://huggingface.co/handy-computer/Qwen3-ASR-0.6B-gguf/blob/e4e16599b900eb0cb36e524514756bb92eb092b7/README.md) specifies Apache-2.0.
 
-For archives without license files, review these sources on upgrades. The [local copies](licenses/) keep packaging offline.
+For archives without license files, review these sources on upgrades. The [local copies](licenses/) keep packaging offline. Qwen and `mac` use the [standard Apache-2.0 text](licenses/Apache-2.0.txt) from `arc-swap` 1.9.5 (`LICENSE-APACHE`), without NSH's Longbridge copyright header.
 
 | Crate | License source |
 |---|---|

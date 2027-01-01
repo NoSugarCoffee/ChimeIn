@@ -9,6 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 EXTRA = ROOT / "docs/upstream/licenses"
+APACHE = EXTRA / "Apache-2.0.txt"
 MAC = "aarch64-apple-darwin"
 HANDY_SHA256 = "3564e8ec14055ed54f896e8660a62627ea4fc3a1b64f72b798593df00e1f4edc"
 QWEN = """Qwen3-ASR-0.6B-Q8_0.gguf — Apache-2.0 (terms below)
@@ -26,6 +27,8 @@ def licenses(name: str, version: str, directory: Path) -> list[Path]:
     # docs/upstream/HANDY_LEDGER.md.
     if name.startswith("nsh-"):
         return [Path("vendor/nsh/LICENSE-APACHE")]
+    if (name, version) == ("mac", "0.1.1"):
+        return [APACHE]
     if name in {"rust-i18n-support", "rust-i18n-macro"}:
         return [directory.parent / f"rust-i18n-{version}/LICENSE"]
     if name in {"block2", "dispatch2", "objc2"} or name.startswith("objc2-"):
@@ -53,7 +56,11 @@ def assemble(target: str) -> str:
     tree = cargo("tree", "--target", target, "--edges", "normal", "--prefix", "none", "--format", "{p}")
     dependencies = {(name, version[1:]) for name, version, *_ in map(str.split, tree.splitlines())}
     texts: dict[str, list[str]] = defaultdict(list)
-    sections = [(ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8") if target == MAC else QWEN]
+    sections: list[str] = []
+    if target == MAC:
+        sections.append((ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8"))
+    else:
+        texts[APACHE.read_text(encoding="utf-8")].append(QWEN)
     for name, version in sorted(dependencies):
         if name in {"chimein-core", "chimein-ios", "chimein-macos"}:
             continue
@@ -61,9 +68,7 @@ def assemble(target: str) -> str:
         directory = Path(package["manifest_path"]).parent
         label = f"{name} {version} ({package['license']})"
         if (name, version) == ("mac", "0.1.1"):
-            sections.append(f"{label}: Jonathan Reem, https://github.com/reem/rust-mac\n"
-                            "Distributed under Apache-2.0 (terms below).")
-            continue
+            label += " — Jonathan Reem"
         for path in licenses(name, version, directory):
             text = path.read_text(encoding="utf-8")
             if not text.strip():
@@ -76,10 +81,9 @@ def assemble(target: str) -> str:
 
 def verify(text: str, target: str) -> None:
     # Downloaded DMGs can be checked without a Cargo registry or NSH checkout.
-    required = ["Copyright 2026 Longbridge", "END OF TERMS AND CONDITIONS",
+    required = ["Copyright 2026 Longbridge", APACHE.read_text(encoding="utf-8"),
                 "Copyright (c) 2026 The transcribe.cpp authors", "## ggml", "## miniz",
-                "Copyright (c) 2020-present Silero Team", "Copyright 2026 Mads Marquart",
-                "Apache License", "Version 2.0, January 2004"]
+                "Copyright (c) 2020-present Silero Team", "Copyright 2026 Mads Marquart"]
     if target == MAC:
         handy = text.partition("```text\n")[2].partition("```")[0]
         if hashlib.sha256(handy.encode()).hexdigest() != HANDY_SHA256:
@@ -89,7 +93,7 @@ def verify(text: str, target: str) -> None:
         required.append(QWEN)
     for marker in required:
         if marker not in text:
-            raise ValueError(f"Missing third-party notice: {marker}")
+            raise ValueError(f"Missing third-party notice: {marker.splitlines()[0].strip()}")
 
 
 if __name__ == "__main__":

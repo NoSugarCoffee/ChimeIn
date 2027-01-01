@@ -1,3 +1,4 @@
+import hashlib
 import runpy
 import shutil
 import subprocess
@@ -17,6 +18,12 @@ ADAPTED = {
 
 
 class Notices(unittest.TestCase):
+    def test_mac_crate_uses_plain_apache_terms_without_nsh_copyright(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            (license_file,) = NOTICES["licenses"]("mac", "0.1.1", Path(tmp))
+            self.assertEqual(hashlib.sha256(license_file.read_bytes()).hexdigest(),
+                             "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2")
+
     def test_unlicensed_archive_stops_packaging(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             with self.assertRaisesRegex(ValueError, "No license files for example"):
