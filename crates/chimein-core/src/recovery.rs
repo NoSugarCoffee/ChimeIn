@@ -137,7 +137,12 @@ impl RecoveryStore {
     /// Checks whether a copy result belongs to the active generation of a slot.
     /// Failed copies always preserve the slot; successful copies keep the slot
     /// until expiry or explicit dismiss (never mutating the other slot).
-    pub fn matches_generation(&self, kind: RecoverySlotKind, generation: u64, now: Instant) -> bool {
+    pub fn matches_generation(
+        &self,
+        kind: RecoverySlotKind,
+        generation: u64,
+        now: Instant,
+    ) -> bool {
         self.text_for_copy(kind, generation, now).is_some()
     }
 
@@ -160,12 +165,18 @@ mod tests {
         // A fails
         let gen_a = store.record_failed(1, "Draft A".into(), DraftReason::NotInserted, t0);
         assert!(store.can_start_next_session());
-        assert_eq!(store.snapshot(t0).latest_failed.as_ref().unwrap().text, "Draft A");
+        assert_eq!(
+            store.snapshot(t0).latest_failed.as_ref().unwrap().text,
+            "Draft A"
+        );
 
         // B starts & cancels: store untouched
         let t1 = t0 + Duration::from_secs(10);
         assert!(store.can_start_next_session());
-        assert_eq!(store.snapshot(t1).latest_failed.as_ref().unwrap().text, "Draft A");
+        assert_eq!(
+            store.snapshot(t1).latest_failed.as_ref().unwrap().text,
+            "Draft A"
+        );
 
         // C succeeds: updates latest_succeeded, leaves A intact!
         let t2 = t0 + Duration::from_secs(20);
@@ -179,19 +190,27 @@ mod tests {
         let gen_d = store.record_failed(4, "Draft D".into(), DraftReason::Uncertain, t3);
         let snap3 = store.snapshot(t3);
         assert_eq!(snap3.latest_failed.as_ref().unwrap().text, "Draft D");
-        assert_eq!(snap3.latest_failed.as_ref().unwrap().reason, Some(DraftReason::Uncertain));
+        assert_eq!(
+            snap3.latest_failed.as_ref().unwrap().reason,
+            Some(DraftReason::Uncertain)
+        );
         assert_eq!(snap3.latest_succeeded.as_ref().unwrap().text, "Success C");
 
         // Stale timer from A MUST NOT clear D (M82)
         assert!(!store.expire_generation(RecoverySlotKind::FailedDraft, gen_a));
-        assert_eq!(store.snapshot(t3).latest_failed.as_ref().unwrap().text, "Draft D");
+        assert_eq!(
+            store.snapshot(t3).latest_failed.as_ref().unwrap().text,
+            "Draft D"
+        );
 
         // C expires after 60 s (at t2 + 60 = t0 + 80), while D lives until t3 + 300 = t0 + 330
         let t4 = t2 + SUCCEEDED_RESULT_TTL;
         let snap4 = store.snapshot(t4);
         assert!(snap4.latest_succeeded.is_none());
         assert_eq!(snap4.latest_failed.as_ref().unwrap().text, "Draft D");
-        assert!(store.text_for_copy(RecoverySlotKind::RecentSuccess, gen_c, t4).is_none());
+        assert!(store
+            .text_for_copy(RecoverySlotKind::RecentSuccess, gen_c, t4)
+            .is_none());
 
         // Starting E is still unblocked
         assert!(store.can_start_next_session());

@@ -119,7 +119,10 @@ impl Strings {
     }
 
     pub fn duration_cap_draft(&self) -> &'static str {
-        self.pick("已到 60 秒时限 · 已留草稿", "60 s limit reached · Saved as draft")
+        self.pick(
+            "已到 60 秒时限 · 已留草稿",
+            "60 s limit reached · Saved as draft",
+        )
     }
 
     pub fn not_inserted_draft(&self) -> &'static str {
@@ -131,7 +134,10 @@ impl Strings {
     }
 
     pub fn protected_input(&self) -> &'static str {
-        self.pick("安全输入已开启 · 未录音", "Secure input active · Not recorded")
+        self.pick(
+            "安全输入已开启 · 未录音",
+            "Secure input active · Not recorded",
+        )
     }
 
     pub fn needs_accessibility(&self) -> &'static str {
@@ -162,7 +168,10 @@ impl Strings {
     }
 
     pub fn text_model_label(&self) -> &'static str {
-        self.pick("文字处理 (LLM) · V1 原文直出", "Text (LLM) · Raw Passthrough")
+        self.pick(
+            "文字处理 (LLM) · V1 原文直出",
+            "Text (LLM) · Raw Passthrough",
+        )
     }
 
     pub fn text_model_v11_hint(&self) -> &'static str {
@@ -197,7 +206,10 @@ impl Strings {
     }
 
     pub fn smart_org_label(&self) -> &'static str {
-        self.pick("智能整理（去口癖 / 改口 / 列表）", "Smart Organization (fillers, corrections, lists)")
+        self.pick(
+            "智能整理（去口癖 / 改口 / 列表）",
+            "Smart Organization (fillers, corrections, lists)",
+        )
     }
 
     pub fn proofread_en_label(&self) -> &'static str {
@@ -205,11 +217,17 @@ impl Strings {
     }
 
     pub fn explicit_translate_label(&self) -> &'static str {
-        self.pick("显式语音翻译（句尾说「翻译一下」）", "Explicit Translation (trailing \"translate this\" / 「翻译一下」)")
+        self.pick(
+            "显式语音翻译（句尾说「翻译一下」）",
+            "Explicit Translation (trailing \"translate this\" / 「翻译一下」)",
+        )
     }
 
     pub fn connections_heading(&self) -> &'static str {
-        self.pick("模型连接（BYOK / 本地 LLM）", "Connections (BYOK / Local LLM)")
+        self.pick(
+            "模型连接（BYOK / 本地 LLM）",
+            "Connections (BYOK / Local LLM)",
+        )
     }
 
     pub fn add_connection_btn(&self) -> &'static str {
@@ -221,7 +239,10 @@ impl Strings {
     }
 
     pub fn original_transcript_label(&self) -> &'static str {
-        self.pick("原始转写（可随时复制还原）", "Original Transcript (reversible)")
+        self.pick(
+            "原始转写（可随时复制还原）",
+            "Original Transcript (reversible)",
+        )
     }
 
     pub fn shortcuts_row(&self) -> &'static str {
@@ -276,7 +297,10 @@ impl Strings {
     }
 
     pub fn latest_failed_title(&self) -> &'static str {
-        self.pick("最近未写入草稿（保留 5 分钟）", "Latest Failed Draft (5 min)")
+        self.pick(
+            "最近未写入草稿（保留 5 分钟）",
+            "Latest Failed Draft (5 min)",
+        )
     }
 
     pub fn latest_success_title(&self) -> &'static str {

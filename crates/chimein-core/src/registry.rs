@@ -160,30 +160,34 @@ impl ModelRegistry {
 
         let managed = self.managed_path(desc);
         if managed.is_file() {
-            return Ok(match verify_file(&managed, desc.bytes, desc.sha256, verify_digest) {
-                Ok(()) => ModelStatus::Ready {
-                    path: managed,
-                    origin: ModelOrigin::Managed,
+            return Ok(
+                match verify_file(&managed, desc.bytes, desc.sha256, verify_digest) {
+                    Ok(()) => ModelStatus::Ready {
+                        path: managed,
+                        origin: ModelOrigin::Managed,
+                    },
+                    Err(e) => ModelStatus::Corrupted {
+                        path: managed,
+                        reason: e.to_string(),
+                    },
                 },
-                Err(e) => ModelStatus::Corrupted {
-                    path: managed,
-                    reason: e.to_string(),
-                },
-            });
+            );
         }
 
         let shared = self.shared_cache_path(desc);
         if shared.is_file() {
-            return Ok(match verify_file(&shared, desc.bytes, desc.sha256, verify_digest) {
-                Ok(()) => ModelStatus::Ready {
-                    path: shared,
-                    origin: ModelOrigin::SharedCache,
+            return Ok(
+                match verify_file(&shared, desc.bytes, desc.sha256, verify_digest) {
+                    Ok(()) => ModelStatus::Ready {
+                        path: shared,
+                        origin: ModelOrigin::SharedCache,
+                    },
+                    Err(e) => ModelStatus::Corrupted {
+                        path: shared,
+                        reason: e.to_string(),
+                    },
                 },
-                Err(e) => ModelStatus::Corrupted {
-                    path: shared,
-                    reason: e.to_string(),
-                },
-            });
+            );
         }
 
         Ok(ModelStatus::NotInstalled {
@@ -375,11 +379,8 @@ mod tests {
     fn rejects_corrupt_digest_and_wrong_length_and_cleans_part_file() {
         let tmp = tempfile::tempdir().unwrap();
         let (cat, payload) = test_catalog();
-        let reg = ModelRegistry::with_catalog(
-            tmp.path().join("managed"),
-            tmp.path().join("hf"),
-            cat,
-        );
+        let reg =
+            ModelRegistry::with_catalog(tmp.path().join("managed"), tmp.path().join("hf"), cat);
         let cancel = Arc::new(AtomicBool::new(false));
 
         // Corrupt bytes of same length

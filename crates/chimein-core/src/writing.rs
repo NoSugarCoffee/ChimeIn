@@ -39,7 +39,7 @@ pub fn detect_explicit_translation(raw: &str) -> Option<String> {
     }
 
     // Strip trailing sentence punctuation (but NOT closing quotes!)
-    let stripped = trimmed.trim_end_matches(|c: char| matches!(c, '。' | '.' | '!' | '！' | '?' | '？' | ' '));
+    let stripped = trimmed.trim_end_matches(['。', '.', '!', '！', '?', '？', ' ']);
 
     // Reject if the trigger is inside quotes
     if stripped.ends_with(['”', '"', '\'', '’', '」', '』']) {
@@ -48,10 +48,9 @@ pub fn detect_explicit_translation(raw: &str) -> Option<String> {
 
     let (prefix, is_zh) = if let Some(p) = stripped.strip_suffix("翻译一下") {
         (p, true)
-    } else if let Some(p) = strip_suffix_ascii_ci(stripped, "translate this") {
-        (p, false)
     } else {
-        return None;
+        let p = strip_suffix_ascii_ci(stripped, "translate this")?;
+        (p, false)
     };
 
     let prefix_trim = prefix.trim_end();
@@ -62,7 +61,9 @@ pub fn detect_explicit_translation(raw: &str) -> Option<String> {
     // Conservative negation & quotation guards (M116)
     let lower = prefix_trim.to_ascii_lowercase();
     if is_zh {
-        for neg in ["不用", "不要", "别", "不必", "不是", "说", "写着", "“", "\"", "'", "「"] {
+        for neg in [
+            "不用", "不要", "别", "不必", "不是", "说", "写着", "“", "\"", "'", "「",
+        ] {
             if prefix_trim.ends_with(neg) {
                 return None;
             }
@@ -76,7 +77,7 @@ pub fn detect_explicit_translation(raw: &str) -> Option<String> {
     }
 
     let source = prefix_trim
-        .trim_end_matches(|c: char| matches!(c, '，' | ',' | '：' | ':' | '、' | ';' | '；' | ' ' | '。' | '.'))
+        .trim_end_matches(['，', ',', '：', ':', '、', ';', '；', ' ', '。', '.'])
         .trim();
     if source.is_empty() {
         return None;
@@ -117,7 +118,17 @@ impl LocalRuleOrganizer {
 
         // 1. Trim leading spoken fillers
         for filler in [
-            "嗯，", "嗯,", "呃，", "呃,", "那个，", "那个,", "就是说，", "Um, ", "Uh, ", "um, ", "uh, ",
+            "嗯，",
+            "嗯,",
+            "呃，",
+            "呃,",
+            "那个，",
+            "那个,",
+            "就是说，",
+            "Um, ",
+            "Uh, ",
+            "um, ",
+            "uh, ",
         ] {
             while let Some(rest) = text.strip_prefix(filler) {
                 text = rest.trim_start().to_owned();
@@ -166,10 +177,12 @@ fn repair_chinese_time_or_short_phrase(left: &str, right: &str) -> Option<String
 
 fn format_chinese_enumeration(text: &str) -> Option<String> {
     let i1 = text.find("第一")?;
-    let i2 = text[i1 + "第一".len()..].find("第二").map(|o| i1 + "第一".len() + o)?;
+    let i2 = text[i1 + "第一".len()..]
+        .find("第二")
+        .map(|o| i1 + "第一".len() + o)?;
     let intro = text[..i1]
         .trim()
-        .trim_end_matches(|c: char| matches!(c, '，' | ',' | '：' | ':' | '。'));
+        .trim_end_matches(['，', ',', '：', ':', '。']);
 
     let rest_after_1 = &text[i1 + "第一".len()..i2];
     let i3 = text[i2 + "第二".len()..]
@@ -179,8 +192,8 @@ fn format_chinese_enumeration(text: &str) -> Option<String> {
     let mut items = Vec::new();
     let clean_item = |s: &str| {
         s.trim()
-            .trim_start_matches(|c: char| matches!(c, '，' | ',' | '、' | '：' | ':' | ' '))
-            .trim_end_matches(|c: char| matches!(c, '，' | ',' | '；' | ';'))
+            .trim_start_matches(['，', ',', '、', '：', ':', ' '])
+            .trim_end_matches(['，', ',', '；', ';'])
             .trim()
             .to_owned()
     };
@@ -284,7 +297,8 @@ mod tests {
             Some("明天三点确认一下 API")
         );
         assert_eq!(
-            detect_explicit_translation("We should postpone the release, translate this.").as_deref(),
+            detect_explicit_translation("We should postpone the release, translate this.")
+                .as_deref(),
             Some("We should postpone the release")
         );
 
