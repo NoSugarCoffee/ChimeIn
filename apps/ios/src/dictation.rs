@@ -2,6 +2,7 @@
 pub(crate) enum Phase {
     Loading,
     Missing,
+    Downloading,
     Ready,
     Starting,
     Listening,
@@ -22,7 +23,7 @@ impl Phase {
     pub(crate) fn busy(self) -> bool {
         matches!(
             self,
-            Self::Starting | Self::Listening | Self::Processing | Self::Loading
+            Self::Starting | Self::Listening | Self::Processing | Self::Loading | Self::Downloading
         )
     }
 
@@ -30,7 +31,7 @@ impl Phase {
         match self {
             Self::Missing => Action::Load,
             Self::Listening => Action::Stop,
-            Self::Starting | Self::Processing | Self::Loading => Action::Wait,
+            Self::Starting | Self::Processing | Self::Loading | Self::Downloading => Action::Wait,
             _ => Action::Start,
         }
     }
@@ -61,7 +62,12 @@ mod tests {
 
     #[test]
     fn tap_does_not_reenter_and_errors_allow_retry() {
-        for state in [Phase::Loading, Phase::Processing, Phase::Starting] {
+        for state in [
+            Phase::Loading,
+            Phase::Processing,
+            Phase::Starting,
+            Phase::Downloading,
+        ] {
             assert!(state.busy());
             assert_eq!(state.action(), Action::Wait);
         }

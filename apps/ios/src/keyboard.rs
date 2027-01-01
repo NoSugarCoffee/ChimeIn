@@ -1,7 +1,12 @@
 use crate::{
     candidate::Inbox,
+    group,
+    ipc::{self, Bus},
     keys::{Key, Keys},
+    rime,
+    session::{load_dictionary, TypingSession},
 };
+use chimein_core::typing::{TypingMode, TypingOutcome, UserDictionaryConfig};
 use block2::RcBlock;
 use objc2::{
     define_class, msg_send,
@@ -33,6 +38,7 @@ struct State {
     timer: RefCell<Option<Retained<NSTimer>>>,
     keys: RefCell<Keys>,
     inbox: RefCell<Option<Inbox>>,
+    session: RefCell<TypingSession>,
     chinese: bool,
 }
 
@@ -57,6 +63,7 @@ define_class!(
                 timer: RefCell::default(),
                 keys: RefCell::default(),
                 inbox: RefCell::default(),
+                session: RefCell::new(TypingSession::new(Default::default())),
                 chinese: NSLocale::preferredLanguages()
                     .firstObject()
                     .is_some_and(|v| v.to_string().starts_with("zh")),
@@ -69,6 +76,7 @@ define_class!(
                 let _: () = msg_send![super(self), viewDidLoad];
             }
             self.build();
+            self.open_shared_ime();
         }
         #[unsafe(method(viewDidAppear:))]
         fn appear(&self, animated: bool) {
@@ -136,6 +144,9 @@ define_class!(
             };
             let label = label.to_string();
             let proxy = self.textDocumentProxy();
+            if self.type_with_ime(&label) {
+                return;
+            }
             let action = self
                 .ivars()
                 .keys
@@ -152,6 +163,106 @@ define_class!(
 );
 
 impl Controller {
+    fn open_shared_ime(&self) {
+        let Ok(root) = group::shared_root() else {
+            return;
+        };
+        if let Ok(bus) = Bus::open(&root) {
+            let _ = bus.publish_handshake(&ipc::keyboard_handshake(true));
+            if let Ok(Some(snapshot)) = bus.read_dictionary() {
+                self.ivars()
+                    .session
+                    .borrow_mut()
+                    .update_dictionary(snapshot.dictionary);
+            }
+        }
+        let shared = group::rime_shared_dir(&root);
+        if rime::verify_dictionary(&shared).is_err() {
+            return;
+        }
+        let user = objc2_foundation::NSFileManager::defaultManager()
+            .URLForDirectory_inDomain_appropriateForURL_create_error(
+                objc2_foundation::NSSearchPathDirectory::ApplicationSupportDirectory,
+                objc2_foundation::NSSearchPathDomainMask::UserDomainMask,
+                None,
+                true,
+            )
+            .ok()
+            .and_then(|url| url.path())
+            .map(|path| std::path::PathBuf::from(path.to_string()).join("rime"))
+            .unwrap_or_else(|| std::env::temp_dir().join("chimein-keyboard-rime"));
+        let config = UserDictionaryConfig::new(shared, user)
+            .with_prebuilt_dir(group::rime_prebuilt_dir(&root));
+        let dictionary = load_dictionary(&group::dictionary_path(&root));
+        let _ = self
+            .ivars()
+            .session
+            .borrow_mut()
+            .open_rime(config, dictionary);
+    }
+
+    fn type_with_ime(&self, label: &str) -> bool {
+        let mut session = self.ivars().session.borrow_mut();
+        if !session.ready() {
+            return false;
+        }
+        let proxy = self.textDocumentProxy();
+        if label == "⇧" {
+            session.on_shift_down();
+            if session.on_shift_up() {
+                self.ivars().chinese = session.mode() == TypingMode::Chinese;
+                return true;
+            }
+        }
+        if session.mode() == TypingMode::English {
+            return false;
+        }
+        let outcome = match label {
+            "⌫" => session.process_key(chimein_core::typing::KeyInput::Backspace),
+            "Space" | "空格" => session.process_key(chimein_core::typing::KeyInput::Space),
+            "↵" => session.process_key(chimein_core::typing::KeyInput::Enter),
+            other if other.chars().count() == 1 => {
+                session.process_char(other.chars().next().unwrap().to_ascii_lowercase())
+            }
+            _ => return false,
+        };
+        match outcome {
+            TypingOutcome::PassThrough => false,
+            TypingOutcome::Cancelled => true,
+            TypingOutcome::Composing(state) => {
+                let preview = if state.candidates.is_empty() {
+                    state.preedit
+                } else {
+                    format!(
+                        "{}  {}",
+                        state.preedit,
+                        state
+                            .candidates
+                            .iter()
+                            .take(5)
+                            .map(|c| c.text.as_str())
+                            .collect::<Vec<_>>()
+                            .join(" ")
+                    )
+                };
+                self.ivars()
+                    .strip
+                    .setTitle_forState(Some(&NSString::from_str(&preview)), UIControlState::Normal);
+                true
+            }
+            TypingOutcome::Commit { text, next } => {
+                proxy.insertText(&NSString::from_str(&text));
+                if let Some(state) = next {
+                    self.ivars().strip.setTitle_forState(
+                        Some(&NSString::from_str(&state.preedit)),
+                        UIControlState::Normal,
+                    );
+                }
+                true
+            }
+        }
+    }
+
     fn document(&self) -> Option<String> {
         if !self.isViewLoaded() || self.view()?.window().is_none() {
             return None;

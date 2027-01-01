@@ -32,11 +32,13 @@ class Notices(unittest.TestCase):
 
     def test_ios_notice_matches_bundled_weights(self) -> None:
         package = (ROOT / "apps/ios/package.sh").read_text()
+        download = (ROOT / "apps/ios/src/models.rs").read_text()
         qwen = NOTICES["QWEN"]
-        self.assertIn(qwen.split()[0], package)
-        self.assertIn(qwen.split("/tree/")[1].splitlines()[0], package)
-        self.assertIn(qwen.split("SHA-256: ")[1], package)
+        self.assertNotIn('cp -cL "$source_model"', package)
+        self.assertIn(qwen.split("SHA-256: ")[1], download)
+        self.assertIn("e4e16599b900eb0cb36e524514756bb92eb092b7", download)
         self.assertIn('bundle-notices.py "$target" "$app/Notices.txt"', package)
+        self.assertIn("pinyin_simp.dict.yaml", package)
 
     def test_macos_catalog_notices_cover_all_five_curated_models(self) -> None:
         registry = (ROOT / "crates/chimein-core/src/registry.rs").read_text(encoding="utf-8")

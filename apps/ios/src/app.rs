@@ -54,6 +54,7 @@ pub(super) enum Event {
 
 enum Work {
     Load,
+    Download,
     Decode(Vec<f32>),
 }
 
@@ -108,6 +109,23 @@ fn worker(rx: mpsc::Receiver<Work>) {
                     Phase::Missing
                 }));
             }
+            Work::Download => {
+                send(Event::State(Phase::Downloading));
+                let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+                let downloaded = crate::models::live_root().and_then(|root| {
+                    crate::download::ensure_default_model(&root, &cancel, |_, _| {})
+                });
+                if downloaded.is_err() {
+                    send(Event::State(Phase::Missing));
+                    continue;
+                }
+                let ready = with_model(|_| Ok(())).is_ok();
+                send(Event::State(if ready {
+                    Phase::Ready
+                } else {
+                    Phase::Missing
+                }));
+            }
             Work::Decode(pcm) => {
                 let result = decode(&pcm);
                 if verify {
@@ -136,6 +154,9 @@ fn worker(rx: mpsc::Receiver<Work>) {
 
 #[no_mangle]
 extern "C" fn launch_chimein() {
+    if let (Ok(root), Ok(bundle)) = (crate::models::live_root(), crate::deploy::bundle_rime_dir()) {
+        let _ = crate::deploy::prepare_group(&root, &bundle);
+    }
     run_app(
         AppSource::Rust(Root::of::<Dictation>()),
         AppOptions::default(),
@@ -156,9 +177,13 @@ fn status(phase: Phase) -> &'static str {
             "正在校验并加载本机模型…",
             "Checking and loading the local model…",
         ),
+        Phase::Downloading => tr(
+            "正在按目录下载并校验本机语音模型…",
+            "Downloading and verifying the local speech model…",
+        ),
         Phase::Missing => tr(
-            "本机模型缺失、损坏或无法加载。请重试，仍失败时重新安装含模型的应用。",
-            "Local model unavailable. Retry or reinstall the app with its model.",
+            "尚未安装本机语音模型。点按下载默认模型。离线打字仍可立即使用。",
+            "No local speech model yet. Tap to download the default model. Offline typing stays available.",
         ),
         Phase::Ready => tr(
             "点按开始，允许麦克风后说话。说完点停止。",
@@ -216,6 +241,7 @@ fn status(phase: Phase) -> &'static str {
 fn label(phase: Phase, has_text: bool) -> &'static str {
     match phase {
         Phase::Loading => tr("准备中", "Loading"),
+        Phase::Downloading => tr("下载中", "Downloading"),
         Phase::Processing => tr("转写中", "Transcribing"),
         Phase::Starting => tr("启动中", "Starting"),
         Phase::Listening => tr("停止录音", "Stop"),
@@ -265,8 +291,8 @@ fn Dictation() -> impl IntoElement {
                 Event::Tap => match phase.get_untracked().action() {
                     Action::Wait => (),
                     Action::Load => {
-                        phase.set(Phase::Loading);
-                        let _ = jobs.send(Work::Load);
+                        phase.set(Phase::Downloading);
+                        let _ = jobs.send(Work::Download);
                     }
                     Action::Start => {
                         revoke();
@@ -488,10 +514,31 @@ fn Dictation() -> impl IntoElement {
                     .font_weight(FontWeight::SEMIBOLD),
                 ),
         )
+        .child(
+            text(|| {
+                tr(
+                    "键盘完全访问仅用于与本机 App Group 通信。音频永不离开这台 iPhone，键盘扩展不发起网络请求。",
+                    "Full Access is only for local App Group IPC with this app. Audio never leaves this iPhone, and the keyboard makes no network requests.",
+                )
+            })
+            .text_color(muted)
+            .text_size(px(13.)),
+        )
+        .child(
+            text(|| {
+                crate::models::catalog()
+                    .into_iter()
+                    .map(|item| format!("{} · {}", item.name_en, item.size))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            })
+            .text_color(muted)
+            .text_size(px(13.)),
+        )
         .child(text(move || status(phase.get())).text_color(move || {
             if matches!(
                 phase.get(),
-                Phase::Ready | Phase::Loading | Phase::Processing | Phase::Starting
+                Phase::Ready | Phase::Loading | Phase::Processing | Phase::Starting | Phase::Downloading
             ) {
                 muted()
             } else if listening() {

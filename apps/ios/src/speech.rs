@@ -7,8 +7,7 @@ use super::Phase;
 
 pub fn load() -> Result<Session> {
     let desc = V1_CATALOG.iter().find(|m| m.id == QWEN_MODEL_ID).unwrap();
-    let executable = std::env::current_exe()?;
-    let path = executable.with_file_name(desc.filename);
+    let path = resolve_model_path(desc.filename)?;
     verify_file(&path, desc.bytes, desc.sha256, true)?;
     transcribe_cpp::init_backends_with(None::<&Path>, transcribe_cpp::BackendMask::CPU)?;
     let model = Model::load_with(
@@ -23,6 +22,24 @@ pub fn load() -> Result<Session> {
         n_ctx: 1024,
         ..Default::default()
     })?)
+}
+
+fn resolve_model_path(filename: &str) -> Result<std::path::PathBuf> {
+    if let Ok(root) = crate::models::live_root() {
+        if let Ok(path) = crate::models::resolve_ready_model(&root) {
+            return Ok(path);
+        }
+        let managed = crate::models::registry_for(&root)
+            .managed_path(crate::models::default_descriptor());
+        if managed.is_file() {
+            return Ok(managed);
+        }
+    }
+    let sibling = std::env::current_exe()?.with_file_name(filename);
+    if sibling.is_file() {
+        return Ok(sibling);
+    }
+    anyhow::bail!("local model is not installed")
 }
 
 pub fn recognize(session: &mut Session, pcm: &[f32]) -> Result<String, Phase> {
