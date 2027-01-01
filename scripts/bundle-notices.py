@@ -53,6 +53,18 @@ SHA-256: b94545b313b3223fda7b2857a52681da813935c2127643d1e9ff0c23d988089c""",
         OPENMDW,
     ),
 ]
+RIME_NOTICES: list[tuple[str, Path]] = [
+    ("librime 1.19.2 (BSD-3-Clause)", EXTRA / "librime-BSD-3-Clause.txt"),
+    ("leveldb (BSD-3-Clause, statically linked in librime)", EXTRA / "leveldb-BSD-3-Clause.txt"),
+    ("yaml-cpp (MIT, statically linked in librime)", EXTRA / "yaml-cpp-MIT.txt"),
+    ("marisa-trie (BSD-2-Clause, statically linked in librime)", EXTRA / "marisa-trie-BSD-2-Clause.txt"),
+    ("Boost 1.92.0 & utf8cpp (BSL-1.0, used in librime)", EXTRA / "boost-BSL-1.0.txt"),
+    ("darts-clone (BSD-3-Clause, used in librime & OpenCC)", EXTRA / "darts-clone-BSD-3-Clause.txt"),
+    ("rapidjson (MIT, used in OpenCC inside librime)", EXTRA / "rapidjson-MIT.txt"),
+    ("tclap (MIT, used in OpenCC inside librime)", EXTRA / "tclap-MIT.txt"),
+    ("X11 keysym headers (MIT/X11, vendored in librime)", EXTRA / "x11-keysym-MIT.txt"),
+    ("rime-pinyin-simp 615f87326eb3a03bc529c1e0c63b2f6bd30fa456 & OpenCC (Apache-2.0)", APACHE),
+]
 
 
 def cargo(*args: str) -> str:
@@ -96,7 +108,7 @@ def assemble(target: str) -> str:
     sections: list[str] = []
     if target == MAC:
         sections.append((ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8"))
-        for label, license_path in MAC_MODELS:
+        for label, license_path in (*MAC_MODELS, *RIME_NOTICES):
             texts[license_path.read_text(encoding="utf-8")].append(label)
     else:
         texts[APACHE.read_text(encoding="utf-8")].append(QWEN)
@@ -127,8 +139,16 @@ def verify(text: str, target: str) -> None:
         handy = text.partition("```text\n")[2].partition("```")[0]
         if hashlib.sha256(handy.encode()).hexdigest() != HANDY_SHA256:
             raise ValueError("Missing or changed Handy MIT license")
-        required.extend(["Silero VAD v6.2", "handy-recorder ", "earshot ", "hound ", "rustfft "])
-        for label, license_path in MAC_MODELS:
+        required.extend([
+            "Silero VAD v6.2",
+            "handy-recorder ",
+            "earshot ",
+            "hound ",
+            "rustfft ",
+            "Copyright (c) 2014, RIME Developers",
+            "e341598343a0f0f2035bb1aafc34a7f3bb7887deeecb3f60796262aaa2983e6b",
+        ])
+        for label, license_path in (*MAC_MODELS, *RIME_NOTICES):
             required.append(label)
             required.append(license_path.read_text(encoding="utf-8"))
     else:

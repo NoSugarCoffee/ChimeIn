@@ -32,7 +32,11 @@ test("version PRs from a tagless baseline with concurrent merges", t => {
   git("config", "--global", "user.name", "Fixture");
   git("config", "--global", "user.email", "fixture@example.invalid");
   git("config", "--global", `url.${remote}.insteadOf`, "https://github.com/NoSugarCoffee/ChimeIn.git");
-  for (const path of ["Cargo.toml", "Cargo.lock", "crates/chimein-core", "tools/release", "scripts/auto-version.sh"]) {
+  const workspaceMembers = [
+    ...(readFileSync("Cargo.toml", "utf8").match(/members\s*=\s*\[([\s\S]*?)\]/)?.[1] ?? "").matchAll(/"([^"]+)"/g),
+  ].map(m => m[1]);
+  assert.ok(workspaceMembers.length > 0, "expected workspace members in Cargo.toml");
+  for (const path of ["Cargo.toml", "Cargo.lock", ...workspaceMembers, "scripts/auto-version.sh"]) {
     cpSync(path, join(cwd, path), {recursive: true, filter: f => !f.endsWith("node_modules")});
   }
   const commit = message => git("commit", "-qm", message, "--allow-empty");

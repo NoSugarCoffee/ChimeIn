@@ -1,0 +1,104 @@
+# ChimeIn minimal Rime configuration (MIT License)
+# Authored from scratch for ChimeIn with zero external preset imports.
+config_version: "1.0"
+
+schema_list:
+  - schema: chimein_pinyin
+
+switcher:
+  caption: "ChimeIn"
+  hotkeys: []
+
+menu:
+  page_size: 9
+
+ascii_composer:
+  good_old_caps_lock: true
+  switch_key:
+    Shift_L: noop
+    Shift_R: noop
+    Control_L: noop
+    Control_R: noop
+    Caps_Lock: clear
+    Eisu_toggle: clear
+
+key_binder:
+  bindings:
+    - { when: has_menu, accept: minus, send: Page_Up }
+    - { when: has_menu, accept: equal, send: Page_Down }
+    - { when: paging, accept: comma, send: Page_Up }
+    - { when: has_menu, accept: period, send: Page_Down }
+    - { when: has_menu, accept: bracketleft, send: Page_Up }
+    - { when: has_menu, accept: bracketright, send: Page_Down }
+
+punctuator:
+  full_shape:
+    ' ': { commit: '　' }
+    ',': { commit: '，' }
+    '.': { commit: '。' }
+    '<': [ '《', '〈', '«', '‹' ]
+    '>': [ '》', '〉', '»', '›' ]
+    '/': [ '、', '／', '÷' ]
+    '?': { commit: '？' }
+    ';': { commit: '；' }
+    ':': { commit: '：' }
+    '''': { pair: [ '‘', '’' ] }
+    '"': { pair: [ '“', '”' ] }
+    '\': [ '、', '＼' ]
+    '|': [ '·', '｜', '§', '¦' ]
+    '`': '｀'
+    '~': '～'
+    '!': { commit: '！' }
+    '@': '＠'
+    '#': '＃'
+    '%': [ '％', '°', '℃' ]
+    '$': [ '￥', '$', '€', '£', '¥' ]
+    '^': { commit: '……' }
+    '&': '＆'
+    '*': [ '＊', '·', '・', '×' ]
+    '(': '（'
+    ')': '）'
+    '-': '－'
+    '_': '——'
+    '+': '＋'
+    '=': '＝'
+    '[': [ '「', '【', '〔', '［' ]
+    ']': [ '」', '】', '〕', '］' ]
+    '{': [ '『', '〖', '｛' ]
+    '}': [ '』', '〗', '｝' ]
+  half_shape:
+    ',': '，'
+    '.': '。'
+    '<': [ '《', '〈', '«', '‹' ]
+    '>': [ '》', '〉', '»', '›' ]
+    '/': [ '、', '/' ]
+    '?': '？'
+    ';': '；'
+    ':': '：'
+    '''': { pair: [ '‘', '’' ] }
+    '"': { pair: [ '“', '”' ] }
+    '\': '、'
+    '|': [ '·', '|' ]
+    '`': '`'
+    '~': '~'
+    '!': '！'
+    '@': '@'
+    '#': '#'
+    '%': '%'
+    '$': [ '￥', '$' ]
+    '^': '……'
+    '&': '&'
+    '*': '*'
+    '(': '（'
+    ')': '）'
+    '-': '-'
+    '_': '——'
+    '+': '+'
+    '=': '='
+    '[': [ '【', '〔', '[' ]
+    ']': [ '】', '〕', ']' ]
+    '{': [ '『', '{' ]
+    '}': [ '』', '}' ]
+
+recognizer:
+  patterns: {}

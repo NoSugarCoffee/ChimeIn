@@ -30,6 +30,7 @@ export CHIMEIN_SIGN_IDENTITY=- CHIMEIN_PROFILE=release CHIMEIN_DATA_DIR="$work/d
 export MACOSX_DEPLOYMENT_TARGET=14.0 CMAKE_POLICY_VERSION_MINIMUM=3.5
 export TRANSCRIBE_CMAKE_ARGS="-DTRANSCRIBE_USE_SYSTEM_BLAS=OFF"
 mkdir -p "$CHIMEIN_DATA_DIR" apps/macos/out
+./scripts/prepare-librime.sh
 cargo test --workspace --locked
 
 source scripts/macos-vad.sh
