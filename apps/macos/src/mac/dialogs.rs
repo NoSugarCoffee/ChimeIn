@@ -209,12 +209,11 @@ fn install_inline() -> anyhow::Result<i32> {
 pub fn cross_app(zh: bool) {
     on_main(move |m| {
         let p = |cn, en| pick(zh, cn, en);
-        let shortcut = shortcuts::label(zh);
         let trusted = ax::trusted();
         let body = if zh {
-            format!("在任意聊天或文档输入框内使用 {shortcut} 听写。常规听写保留你当前的输入法，只需开启「辅助功能」权限。\n\n若焦点切换导致未写入，草稿会保留在菜单栏 5 分钟，不会覆盖剪贴板，也不会阻塞下一次听写。\n\n如需在支持的应用里体验框内实时预览，可安装并选用可选输入源「ChimeIn Inline」。\n\n当前辅助功能权限：{}",if trusted{"已开启"}else{"未开启"})
+            format!("先在听写页设置快捷键，并允许麦克风和辅助功能。将光标放入聊天或文档输入框后使用快捷键。\n\n若焦点切换导致未写入，草稿会保留在菜单栏 5 分钟，不会覆盖剪贴板，也不会阻塞下一次听写。\n\n如需在支持的应用里体验框内实时预览，可安装并选用可选输入源「ChimeIn Inline」。\n\n当前辅助功能权限：{}",if trusted{"已开启"}else{"未开启"})
         } else {
-            format!("Use {shortcut} inside any chat or document editor. Ordinary dictation keeps your current keyboard and only requires Accessibility permission.\n\nIf focus changes before delivery, your draft stays recoverable from the menu bar for 5 minutes without overwriting the clipboard or blocking your next dictation.\n\nFor optional inline caret previews in compatible apps, install and select the optional input source \"ChimeIn Inline\".\n\nCurrent Accessibility status: {}",if trusted{"Granted"}else{"Not Granted"})
+            format!("Set a shortcut in Dictation and allow Microphone and Accessibility access. Use the shortcut at the cursor in a chat or document.\n\nIf focus changes before delivery, your draft stays recoverable from the menu bar for 5 minutes without overwriting the clipboard or blocking your next dictation.\n\nFor optional inline caret previews in compatible apps, install and select the optional input source \"ChimeIn Inline\".\n\nCurrent Accessibility status: {}",if trusted{"Granted"}else{"Not Granted"})
         };
         let a = alert(
             m,
