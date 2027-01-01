@@ -1,0 +1,77 @@
+name: Bug report
+description: Report a bug or unexpected behavior in ChimeIn
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - macOS
+        - iOS
+        - Core (shared Rust logic)
+        - Cross-platform
+    validations:
+      required: true
+
+  - type: input
+    id: os-version
+    attributes:
+      label: OS version & hardware
+      placeholder: e.g., macOS 15.4 (Apple Silicon) or iOS 18.5 (iPhone 17)
+    validations:
+      required: true
+
+  - type: input
+    id: version-and-model
+    attributes:
+      label: ChimeIn version & active ASR model
+      description: Find the version in the Settings footer or via `chimein --version`, and include the active speech model.
+      placeholder: e.g., v0.7.0 · Qwen3-ASR 0.6B (or Nemotron 3.5 Streaming 0.6B)
+    validations:
+      required: true
+
+  - type: input
+    id: target-app
+    attributes:
+      label: Target app & input field type
+      description: If the issue involves text insertion, focus, or shortcuts, note the host app and field type (standard text field, web editor, terminal, canvas editor, or no text field).
+      placeholder: e.g., Chrome contenteditable, Feishu chat, VS Code, Terminal, TextEdit
+    validations:
+      required: false
+
+  - type: textarea
+    id: behavior
+    attributes:
+      label: What happened vs. what you expected
+      description: Describe the actual behavior and what you expected instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro-steps
+    attributes:
+      label: Steps to reproduce
+      description: Minimal steps to reproduce the issue.
+      placeholder: |
+        1. ...
+        2. ...
+        3. ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs-and-screenshots
+    attributes:
+      label: Logs & screenshots
+      description: Paste relevant logs or attach screenshots. Privacy reminder — never attach private audio recordings, BYOK API keys, or sensitive personal text.
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: privacy-check
+    attributes:
+      label: Privacy check
+      options:
+        - label: I have removed any private audio recordings, BYOK API keys, and sensitive personal text from this report.
+          required: true

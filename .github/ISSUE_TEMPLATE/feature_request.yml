@@ -1,0 +1,49 @@
+name: Feature request
+description: Propose a new capability or improvement for ChimeIn
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ChimeIn is a model-agnostic, local-first voice input platform. Before proposing a feature, please review [PRODUCT.md](https://github.com/NoSugarCoffee/ChimeIn/blob/main/PRODUCT.md): audio stays on-device by default, cloud text processing is opt-in per feature, and ChimeIn outputs editable text only (it never answers questions, runs tools, or submits messages).
+
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Target platform
+      options:
+        - macOS
+        - iOS
+        - Core (shared Rust logic)
+        - Cross-platform
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What dictation workflow or friction point are you trying to solve?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+      description: Describe how you would like ChimeIn to behave, including any alternatives or trade-offs you considered.
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: alignment
+    attributes:
+      label: Product boundary alignment
+      description: Check all that apply (or explain any trade-offs in your proposal above).
+      options:
+        - label: Keeps audio on-device by default and gates any cloud text processing behind per-feature opt-in consent.
+          required: false
+        - label: Stays within the input-tool boundary (produces editable text only; never answers questions, runs tools, or presses Send).
+          required: false
+        - label: Uses generic OS capabilities rather than per-app hacks.
+          required: false

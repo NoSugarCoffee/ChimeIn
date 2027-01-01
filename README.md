@@ -63,3 +63,7 @@ open apps/macos/out/ChimeIn.app
 - **Research** · [Comparable tools](docs/comparable.md) · [macOS settings study](docs/mac-settings-study.md)
 - **macOS specifications** · [Dictation and recovery](docs/mac-v1-spec.md) · [Native implementation](docs/mac-v1-tech-spec.md) · [Writing tools and consent](docs/mac-v1.1-tech-spec.md) · [Acceptance tests](docs/mac-acceptance-register.csv)
 - **License and credits** · [MIT license](LICENSE) · [Acknowledgments](ACKNOWLEDGMENTS.md) · [Upstream ledger](docs/upstream/HANDY_LEDGER.md) · [Third-party license notices for Handy and Longbridge NSH](THIRD_PARTY_NOTICES.md)
+
+## Contributing
+
+Bug reports, feature proposals, and pull requests are welcome. Read the [Contributing Guide](CONTRIBUTING.md) for project boundaries, local setup, and verification commands.

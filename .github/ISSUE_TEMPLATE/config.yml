@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: ChimeIn Website
+    url: https://trychimein.com
+    about: Product overview, quick start, and downloads for ChimeIn.
+  - name: System Architecture & Privacy Model
+    url: https://github.com/NoSugarCoffee/ChimeIn/blob/main/docs/architecture.md
+    about: Read the core module seams, session lifecycle, and privacy invariants before proposing major changes.
+  - name: Repository Map & Platform Guides
+    url: https://github.com/NoSugarCoffee/ChimeIn/blob/main/README.md#repository-map
+    about: Links to macOS and iOS build guides, design system tokens, and architecture decisions.
