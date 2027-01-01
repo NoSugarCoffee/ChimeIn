@@ -57,10 +57,6 @@ impl Strings {
         "ChimeIn"
     }
 
-    pub fn product_milestone(&self) -> &'static str {
-        "Milestone 1.1"
-    }
-
     pub fn language_save_error(&self) -> &'static str {
         self.pick("无法保存语言设置", "Could not save language")
     }
@@ -335,11 +331,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn settings_badge_names_the_same_milestone_in_both_locales() {
+    fn app_title_is_the_same_in_both_locales() {
         for locale in [Locale::ZhHans, Locale::En] {
             let strings = Strings::new(locale);
             assert_eq!(strings.app_title(), "ChimeIn");
-            assert_eq!(strings.product_milestone(), "Milestone 1.1");
         }
     }
 

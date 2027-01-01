@@ -2972,7 +2972,7 @@ fn surface() -> impl IntoElement {
                     .text_color(rgb(pal.text_secondary)),
             )
             .child(
-                text(s.product_milestone())
+                text(concat!("v", env!("CARGO_PKG_VERSION")))
                     .text_size(px(11.5))
                     .text_color(rgb(pal.text_secondary)),
             )

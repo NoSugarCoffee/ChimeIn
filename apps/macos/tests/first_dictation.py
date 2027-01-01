@@ -13,9 +13,9 @@ ROOT = Path(__file__).resolve().parents[3]
 VERIFY = ROOT / ".agents/skills/verify-chimein/scripts/verify-chimein.sh"
 
 
-def verify(command, run):
+def verify(command, run, *args):
     return subprocess.check_output(
-        [VERIFY, command, run], text=True, env={**os.environ, "CHIMEIN_LANG": "en"}
+        [VERIFY, command, run, *args], text=True, env={**os.environ, "CHIMEIN_LANG": "en"}
     )
 
 
@@ -60,6 +60,9 @@ def main():
             assert result["executed"] == 1 and result.get("failed_step") is None, result
 
         home = wait_for("Qwen3-ASR 0.6B · Ready")["tree_markdown"]
+        version = verify("cli", run, "--version").strip().removeprefix("ChimeIn ")
+        assert home.count(f'AXStaticText = "v{version}"') == 1
+        assert "Milestone" not in home
         assert "Optional Writing → Off" in home and "Sample transcript" not in home
         initial = json.loads(prefs.read_text())
         assert not any(initial["privacy_consent"].values())

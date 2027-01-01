@@ -73,7 +73,7 @@ Match case-insensitively at ASCII letter, digit and underscore boundaries, inclu
 
 ## 5. UI Architecture Updates (`apps/macos/src/main.rs`)
 
-The macOS window keeps a labeled Material 3 navigation rail on the left and scrollable content on the right. The footer shows one product milestone, separate from the [release version](release.md#version-contract).
+The macOS window keeps a labeled Material 3 navigation rail on the left and scrollable content on the right. The footer shows `v` followed by the full [macOS app version](release.md#version-contract) as static text in both languages.
 
 - **Navigation:** Dictation, Writing, Dictionary, Models and Privacy stay in the same order at 560 and 700 points. Writing and Models also link back to Dictation.
 - **Dictation:** One local speech model is sufficient. If none is available, the primary button opens Models without starting a transfer. With a loaded model, Try Sample transcribes bundled audio on the Mac and shows the temporary result in ChimeIn. Both sample paths apply dictionary replacements and skip writing services, even with saved grants. The two examples illustrate cleanup separately from the real sample.

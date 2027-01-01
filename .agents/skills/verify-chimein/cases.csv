@@ -225,7 +225,7 @@ N005,window-language,M88,Ready,Choose current language twice,"No preference drif
 N006,window-language,M88,Ready,"Close Settings, switch language and reopen Settings","Current page retained and relocalized, no blank panel"
 N007,window-language,M88,Ready,Block preferences.json.tmp as in language recipe and change locale,"Save error, old locale and checkmark retained, retry succeeds after removing blocker"
 N008,window-language,M88,Playing,"Choose Simplified Chinese during playback, then switch to English after completion","HUD and menu update, result appears once with same transcript"
-N009,window-milestone,M88,Ready,Resize Settings to 700 and 560 pt in both locales,Single Milestone 1.1 in footer beside privacy link and all five labeled left rail buttons visible
+N009,window-version,M88,Ready,Resize Settings to 700 and 560 pt in both locales and Tab through the controls,One static v-prefixed full app version matching C008 beside the privacy link with no milestone or build number and no tab stop. All five rail labels fit
 N010,privacy-permissions-recheck,M112,Grants,Press Recheck without changing granted permissions,"Just checked and both granted, identical JSON, no prompts"
 N011,privacy-permissions-recheck,M112,Grants,"Press Recheck twice two seconds apart, inspect at seven and nine seconds","Count 2 survives first expiry, latest notice clears, access rows remain"
 N012,privacy-permissions-recheck,M112,Grants,Focus Recheck with Tab then press Space in each locale,"Focus visible, localized check feedback appears exactly once"
@@ -319,7 +319,7 @@ C004,dictation-cli-probes,M68,Probe,Run cli --probe,"Exit 0, Nemotron on MTL0, n
 C005,dictation-cli-probes,M68,Probe,Run cli --probe --cancel,Cancelled without Done
 C006,dictation-cli-probes,M68,Probe,Run cli --cycles,20 Ready rounds with exactly ten cancellations and ten nonempty finals
 C007,window-cross-app-and-inline,M114,Probe,Run verify-inline,Exit 0 and IMKServer initialized with ChimeInInputController loaded
-C008,window-milestone,M88,Probe,Run cli --version,"ChimeIn and exact apps/macos/Cargo.toml package version, no milestone identifier"
+C008,window-version,M88,Probe,Run cli --version,"ChimeIn followed by the exact apps/macos/Cargo.toml package version including any prerelease suffix"
 N024,window-navigation,M88,Ready,From Writing press ← Back to Dictation,"Dictation selected, saved switches unchanged, Try Sample visible"
 N025,window-navigation,M88,Ready,From Models press ← Back to Dictation,"Dictation selected, engine and preference unchanged"
 N026,window-navigation,M88,Ready,Inspect left rail at 560 and 700 pt and activate each label,"Dictation, Writing, Dictionary, Models, Privacy in order, one selected and footer remains reachable"

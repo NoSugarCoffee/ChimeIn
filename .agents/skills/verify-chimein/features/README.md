@@ -9,7 +9,7 @@ This directory is the maintained source for verifying the user-facing behavior o
 Use the [matrix](../cases.csv) and [runbook](../RUNBOOK.md) with each chapter. Each ID specifies a fixture, trigger, observable result and related gate. Run `python3 "$VERIFY/scripts/cases.py" window-and-menubar` for a whole chapter. Drive every row before claiming chapter coverage. Skip with a reason when prerequisites are unavailable. A file check, protocol test or AX transition has a narrower scope than the full case.
 
 - U001–U218 cover control and state combinations, including secondary entry points and disabled states. Keep these IDs stable across UI migrations.
-- R001–R072 cover behavioral outcomes such as receipt loss and data retention. C001–C008 are CLI branches. N001–N035 cover language, milestone, permission feedback, Keychain error dismissal, cross-chat risks, the left rail, and model-dependent first use.
+- R001–R072 cover behavioral outcomes such as receipt loss and data retention. C001–C008 are CLI branches. N001–N035 cover language, app version, permission feedback, Keychain error dismissal, cross-chat risks, the left rail, and model-dependent first use.
 - S001–S004 cover shortcut persistence failure, key repeat during editing, narrow bilingual controls and typing with a solo modifier.
 - D001–D016 cover developer terms, import review, pagination, persistence and vocabulary isolation.
 - A single gesture can supply proof for multiple assertions. Preserve each result separately. Run `python3 scripts/check-verify-skill.py` and `python3 -B scripts/test-verify-skill.py` when editing the catalog.

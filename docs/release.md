@@ -4,9 +4,9 @@ Run commands from the repository root. Version checks need stable Rust and Git. 
 
 ## Version contract
 
-[Milestone 1](mac-v1-spec.md) covers local dictation and recovery. [Milestone 1.1](mac-v1.1-tech-spec.md) adds writing tools, connections and the personal dictionary. These names describe product scope. The Settings badge identifies the milestone in both languages. A milestone can span multiple app releases and does not determine a version, build number or tag.
+[Milestone 1](mac-v1-spec.md) covers local dictation and recovery. [Milestone 1.1](mac-v1.1-tech-spec.md) adds writing tools, connections and the personal dictionary. These names describe product scope. A milestone can span multiple app releases and does not determine a version, build number or tag.
 
-Run `apps/macos/out/ChimeIn.app/Contents/MacOS/chimein --version` to read the full SemVer compiled into a packaged app, including any prerelease suffix.
+Run `apps/macos/out/ChimeIn.app/Contents/MacOS/chimein --version` to read the full SemVer compiled into a packaged app, including any prerelease suffix. In both languages the Settings footer displays the same version prefixed with `v`, without a milestone or build number.
 
 [apps/macos/Cargo.toml](../apps/macos/Cargo.toml) owns the macOS app version in `package.version` and the build number in `package.metadata.chimein.build`. The standalone `chimein-macos` entry in its Cargo.lock uses the full version. The app and its bundled input method always ship together.
 
