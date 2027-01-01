@@ -1,0 +1,19 @@
+apps/macos/package.sh
+  s_21e280cbc513b3::t_a09f0269c2bd53 126-137
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "00e3ab7b748590a28c747108f9e7fd19acdbe565",
+  "prompts": {},
+  "sessions": {
+    "s_21e280cbc513b3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2cf12-501d-7d01-83be-60c8ef4011fc",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "NoSugarCoffee <25247325+NoSugarCoffee@users.noreply.github.com>"
+    }
+  }
+}
