@@ -8,7 +8,8 @@
 <p align="center"><strong>English</strong> · <a href="README.zh-CN.md">简体中文</a></p>
 
 <p align="center">
-  <strong>Dictate in Chinese and English in the same sentence. Your audio stays on your Mac.</strong>
+  <strong>Local-first, cloud-optional, model-neutral voice input for mixed Chinese and English.</strong><br>
+  Audio stays on your Mac. Swap speech and writing models freely across vendors.
 </p>
 
 <p align="center">
@@ -18,30 +19,32 @@
 
 <p align="center">
   <a href="https://trychimein.com">Website</a> ·
+  <a href="#why-chimein">Why ChimeIn</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="apps/macos/README.md">macOS guide</a> ·
   <a href="CHANGELOG.md">Changelog</a> ·
   <a href="#repository-map">Docs</a>
 </p>
 
-Hold your shortcut and speak. Release to insert editable text at your cursor, then keep typing with your usual input method. ChimeIn only produces editable text—it never answers a question, runs a command, or presses Send.
+Hold your shortcut and speak. Release to insert editable text at your cursor, then keep typing with your usual input method. ChimeIn only produces editable text—it never answers questions, runs commands, or presses Send.
 
-## Dictation & Privacy
+## Why ChimeIn
 
-ChimeIn is a model-agnostic, local-first voice input platform — the “Orca” for voice input. You can switch speech recognition and text-processing models independently while keeping your shortcuts, personal dictionary, and privacy guarantees.
+ChimeIn is a model-agnostic, local-first voice input platform—the “Orca” for voice input. Swap speech recognition and text-processing models independently while keeping your shortcuts, personal dictionary, delivery guarantees, and privacy boundaries intact.
 
-- **Dictate offline and compare models.** Open model comparison from **Dictation**, or compare and download SHA-256-verified speech models in **Models**. Use **Qwen3-ASR 0.6B** for whole-sentence mixed Chinese-English dictation, or switch to **Nemotron 3.5 Streaming 0.6B** and enable **Live Preview** (streaming may miss more English names and terms). Both run offline on Apple silicon after download.
-- **Keep names, numbers, and negation.** The sample says to hold the release today and decide tomorrow after Lisa checks the API. ChimeIn aims to preserve negation, names, numbers, and English terms in Chinese speech. **Dictionary** ships with local developer terms, custom spellings and aliases, and reviewed imports—all kept on-device.
-- **Optional bilingual writing tools.** **Smart Organization** runs offline with local rules (removing fillers, resolving simple self-corrections, and formatting enumerations) or with an optional text model. Connect local **Ollama / LM Studio** or a BYOK **OpenAI-compatible / Anthropic** endpoint in **Writing** for LLM organization, **English proofreading** (keeping Chinese verbatim), or **explicit translation** (only on spoken triggers like “翻译一下” or “translate this”, within a strict non-agent boundary). API keys live exclusively in macOS Keychain.
-- **Choose what leaves your Mac.** Cloud text processing is off by default. In **Privacy**, allow text sharing separately for Smart Organization, English proofreading, or translation. Sent text may include dictionary-corrected terms (translation sends only the text before the trigger), while audio and your dictionary stay local. Changing the provider, endpoint, or model requires fresh consent.
-- **Dictate without a text field & recover drafts.** On the Mac desktop or a confirmed non-text control, shortcut dictation copies the final text once (**Copied · Ready to paste**). If focus moves or insertion is uncertain, the latest failed draft stays in memory for up to five minutes—check the original field first and choose **Copy** from the menu bar. On failure, only explicit **Copy** changes the clipboard, and you can keep dictating immediately.
-- **Unified native macOS settings.** Five-page Material 3 settings UI (**Dictation**, **Writing**, **Dictionary**, **Models**, **Privacy**) built in Rust, NSH, and AppKit (`objc2`), with menu-bar switching between English and Simplified Chinese.
+- **Local-First, Cloud-Optional.** Audio never leaves your Mac: speech recognition runs fully offline on Apple silicon with no account, subscription, or silent telemetry, and your personal dictionary stays on-device. When you want stronger Smart Organization, English proofreading, or explicit translation, opt in per feature in **Privacy** with your own BYOK cloud text model—off by default, bound to the active destination (changing provider, endpoint, or model requires fresh consent), with API keys stored exclusively in macOS Keychain. Saving a key sends nothing, and local failure never falls back to the cloud—you are neither forced into the cloud nor locked into local-only.
+- **Model-Neutral Across Vendors.** Never locked into one AI vendor or one fixed runtime. Open model comparison from **Dictation**, or compare and download SHA-256-verified local speech models in **Models**: use Alibaba Qwen **Qwen3-ASR 0.6B** for whole-sentence mixed Chinese–English accuracy, or switch to NVIDIA **Nemotron 3.5 Streaming 0.6B** with opt-in **Live Preview** (streaming may miss more English names and terms). Swap optional writing and translation backends freely in **Writing** too: offline local rules, local **Ollama / LM Studio**, or your own key (**BYOK**) for OpenAI-compatible endpoints (OpenRouter, DeepSeek, Gemini, OpenAI, etc.) or **Anthropic**.
+- **Explicit Voice Commands, Safely Bounded.** Speak naturally and issue explicit text commands inline. End a sentence with a spoken translation trigger (“翻译一下” or “translate this”) to insert a clean translation directly into your app—only the text before the trigger is sent, and quoted or negated mentions are ignored. Speak mid-sentence self-corrections (such as “不” / “不对” offline, or “算了” / “改用” with an optional text model) and numbered enumerations for automatic **Smart Organization**, or enable **English proofreading** while keeping Chinese verbatim. Strictly a writing and input tool—never an autonomous agent that runs shell commands, clicks UI, answers questions, or submits messages.
+- **Fast & Native on Apple Silicon.** Built in pure Rust (`objc2` + Longbridge NSH) with local Metal ASR (`transcribe.cpp`)—no Electron or heavy browser shell—delivering sub-second local transcription on release (plus low-latency **Live Preview** when using streaming models) and a unified five-page Material 3 settings UI (**Dictation**, **Writing**, **Dictionary**, **Models**, **Privacy**) with menu-bar EN/ZH switching. Aims to preserve Chinese speech, English technical terms, names, numbers, and negation (like “不要”, Lisa, and API above), backed by an on-device **Dictionary**, verified single writes across apps, one-time copy on confirmed non-text surfaces (**Copied · Ready to paste**), and 5-minute in-memory draft recovery without clobbering your clipboard or blocking the next utterance.
+- **Cross-Platform, One Rust Core.** Built for cross-platform voice input sharing one Rust core — **macOS**: Available now · **iOS**: Coming soon (in progress) · **Android**: Planned.
 
 ## Platform Status
 
-- **macOS (`0.8.0`)** — Active desktop build for Apple silicon (macOS 14+). Native Rust + Longbridge NSH + AppKit (`objc2`) app with local Metal inference (`transcribe.cpp`), shortcuts-first dictation, model comparison and downloads, bilingual writing tools, personal dictionary, bundled third-party notices, and an optional `ChimeIn Inline` helper. Built from source and verified on GitHub-hosted CI. See [CHANGELOG.md](CHANGELOG.md) and the [macOS guide](apps/macos/README.md).
-- **iPhone (development build, iOS 18+)** — Built from source on Mac in Rust + NSH + UIKit/AVFAudio (`objc2`) with bundled on-device Qwen3-ASR 0.6B (CPU). Keyboard extension and recording/candidate handoff logic live in Rust (keeping Swift to minimal ActivityKit, AppIntents, and WidgetKit entry points). Dictate Mandarin with English terms, edit in place, and copy/paste—or share a short-lived candidate with the optional read-only App Group keyboard extension (one-time keyboard insertion and Control Center recording control still need real-device validation). Keep Apple Pinyin enabled. See the [iPhone guide](apps/ios/README.md).
-- **Android** — Deferred (planned future `InputMethodService`; not yet implemented).
+Built for cross-platform voice input sharing one Rust core — **macOS**: Available now · **iOS**: Coming soon (in progress) · **Android**: Planned.
+
+- **macOS (`0.9.0` · Available now)** — Active desktop build for Apple silicon (macOS 14+). Native Rust + Longbridge NSH + AppKit (`objc2`) app with local Metal inference (`transcribe.cpp`), shortcuts-first dictation, model comparison and downloads, bilingual writing tools, personal dictionary, bundled third-party notices, and an optional `ChimeIn Inline` helper. Built from source and verified on GitHub-hosted CI. See [CHANGELOG.md](CHANGELOG.md) and the [macOS guide](apps/macos/README.md).
+- **iOS (Coming soon · in progress, iOS 18+)** — Development build built from source on Mac in Rust + NSH + UIKit/AVFAudio (`objc2`) with bundled on-device Qwen3-ASR 0.6B (CPU). Keyboard extension and recording/candidate handoff logic live in Rust (keeping Swift to minimal ActivityKit, AppIntents, and WidgetKit entry points). Dictate Mandarin with English terms, edit in place, and copy/paste—or share a short-lived candidate with the optional read-only App Group keyboard extension (one-time keyboard insertion and Control Center recording control still need real-device validation). Keep Apple Pinyin enabled. See the [iPhone guide](apps/ios/README.md).
+- **Android (Planned · deferred)** — On the roadmap (planned `InputMethodService`; not yet implemented).
 
 ## Quick start
 
