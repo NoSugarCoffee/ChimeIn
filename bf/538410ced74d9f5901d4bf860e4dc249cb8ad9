@@ -1,0 +1,31 @@
+.agents/skills/verify-chimein/features/README.md
+  s_440b49f0a02b92::t_78089b4c92e5b4 12
+.agents/skills/verify-chimein/features/window-and-menubar.md
+  s_440b49f0a02b92::t_78089b4c92e5b4 7,29
+docs/mac-v1.1-tech-spec.md
+  s_440b49f0a02b92::t_78089b4c92e5b4 76
+docs/release.md
+  s_440b49f0a02b92::t_78089b4c92e5b4 7,9
+.agents/skills/verify-chimein/cases.csv
+  s_440b49f0a02b92::t_78089b4c92e5b4 228,322
+apps/macos/tests/first_dictation.py
+  s_440b49f0a02b92::t_0fd3ad20440dac 16,18,63-65
+docs/mac-acceptance-register.csv
+  s_440b49f0a02b92::t_78089b4c92e5b4 89
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "bf538410ced74d9f5901d4bf860e4dc249cb8ad9",
+  "prompts": {},
+  "sessions": {
+    "s_440b49f0a02b92": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2cfdb-e9c7-7652-abb5-a001657c3bd6",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "NoSugarCoffee <25247325+NoSugarCoffee@users.noreply.github.com>"
+    }
+  }
+}
