@@ -1,3 +1,7 @@
+// Imported from cjpais/Handy: src-tauri/src/engine_supervisor/protocol.rs
+// Copyright (c) 2025 CJ Pais
+// SPDX-License-Identifier: MIT
+
 //! Wire protocol between Handy and its transcribe.cpp worker process.
 //!
 //! Strict request/response: every [`Request`] gets exactly one [`Response`].

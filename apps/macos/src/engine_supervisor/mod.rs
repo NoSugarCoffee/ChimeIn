@@ -1,3 +1,7 @@
+// Imported from cjpais/Handy: src-tauri/src/engine_supervisor/mod.rs
+// Copyright (c) 2025 CJ Pais
+// SPDX-License-Identifier: MIT
+
 //! Process isolation for transcribe.cpp.
 //!
 //! All transcribe.cpp native code (backend init, device enumeration, model

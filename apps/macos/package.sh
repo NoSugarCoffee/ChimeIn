@@ -43,6 +43,9 @@ mkdir -p "$DEST"/{Resources,MacOS}
 cp Info.plist "$DEST/Info.plist"
 cp "$BIN_PATH" "$DEST/MacOS/chimein"
 cp out/silero.gguf out/sample.wav out/ChimeIn.icns out/menu-template@2x.png "$DEST/Resources/"
+source ../../scripts/macos-vad.sh
+verify_vad "$DEST/Resources/silero.gguf"
+python3 ../../scripts/bundle-notices.py aarch64-apple-darwin "$DEST/Resources/Notices.txt"
 
 IME="$DEST/Resources/ChimeIn Inline.app"
 mkdir -p "$IME/Contents/"{MacOS,Resources,Resources/en.lproj,Resources/zh-Hans.lproj}

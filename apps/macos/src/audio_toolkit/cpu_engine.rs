@@ -1,3 +1,7 @@
+// Imported from cjpais/Handy: src-tauri/src/audio_toolkit/cpu_engine.rs
+// Copyright (c) 2025 CJ Pais
+// SPDX-License-Identifier: MIT
+
 //! transcribe.cpp inside Handy's own process, for the small CPU-only models:
 //! Silero VAD and the spoken-language detector. Everything that can touch a
 //! GPU runs in the engine worker instead (`engine_supervisor`).

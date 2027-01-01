@@ -140,10 +140,7 @@ if [[ "${SAMPLES:-0}" == 1 ]]; then
     afconvert -f AIFF -d BEI16@48000 -c 2 "$out/Chinese.aiff" "$app/Chinese.aiff"
     afconvert -f AIFF -d BEI16@44100 -c 1 "$out/Mixed.aiff" "$app/Mixed.aiff"
 fi
-sys=$(cargo metadata --offline --locked --format-version 1 --filter-platform "$target" | python3 -c '
-import json, os, sys
-print(os.path.dirname(next(p["manifest_path"] for p in json.load(sys.stdin)["packages"] if p["name"]=="transcribe-cpp-sys")))')
-cat "$sys/LICENSE" "$sys/THIRD-PARTY-LICENSES.md" vendor/nsh/LICENSE-APACHE > "$app/Notices.txt"
+python3 ../../scripts/bundle-notices.py "$target" "$app/Notices.txt"
 sign_bundle "$keyboard"
 sign_bundle "$app"
 if [[ "$sdk" == iphoneos ]]; then

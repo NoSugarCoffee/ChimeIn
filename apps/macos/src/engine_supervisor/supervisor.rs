@@ -1,3 +1,7 @@
+// Adapted from cjpais/Handy: src-tauri/src/engine_supervisor/supervisor.rs
+// Copyright (c) 2025 CJ Pais
+// SPDX-License-Identifier: MIT
+
 //! Parent side: [`EngineSupervisor`], the single owner of the transcribe.cpp
 //! worker process.
 //!

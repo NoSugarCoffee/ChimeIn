@@ -1,3 +1,7 @@
+// Adapted from cjpais/Handy: src-tauri/src/audio_toolkit/vad/silero.rs
+// Copyright (c) 2025 CJ Pais
+// SPDX-License-Identifier: MIT
+
 use anyhow::Result;
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
