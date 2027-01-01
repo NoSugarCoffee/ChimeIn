@@ -1,5 +1,5 @@
 //! Shared layout and controls for the five settings destinations.
-use crate::{send, Message, NavTab, Palette, Strings};
+use crate::{NavTab, Palette, Strings};
 use nsh_base::{button, select, switch, ButtonElement, SelectElement, SelectEntry, SelectValue};
 use nsh_core::prelude::*;
 
@@ -124,10 +124,10 @@ pub fn next(
     p: Palette,
     title: &'static str,
     summary: impl IntoReactive<SharedString>,
-    target: NavTab,
+    press: impl Fn() + 'static,
 ) -> ButtonElement {
     button()
-        .on_press(move || send(Message::SelectTab(target)))
+        .on_press(press)
         .rounded(RADIUS)
         .border_1()
         .border_color(rgb(p.surface_card))
@@ -293,7 +293,23 @@ pub fn picker(
         })
 }
 
-pub fn rail(pal: Palette, s: Strings, tab: Signal<NavTab>, mark: String) -> impl IntoElement {
+fn rail_bg(pal: Palette, selected: bool, hovered: bool) -> u32 {
+    if selected {
+        pal.accent_tonal
+    } else if hovered {
+        pal.surface_card_elevated
+    } else {
+        pal.surface_rail
+    }
+}
+
+pub fn rail(
+    pal: Palette,
+    s: Strings,
+    tab: Signal<NavTab>,
+    mark: String,
+    select: impl Fn(NavTab) + Copy + 'static,
+) -> impl IntoElement {
     let compact = horizontal_size_class() == nsh_core::platform::SizeClass::Compact;
     let destination = move |target: NavTab, label: &'static str| {
         let selected = move || tab.get() == target;
@@ -305,10 +321,9 @@ pub fn rail(pal: Palette, s: Strings, tab: Signal<NavTab>, mark: String) -> impl
             })
         };
         button()
-            .on_press(move || send(Message::SelectTab(target)))
+            .on_press(move || select(target))
             .accessibility_label(label)
-            .hover(|st| st.bg(rgb(pal.surface_card_elevated)))
-            .active(|st| st.opacity(0.7))
+            .hover(move |st| st.bg(move || rgb(rail_bg(pal, selected(), true))))
             .selected(selected)
             .items_center()
             .py_2()
@@ -317,13 +332,7 @@ pub fn rail(pal: Palette, s: Strings, tab: Signal<NavTab>, mark: String) -> impl
             .border_1()
             .border_color(rgb(pal.surface_rail))
             .focus_visible(|st| st.border_color(rgb(pal.accent_primary)))
-            .bg(move || {
-                rgb(if selected() {
-                    pal.accent_tonal
-                } else {
-                    pal.surface_rail
-                })
-            })
+            .bg(move || rgb(rail_bg(pal, selected(), false)))
             .child(
                 canvas(move || {
                     Painter::new()
@@ -432,6 +441,16 @@ pub fn local(p: Palette, s: Strings) -> View {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rail_hover_preserves_selected_tonal_background() {
+        for p in [Palette::light(), Palette::dark()] {
+            assert_eq!(rail_bg(p, false, false), p.surface_rail);
+            assert_eq!(rail_bg(p, false, true), p.surface_card_elevated);
+            assert_eq!(rail_bg(p, true, false), p.accent_tonal);
+            assert_eq!(rail_bg(p, true, true), p.accent_tonal);
+        }
+    }
 
     #[test]
     fn switch_boundaries_keep_non_text_contrast_in_both_appearances() {
