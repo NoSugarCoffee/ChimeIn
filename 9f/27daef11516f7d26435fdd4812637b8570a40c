@@ -1,0 +1,31 @@
+apps/macos/src/mac/mod.rs
+  s_7663c5f125ec32::t_8501241b90dd57 1
+  s_7663c5f125ec32::t_d614c4303e308d 2
+apps/macos/Cargo.toml
+  s_7663c5f125ec32::t_831322f3d4a899 35,37
+apps/macos/src/mac/target/tests.rs
+  s_7663c5f125ec32::t_e7d817378bf5b1 1-344
+apps/macos/src/mac/ax.rs
+  s_7663c5f125ec32::t_8501241b90dd57 12,20,22,32,36-38,48-51,60-61,94-95,105-106,118,125-129,142-143,149,155-159,224-227,253,275-276,301,314,325-328,333,339-340,347-348,358-360,395-398,409-411
+  s_7663c5f125ec32::t_d614c4303e308d 1-11,13-19,21,23-31,33-35,39-47,52-59,62-93,96-104,107-117,119-124,130-141,144-148,150-154,160-223,228-252,254-274,277-300,302-313,315-324,329-332,334-338,341-346,349-357,361-394,399-408
+apps/macos/src/mac/target.rs
+  s_7663c5f125ec32::t_d614c4303e308d 1-250
+apps/macos/src/main.rs
+  s_7663c5f125ec32::t_8501241b90dd57 16
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "9f27daef11516f7d26435fdd4812637b8570a40c",
+  "prompts": {},
+  "sessions": {
+    "s_7663c5f125ec32": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2cf22-a6ac-70c0-ab9d-c9a741db5fcd",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": null
+    }
+  }
+}
