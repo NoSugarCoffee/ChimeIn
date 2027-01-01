@@ -203,10 +203,12 @@ impl Panel {
             let entries = self.entries.get();
             total = entries.len();
             section = s.pick("个人词条", "Personal terms");
-            let description = s.pick(
-                "40 个本地词条，含 Claude Code、Codex、GitHub 和 VS Code。个人词条优先。",
-                "40 local terms including Claude Code, Codex, GitHub and VS Code. Personal terms take priority.",
-            );
+            let dev_count = PersonalDictionary::developer_terms().len();
+            let description = if s.is_zh() {
+                format!("{dev_count} 个本地词条，含 Claude Code、Codex、GitHub 和 VS Code。个人词条优先。")
+            } else {
+                format!("{dev_count} local terms including Claude Code, Codex, GitHub and VS Code. Personal terms take priority.")
+            };
 
             let format = s.pick(
                 "UTF-8 文本每行一词，或 TSV 两列（首选拼写、逗号分隔的别名）。可先预览。",

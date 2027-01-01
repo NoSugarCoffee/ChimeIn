@@ -1,41 +1,281 @@
 preferred	aliases
-Claude Code	ClaudeCode, 克劳德代码, 克劳德 Code
-Codex
-GitHub	Git Hub
-GitLab	Git Lab
-VS Code	VSCode
-Rust
 OpenAI	Open AI
 ChatGPT	Chat GPT
+Claude Code	ClaudeCode, 克劳德代码, 克劳德 Code
+Claude
+Codex
 Anthropic
-DeepSeek
-TypeScript	Type Script
+Gemini
+Cursor
+DeepSeek	Deep Seek
+Qwen
+Qwen3	Qwen 3
+Qwen3-ASR	Qwen3 ASR, Qwen 3 ASR
+OpenRouter
+Ollama
+MCP
+LLM
+VLM
+ASR
+TTS
+VAD
+RAG
+AI Agent
+System Prompt
+Prompt Engineering
+fine-tune	finetune
+fine-tuning	finetuning
+Whisper
+whisper.cpp	whisper cpp, whispercpp
+Faster-Whisper	Faster Whisper, FasterWhisper
+FunASR	Fun ASR
+SenseVoice	Sense Voice
+SenseVoiceSmall	SenseVoice Small
+Silero VAD	SileroVAD
+LoRA
+QLoRA
+vLLM	v LLM
+Hugging Face	HuggingFace
+LangChain	Lang Chain
+LangGraph	Lang Graph
+LangSmith
+LlamaIndex	Llama Index
+LM Studio	LMStudio
+Dify
+GGUF
+MLX
+ONNX
+CUDA
+TensorRT	Tensor RT
+llama.cpp	llama cpp, llamacpp
+transcribe.cpp	transcribe cpp
+GPT-4o	GPT 4o, GPT4o
+ComfyUI	Comfy UI
+Midjourney
+DALL-E
+Mistral
+FAISS
+Milvus
+Qdrant
+pgvector	pg vector
+
+Rust
+Cargo.toml	cargo toml
+Clippy
+Rustup
+Rustfmt
+Tokio
+Axum
+Serde
+Tauri
+SwiftUI	Swift UI
+Objective-C	Objective C, ObjC
+TypeScript	Type Script, 泰普斯克里普特
 JavaScript	Java Script
 Python
+Golang	Go Lang
+Kotlin
+C++
+React.js	ReactJS, React JS
+React Native	ReactNative
+Next.js	NextJS, Next JS
+Nuxt.js	NuxtJS, Nuxt JS
+Vue
+Vue.js	VueJS, Vue JS
+Vite
+Svelte
+SvelteKit	Svelte Kit
+Tailwind
+Tailwind CSS	TailwindCSS
 Node.js	NodeJS, Node JS
-PostgreSQL	Postgres SQL
-MySQL	My SQL
-SQLite
-Redis
+Deno
+pnpm
+Webpack
+esbuild
+ESLint	ES Lint
+PyTorch	Py Torch
+TensorFlow	Tensor Flow
+NumPy	Num Py
+SciPy	Sci Py
+FastAPI
+Django
+Spring Boot	SpringBoot
+gRPC	G RPC
+GraphQL	Graph QL
+WebSocket	Web Socket
+WebRTC	Web RTC
+WebAssembly	Web Assembly
+Wasm
+Protobuf	Proto buf
+
+Git
+GitHub	Git Hub
+GitHub Actions
+GitHub Copilot	GitHubCopilot
+GitLab	Git Lab
+GitLab CI	GitLabCI
+Bitbucket
+Pull Request	PullRequest
+Merge Request	MergeRequest
+worktree	work tree
+cherry-pick	cherry pick, cherrypick
+monorepo	mono repo
+CI/CD	CICD, CI CD
+DevOps	Dev Ops
+MLOps	ML Ops
 Docker
-Kubernetes
+Dockerfile	Docker file
+Docker Compose	DockerCompose
+Kubernetes	库伯内提斯, 库柏内提斯
+K8s	K 8 s
+kubectl	kube ctl
+Helm
+ArgoCD	Argo CD
 Terraform
-Cloudflare
+Ansible
+Nginx
+Cloudflare	Cloud flare
 AWS
+GCP
 Azure
 Google Cloud
 Google Cloud Code
+Vercel
+Supabase	Supa base
+Firebase
+Linux
+Ubuntu
+Debian
+Homebrew
+CMake
+LLVM
+SIMD
+eBPF	E BPF
+Redis
+Memcached
+PostgreSQL	Postgres SQL, Postgre SQL
+MySQL	My SQL
+SQLite	SQL Lite
+ClickHouse	Click House
+MongoDB	Mongo DB
+DuckDB	Duck DB
+TiDB	Ti DB
+StarRocks
+OceanBase
+Elasticsearch	Elastic Search
+Kafka
+RabbitMQ	Rabbit MQ
+RocketMQ	Rocket MQ
+etcd
+Prometheus
+Grafana
+OpenTelemetry	Open Telemetry
+Datadog
+Jaeger
 API	A P I
 REST API	RestAPI
-GraphQL	Graph QL
-gRPC	G RPC
+OpenAPI
+OAuth	O Auth
+OAuth2	OAuth 2
+OIDC
+JWT
+SSO
+RBAC
+SAML
+SSH
+TLS
+mTLS	M TLS
+SSL
 HTTP
 HTTPS
+HTTP/2	HTTP 2
+HTTP/3	HTTP 3
+DNS
+CDN
+VPN
+WAF
+TCP
+UDP
+CORS
+CSRF
+XSS
+SSE
 JSON
+JSONL
 YAML
+TOML
 SQL
 SDK
-WebSocket	Web Socket
-OAuth
-OpenAPI
-GitHub Actions
+CLI
+IDE
+URL
+URI
+UUID
+HTML
+HTML5	HTML 5
+CSS
+SVG
+UTF-8	UTF 8, UTF8
+Base64	Base 64
+SHA-256	SHA 256, SHA256
+QPS
+TPS
+SLA
+SLO
+SLI
+SaaS
+PaaS
+IaaS
+webhook	web hook
+crontab	cron tab
+CronJob	Cron Job
+launchd
+systemd
+
+macOS	Mac OS
+iOS
+iPadOS	iPad OS
+watchOS	watch OS
+visionOS	vision OS
+Xcode	X-Code
+AppKit	App Kit
+UIKit	UI Kit
+Keychain
+CoreAudio	Core Audio
+AVFoundation	AV Foundation
+AVFAudio	AVF Audio
+CoreML	Core ML
+CoreGraphics	Core Graphics
+TestFlight	Test Flight
+App Store	AppStore
+Bundle ID	BundleID
+DMG
+XCFramework	XC Framework
+IMK
+InputMethodKit	Input Method Kit
+NSPanel	NS Panel
+NSWindow	NS Window
+NSView	NS View
+NSApplication	NS Application
+AppDelegate	App Delegate
+Apple Silicon	AppleSilicon
+CocoaPods	Cocoa Pods
+SwiftPM	Swift PM
+Info.plist	Info plist
+LaunchServices	Launch Services
+TCC
+iPhone
+iPad
+MacBook	Mac Book
+AirPods	Air Pods
+Android
+Jetpack Compose	JetpackCompose
+VS Code	VSCode
+Neovim	Neo vim
+IntelliJ	Intelli J
+PyCharm	Py Charm
+WebStorm	Web Storm
+RustRover	Rust Rover
+JetBrains	Jet Brains
+Figma
+Feishu
