@@ -301,6 +301,20 @@ impl Strings {
         )
     }
 
+    pub fn auto_space_cjk_row(&self) -> &'static str {
+        self.pick(
+            "中英与数字间自动加空格",
+            "Auto-space Chinese, English, and numbers",
+        )
+    }
+
+    pub fn auto_space_cjk_hint(&self) -> &'static str {
+        self.pick(
+            "在中文与英文、数字之间自动插入空格（如「明天 3 点核对 API」），完全在本地处理。",
+            "Automatically insert spaces between Chinese text and English words or numbers locally on this Mac.",
+        )
+    }
+
     pub fn start_recording(&self) -> &'static str {
         self.pick("开始录音", "Start Dictation")
     }

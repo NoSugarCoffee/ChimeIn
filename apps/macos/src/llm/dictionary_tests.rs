@@ -14,6 +14,7 @@ fn switching_the_pack_changes_only_the_final_submission() {
         let result = run_v11_pipeline(
             raw,
             &WritingConfig::default(),
+            false,
             &dict,
             None,
             &PrivacyConsent::default(),
@@ -68,6 +69,7 @@ fn only_current_corrected_text_reaches_both_providers() {
                 run_v11_pipeline_inner(
                     input,
                     &cfg,
+                    true,
                     &dict,
                     Some(profile),
                     grant,
@@ -89,6 +91,7 @@ fn only_current_corrected_text_reaches_both_providers() {
             run_v11_pipeline_inner(
                 input,
                 &cfg,
+                true,
                 &dict,
                 Some(&conn),
                 &consent,
@@ -102,6 +105,7 @@ fn only_current_corrected_text_reaches_both_providers() {
                 let out = run_v11_pipeline_inner(
                     input,
                     &cfg,
+                    true,
                     &dict,
                     Some(&conn),
                     &consent,
@@ -156,6 +160,7 @@ fn failure_keeps_local_corrections_and_does_not_echo_a_provider_body() {
             english_proofread: true,
             ..Default::default()
         },
+        true,
         &dict,
         Some(&conn),
         &Default::default(),

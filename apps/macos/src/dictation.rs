@@ -225,10 +225,12 @@ pub fn cross_app_hint(s: Strings, ax: Option<bool>, bound: bool) -> &'static str
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn process(
     sample: bool,
     text: &str,
     writing: &WritingConfig,
+    auto_space_cjk: bool,
     dictionary: &PersonalDictionary,
     connection: Option<&ConnectionProfile>,
     consent: &PrivacyConsent,
@@ -238,13 +240,22 @@ pub fn process(
         return run_v11_pipeline(
             text,
             &WritingConfig::default(),
+            auto_space_cjk,
             dictionary,
             None,
             &PrivacyConsent::default(),
             fetch_key,
         );
     }
-    run_v11_pipeline(text, writing, dictionary, connection, consent, fetch_key)
+    run_v11_pipeline(
+        text,
+        writing,
+        auto_space_cjk,
+        dictionary,
+        connection,
+        consent,
+        fetch_key,
+    )
 }
 
 #[cfg(test)]
@@ -347,6 +358,7 @@ mod tests {
                 sample,
                 input,
                 &p.writing,
+                p.auto_space_cjk,
                 &dict,
                 Some(&conn),
                 &p.privacy_consent,
