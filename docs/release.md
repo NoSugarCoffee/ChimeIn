@@ -4,7 +4,11 @@ Run commands from the repository root. Version checks need stable Rust and Git. 
 
 ## Version contract
 
-[apps/macos/Cargo.toml](../apps/macos/Cargo.toml) owns the product version in `package.version` and the build number in `package.metadata.chimein.build`. The standalone `chimein-macos` entry in its Cargo.lock uses the full version. The app and its bundled input method always ship together.
+[Milestone 1](mac-v1-spec.md) covers local dictation and recovery. [Milestone 1.1](mac-v1.1-tech-spec.md) adds writing tools, connections and the personal dictionary. These names describe product scope. The Settings badge identifies the milestone in both languages. A milestone can span multiple app releases and does not determine a version, build number or tag.
+
+Run `apps/macos/out/ChimeIn.app/Contents/MacOS/chimein --version` to read the full SemVer compiled into a packaged app, including any prerelease suffix.
+
+[apps/macos/Cargo.toml](../apps/macos/Cargo.toml) owns the macOS app version in `package.version` and the build number in `package.metadata.chimein.build`. The standalone `chimein-macos` entry in its Cargo.lock uses the full version. The app and its bundled input method always ship together.
 
 | Field | Stable example | Prerelease example |
 |---|---|---|
@@ -13,9 +17,9 @@ Run commands from the repository root. Version checks need stable Rust and Git. 
 | Both CFBundleShortVersionString values | `1.2.3` | `1.2.3` |
 | Both CFBundleVersion values | `43` | `42` |
 
-Use SemVer major for incompatible changes, minor for compatible features, patch for fixes. While major is zero, flag breaking changes explicitly and advance minor. Use only `-beta.N` and `-rc.N` with positive decimal N, in that order before stable. Skip either phase when appropriate. Omit leading zeros and `+metadata`. Every new version, including promotion to stable, advances the single build counter by one. Reserve 1–9999 for this integer scheme and revise it before exhaustion. Rehearsing the same commit keeps both values.
+Use a major bump for breaking changes, including from `0.x.y` to `1.0.0`. Use a minor bump for compatible features and a patch for fixes. Use only `-beta.N` and `-rc.N` with positive decimal N, in that order before stable. Skip either phase when appropriate. Omit leading zeros and `+metadata`. Every new version, including promotion to stable, advances the single build counter by one. Reserve 1–9999 for this integer scheme and revise it before exhaustion. Rehearsing the same commit keeps both values.
 
-The core library follows the root workspace version independently. Update both lockfiles when the path dependency changes. The unpublished release utility has its own fixed version. Product milestones, schema numbers, models and vendored dependencies have separate lifecycles.
+The core library follows the root workspace version independently. Update both lockfiles when the path dependency changes. The unpublished release utility has its own fixed version. Schema numbers, models and vendored dependencies have separate lifecycles.
 
 ## Automatic macOS version PRs
 

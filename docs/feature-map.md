@@ -4,7 +4,7 @@
 
 **What would make people choose voice again tomorrow?** Start with one dependable loop. Open an existing editor, speak naturally, get the intended text once, and keep typing. When delivery fails, the next utterance must still work. Judge the result by time to usable text, including corrections.
 
-[Product brief](product-brief.md) · [Competitive comparable](comparable.md) · [Mac settings study](mac-settings-study.md) · [macOS V1 spec](mac-v1-spec.md)
+[Product brief](product-brief.md) · [Competitive comparable](comparable.md) · [Mac settings study](mac-settings-study.md) · [macOS Milestone 1 spec](mac-v1-spec.md)
 
 [Capabilities](#scope) · [Full settings design](#settings) · [Non-Goals](#non-goals) · [Evidence](#evidence) · [Open decisions](#open-questions)
 
@@ -12,7 +12,7 @@
 
 ## 1. Product capabilities
 
-**The product is an AI-native input method.** A person can type, speak, edit and continue in the same place. This map covers the intended capabilities across platforms without tying them to specific release milestones; release scoping (`V1` / `V2`) belongs in individual implementation specs.
+**The product is an AI-native input method.** A person can type, speak, edit and continue in the same place. This map covers capabilities across platforms. The macOS specifications define the scope of [Milestone 1](mac-v1-spec.md) and [Milestone 1.1](mac-v1.1-tech-spec.md).
 
 | Area | What people can do | How the product helps without extra setup |
 |---|---|---|
@@ -226,4 +226,4 @@ In a separate OpenWhispr comparison, one model corrected the English while trans
 2. **Which optional features deserve to ship first?** Check whether users prefer seeing words early enough to tolerate revisions. Disable an unreliable preview independently of basic dictation.
 3. **When should writing assistance enter scope?** Collect examples where correct recognition still leaves meaningful editing work. Use those examples to choose the first reversible transformation.
 
-[macOS V1 spec](mac-v1-spec.md#s8) · [Acceptance register](mac-acceptance-register.csv)
+[macOS Milestone 1 spec](mac-v1-spec.md#s8) · [Acceptance register](mac-acceptance-register.csv)

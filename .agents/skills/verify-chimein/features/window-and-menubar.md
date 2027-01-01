@@ -4,6 +4,7 @@ Window lifecycle ensures ChimeIn behaves like a resident macOS menu-bar voice in
 
 ## Sub-features
 
+- `window-milestone` shows one `Milestone 1.1` badge beside ChimeIn in Settings in both languages.
 - `window-menubar-identity` displays `ChimeIn` (never `__ChimeInHost__`) in the macOS menu bar and installs the Balanced Arch Chime status bar icon.
 - `window-close-hide-reopen` hides the main window on close press while keeping the process alive, and restores the rendered `ChimeIn` window cleanly from the menu bar without any blank white window.
 - `window-practice` opens the native AppKit Practice window for testing inline composition and dictation delivery locally.
@@ -22,6 +23,7 @@ Preconditions:
 
 - `verify-chimein.sh doctor "$RUN_DIR"` reports `DOCTOR OK`.
 
+- **Check the Settings header.** In separate `CHIMEIN_LANG=en` and `CHIMEIN_LANG=zh-Hans` runs, capture the main window at 700 and 560 pt wide with `verify-chimein.sh capture "$RUN_DIR" "$WID" "$RUN_DIR/artifacts/window-and-menubar/header-$CHIMEIN_LANG-$WIDTH.png"`. Inspect each screenshot and AX tree for one readable `Milestone 1.1` badge beside ChimeIn and five unclipped navigation buttons. Compare `verify-chimein.sh cli "$RUN_DIR" --version` with the macOS package version. Only the CLI reports SemVer here.
 - **Verify menu bar identity.** Inspect `get_window_state` on the main window. The application menu bar item reads `AXMenuBarItem "ChimeIn"` (never `"__ChimeInHost__"`) and the status item `AXMenuBarItem [help="ChimeIn"]` is present.
 - **Open and verify Practice window.** On the `Dictation` tab, click `AXButton (Practice)`. Run `cua-driver call list_windows "{\"pid\":$PID,\"session\":\"$SESSION\"}"` — a second window (`Practice` / `练习输入框`) appears under the same `$PID`. Capture its screenshot to `$RUN_DIR/artifacts/window-and-menubar/practice.png` and close the Practice window cleanly.
 - **Close main window and confirm process stays alive.** Click the main window's close button (`AXButton` close control) via `cua-driver`. Confirm `kill -0 "$PID"` still exits `0` (app stayed alive in the menu bar) and `list_windows` no longer shows the main window on screen.

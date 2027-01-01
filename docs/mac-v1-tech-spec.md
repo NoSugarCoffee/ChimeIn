@@ -1,7 +1,7 @@
-# ChimeIn — macOS V1 Technical Implementation Specification
+# ChimeIn — macOS Milestone 1 Technical Implementation Specification
 
 **Status:** Active Technical Spec · **Target:** macOS 14.0+ (Apple Silicon) · **License:** MIT  
-**Companion Docs:** [Architecture](architecture.md) · [macOS V1 Product Spec](mac-v1-spec.md) · [Design System](../DESIGN.md) · [Handy Upstream Ledger](upstream/HANDY_LEDGER.md) · [Acceptance Register](mac-acceptance-register.csv)
+**Companion Docs:** [Architecture](architecture.md) · [macOS Milestone 1 Product Spec](mac-v1-spec.md) · [Design System](../DESIGN.md) · [Handy Upstream Ledger](upstream/HANDY_LEDGER.md) · [Acceptance Register](mac-acceptance-register.csv)
 
 ---
 
@@ -90,7 +90,7 @@ Every subsystem owns a single concurrency domain; cross-thread state mutation is
 ### 3.3 `ModelRegistry` (`registry.rs`)
 - **Managed directory:** `~/Library/Application Support/com.chimein.macos/models/<model-id>/<filename>`.
 - **Read-only shared cache lookup:** `~/.cache/huggingface/hub/models--<org>--<repo>/snapshots/<revision>/<filename>`.
-- **Pinned V1 Catalog (`V1_CATALOG`):**
+- **Pinned Milestone 1 Catalog (`V1_CATALOG`):**
 
 | Model ID | Filename | Exact Bytes | SHA-256 | Revision | Streaming |
 |---|---|---:|---|---|---|
@@ -101,7 +101,7 @@ Every subsystem owns a single concurrency domain; cross-thread state mutation is
 
 ### 3.4 `SpeechRecognizer` & `TextProcessor` Seams (`recognizer.rs`, `processor.rs`)
 - `SpeechRecognizer` exposes `AsrCapabilities { id, native_streaming, supports_hotwords, locality }`. Live Preview is enabled only when `native_streaming == true`.
-- `TextProcessor` enforces a pure text-in/text-out interface (`TextProcessRequest -> ProcessedText`). V1 wires `PassthroughProcessor` (zero latency, verbatim output, non-agent checks `M103–M106`). V1.1 drops in local LLM and opt-in BYOK adapters with fail-closed `cloud_consent_token` checks.
+- `TextProcessor` enforces a pure text-in/text-out interface (`TextProcessRequest -> ProcessedText`). Milestone 1 wires `PassthroughProcessor` (zero latency, verbatim output, non-agent checks `M103–M106`). Milestone 1.1 drops in local LLM and opt-in BYOK adapters with fail-closed `cloud_consent_token` checks.
 
 ### 3.5 `Preferences` & Shortcut Validation (`settings.rs`)
 - **Path:** `~/Library/Application Support/com.chimein.macos/preferences.json` (atomic `.tmp` + `rename`).
@@ -169,8 +169,8 @@ Strictly implements [DESIGN.md](../DESIGN.md) with zero `NSGlassEffectView` / Li
   - Non-blocking notices use amber tint (`#b45309` / `#fbbf24`) for `DraftOnly` / `CheckTarget` / `DurationLimit`.
 - **Main Window Navigation (`main.rs`):**
   - Top bar with **ChimeIn** title + segmented switcher (**Dictation**, **Models**, **Privacy**).
-  - **Dictation:** Top twin **Model Routing Cards** (`Speech (ASR) · Local` active switcher + `Text (LLM) · Raw Passthrough` V1 indicator), interactive Practice & Live Waveform card, Dual-slot Non-Blocking Recovery cards (`Latest Failed Draft · 5m` + `Most Recent Result · 60s`), and everyday rows (`Shortcuts`, `Microphone`, `Live Preview`).
-  - **Models:** Pinned V1 catalog cards with MB size, license, local origin (`Managed` / `Shared Cache` / `Not installed`), active badge, async Download with live progress + Cancel + SHA-256 verification, and Delete (managed files only).
+  - **Dictation:** Top twin **Model Routing Cards** (`Speech (ASR) · Local` active switcher + `Text (LLM) · Raw Passthrough`), interactive Practice & Live Waveform card, Dual-slot Non-Blocking Recovery cards (`Latest Failed Draft · 5m` + `Most Recent Result · 60s`), and everyday rows (`Shortcuts`, `Microphone`, `Live Preview`).
+  - **Models:** Pinned Milestone 1 catalog cards with MB size, license, local origin (`Managed` / `Shared Cache` / `Not installed`), active badge, async Download with live progress + Cancel + SHA-256 verification, and Delete (managed files only).
   - **Privacy:** `"Audio stays on this Mac"` trust badge, live Microphone & Accessibility status + Recheck + System Settings links, retention policy, and one-click Purge Drafts.
 
 ---

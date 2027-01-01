@@ -8,7 +8,7 @@ Personal dictionary lets a user add preferred spellings (names, product terms, a
 - `dict-add-modal` opens the native AppKit Dictionary Editor modal (`+ Add Term`), validates input, and adds an entry with aliases.
 - `dict-persist` saves entries atomically to `dictionary.json` inside `CHIMEIN_DATA_DIR`.
 - `dict-remove` deletes an entry from the UI and removes it from `dictionary.json`.
-- `dict-apply-live` normalizes added terms during the V1.1 dictation text pipeline (and exposes the reversible original transcript).
+- `dict-apply-live` normalizes added terms during the Milestone 1.1 dictation text pipeline (and exposes the reversible original transcript).
 
 ## How to get to it (user POV)
 

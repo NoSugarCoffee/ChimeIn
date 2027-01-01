@@ -1,13 +1,13 @@
-# ChimeIn — macOS V1.1 Technical Implementation Specification
+# ChimeIn — macOS Milestone 1.1 Technical Implementation Specification
 
 **Status:** Active Technical Spec · **Scope:** "Voice Orca" Text Processing, BYOK Connections, Per-Feature Cloud Consent & Personal Dictionary (`M103–M106`, `M115–M118`)  
-**Builds On:** [macOS V1 Product Spec](mac-v1-spec.md) · [macOS V1 Technical Spec](mac-v1-tech-spec.md) · [Architecture](architecture.md) · [Design System](../DESIGN.md)
+**Builds On:** [macOS Milestone 1 Product Spec](mac-v1-spec.md) · [macOS Milestone 1 Technical Spec](mac-v1-tech-spec.md) · [Architecture](architecture.md) · [Design System](../DESIGN.md)
 
 ---
 
 ## 1. Overview & Guarantees
 
-V1.1 activates ChimeIn's `TextProcessor` seam ([architecture.md §3.4](architecture.md#34-textprocessor-seam-3--pluggable-post-processing--byok)) while keeping every V1 local-first and non-agent invariant intact:
+Milestone 1.1 activates ChimeIn's `TextProcessor` seam ([architecture.md §3.4](architecture.md#34-textprocessor-seam-3--pluggable-post-processing--byok)) while keeping every Milestone 1 local-first and non-agent invariant intact:
 
 1. **Audio never leaves the device.** Only explicit text-processing operations with active per-feature consent may transmit transcript text to a user-configured endpoint.
 2. **Fail-closed consent (`M118`).** Saving or testing a connection in **Connections** never authorizes transmission. Every cloud-capable feature (`Organize`, `ProofreadEn`, `Translate`) has an independent, default-off switch in **Privacy** bound to the active destination's fingerprint (`provider|base_url|model`). Changing the destination or deleting the connection immediately revokes affected grants.
@@ -69,6 +69,8 @@ V1.1 activates ChimeIn's `TextProcessor` seam ([architecture.md §3.4](architect
 ---
 
 ## 5. UI Architecture Updates (`apps/macos/src/main.rs`)
+
+The Settings header shows a single `Milestone 1.1` badge beside ChimeIn in both locales. Navigation wraps below the badge when space is limited. See [macOS releases](release.md#version-contract) for the app version.
 
 - **Top Twin Model Routing Cards:** Right-hand **Text (LLM)** card displays active mode (`Raw Passthrough`, `Local Rules`, `Local Ollama`, or `<Connection> · BYOK`) and opens the **Writing** tab on click.
 - **Top Navigation (5 tabs matching `DESIGN.md §6.2`):** `Dictation` · `Writing` · `Dictionary` · `Models` · `Privacy`.

@@ -1,7 +1,7 @@
 //! TextProcessor seam (`docs/architecture.md` §3.4).
 //!
 //! Strictly text-in, text-out: enforces the Non-Agent Boundary across every release
-//! (`M103-M106`). V1 wires `PassthroughProcessor`; V1.1 drops in local LLM and
+//! (`M103-M106`). Milestone 1 wires `PassthroughProcessor`; Milestone 1.1 drops in local LLM and
 //! opt-in BYOK adapters behind this exact trait without touching `SessionEngine`.
 
 use anyhow::{bail, Result};
@@ -20,7 +20,7 @@ pub struct TextProcessRequest {
     pub raw_text: String,
     pub task: TextTask,
     pub dictionary_terms: Vec<String>,
-    /// Cloud adapters in V1.1 require an explicit per-feature consent token from Privacy.
+    /// Cloud adapters in Milestone 1.1 require an explicit per-feature consent token from Privacy.
     pub cloud_consent_token: Option<String>,
 }
 
@@ -37,7 +37,7 @@ pub trait TextProcessor: Send + Sync {
     fn process(&self, req: TextProcessRequest) -> Result<ProcessedText>;
 }
 
-/// V1 zero-latency processor: preserves spoken transcript verbatim.
+/// Milestone 1 zero-latency processor: preserves spoken transcript verbatim.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PassthroughProcessor;
 

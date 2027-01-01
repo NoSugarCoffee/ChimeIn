@@ -1,4 +1,4 @@
-//! V1.1 Writing Tools: Explicit Translation Trigger, Offline Rule-Based Smart
+//! Milestone 1.1 Writing Tools: Explicit Translation Trigger, Offline Rule-Based Smart
 //! Organization, and Strict Non-Agent Prompt Builders (`F7`, `M103-M106`, `M115-M116`).
 
 use crate::processor::{ProcessedText, TextProcessRequest, TextProcessor, TextTask};
