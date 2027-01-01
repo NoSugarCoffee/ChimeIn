@@ -26,10 +26,13 @@ struct SharedState {
     last_full_preview: Option<(usize, String)>,
 }
 
+type AbortHook = Arc<dyn Fn() + Send + Sync>;
+
 /// Manages a background incremental preview loop for one recording session.
 pub struct QwenLiveStream {
     shared: Arc<(Mutex<SharedState>, Condvar)>,
     worker: Option<JoinHandle<()>>,
+    abort: Option<AbortHook>,
 }
 
 impl QwenLiveStream {
@@ -39,14 +42,33 @@ impl QwenLiveStream {
         options: RunOptions,
         notify: Notify,
     ) -> Self {
-        Self::start_with_decoder(notify, INCREMENTAL_MIN_INTERVAL, move |pcm| {
-            engine
-                .transcribe_since(mark, pcm, options.clone())
-                .map(|t| t.text)
-        })
+        let decode_engine = Arc::clone(&engine);
+        Self::start_with_hooks(
+            notify,
+            INCREMENTAL_MIN_INTERVAL,
+            move |pcm| {
+                decode_engine
+                    .transcribe_since(mark, pcm, options.clone())
+                    .map(|t| t.text)
+            },
+            Some(Arc::new(move || engine.cancel())),
+        )
     }
 
+    #[cfg(test)]
     pub(crate) fn start_with_decoder<F>(notify: Notify, min_interval: Duration, decoder: F) -> Self
+    where
+        F: Fn(Vec<f32>) -> Result<String, EngineError> + Send + 'static,
+    {
+        Self::start_with_hooks(notify, min_interval, decoder, None)
+    }
+
+    fn start_with_hooks<F>(
+        notify: Notify,
+        min_interval: Duration,
+        decoder: F,
+        abort: Option<AbortHook>,
+    ) -> Self
     where
         F: Fn(Vec<f32>) -> Result<String, EngineError> + Send + 'static,
     {
@@ -56,7 +78,11 @@ impl QwenLiveStream {
             .name("chimein-qwen-preview".into())
             .spawn(move || run_preview_loop(bg, notify, min_interval, decoder))
             .ok();
-        Self { shared, worker }
+        Self {
+            shared,
+            worker,
+            abort,
+        }
     }
 
     /// Appends 16 kHz mono VAD-filtered speech samples in capture order.
@@ -73,14 +99,28 @@ impl QwenLiveStream {
         cv.notify_one();
     }
 
-    /// Marks the session cancelled immediately without blocking on an in-flight decode.
+    /// Marks the session cancelled and interrupts an in-flight preview decode.
     /// Any in-flight partial result is discarded and never emitted.
     pub fn cancel(&self) {
         let (lock, cv) = &*self.shared;
         let mut state = lock.lock().unwrap_or_else(|e| e.into_inner());
+        let already_cancelled = state.cancelled;
         state.cancelled = true;
         state.last_full_preview = None;
         cv.notify_all();
+        drop(state);
+        if !already_cancelled {
+            if let Some(abort) = &self.abort {
+                abort();
+            }
+        }
+    }
+
+    /// Waits for the preview worker to exit after [`Self::cancel`] or a stop.
+    pub fn reap(&mut self) {
+        if let Some(handle) = self.worker.take() {
+            let _ = handle.join();
+        }
     }
 
     /// Stops issuing new previews, waits for any in-flight partial to settle, and
@@ -93,9 +133,7 @@ impl QwenLiveStream {
             state.stopped = true;
             cv.notify_all();
         }
-        if let Some(handle) = self.worker.take() {
-            let _ = handle.join();
-        }
+        self.reap();
         let (lock, _) = &*self.shared;
         let mut state = lock.lock().unwrap_or_else(|e| e.into_inner());
         if state.cancelled || state.window_rolled {
@@ -110,7 +148,11 @@ impl QwenLiveStream {
 
 impl Drop for QwenLiveStream {
     fn drop(&mut self) {
-        self.cancel();
+        // A clean stop already reaped the worker; do not abort the engine afterwards.
+        if self.worker.is_some() {
+            self.cancel();
+            self.reap();
+        }
     }
 }
 
@@ -345,6 +387,41 @@ mod tests {
         assert!(
             rx.try_recv().is_err(),
             "cancelled stream must never emit a late preview"
+        );
+    }
+
+    #[test]
+    fn cancel_invokes_abort_hook_while_preview_decode_is_in_flight() {
+        let notify: Notify = Arc::new(|_| {});
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        let aborted = Arc::new(AtomicUsize::new(0));
+        let aborted_hook = Arc::clone(&aborted);
+        let release_on_abort = release_tx.clone();
+        let mut stream = QwenLiveStream::start_with_hooks(
+            notify,
+            Duration::from_millis(5),
+            move |_pcm| {
+                let _ = entered_tx.send(());
+                let _ = release_rx.recv_timeout(Duration::from_secs(2));
+                Ok("不该出现的延迟预览".into())
+            },
+            Some(Arc::new(move || {
+                aborted_hook.fetch_add(1, Ordering::SeqCst);
+                let _ = release_on_abort.send(());
+            })),
+        );
+
+        stream.feed(&vec![0.2; INCREMENTAL_MIN_INITIAL_SAMPLES]);
+        entered_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        stream.cancel();
+        stream.reap();
+        assert_eq!(aborted.load(Ordering::SeqCst), 1);
+        stream.cancel();
+        assert_eq!(
+            aborted.load(Ordering::SeqCst),
+            1,
+            "repeat cancel must not abort the engine twice"
         );
     }
 

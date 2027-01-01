@@ -31,6 +31,7 @@ Start from the repository root. Set `VERIFY=.agents/skills/verify-chimein` and `
 | Guest | human | Ready on disposable test machine with dedicated OS settings, disposable Keychain and synthetic profiles only | Remove fixture rows, close dialogs, roll back snapshot |
 | Inline | human | Voice, install nested helper through Cross-App Setup in guest and select it in Keyboard Settings. Use marked-text capable scratch editor | Cancel composition and revert guest including helper |
 | Batch | human | Guest with only verified Qwen and no streaming cache before launch | Discard isolated guest cache |
+| BatchOnly | human | Guest with only one verified batch-only model such as Qwen3-ASR 1.7B, SenseVoice Small, or Parakeet, and neither Qwen3-ASR 0.6B nor Nemotron installed | Discard isolated guest cache |
 | Missing | human | Empty guest model directories, use window-only startup below | Cancel transfers and discard guest volume |
 | Managed | human | Missing, acquire managed copies using Download. For interruptions use a limited disposable volume or guest network simulator | Cancel transfers, discard guest volume |
 | Local | agent | Writing, start local stub below, save profile A with Local Ollama on the exact printed URL | Delete fixture profiles and stop stub |

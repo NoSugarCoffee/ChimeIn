@@ -464,11 +464,7 @@ fn run_with(
         // stop() requests another device block. If nothing had arrived by
         // release, close instead of accepting the first block after release.
         if cancelled || (ready_at.is_none() && rx.try_recv().is_err()) {
-            if let Some(q) = incremental.take() {
-                if let Some(live) = q.lock().unwrap_or_else(|e| e.into_inner()).take() {
-                    live.cancel();
-                }
-            }
+            cancel_incremental_preview(&mut incremental);
             drop(recorder);
             notify(if cancelled {
                 Event::Cancelled
@@ -493,20 +489,12 @@ fn run_with(
 
     let captured = sink.finish();
     if cancelled {
-        if let Some(q) = incremental.take() {
-            if let Some(live) = q.lock().unwrap_or_else(|e| e.into_inner()).take() {
-                live.cancel();
-            }
-        }
+        cancel_incremental_preview(&mut incremental);
         notify(Event::Cancelled);
         return Ok(());
     }
     if silent_exit {
-        if let Some(q) = incremental.take() {
-            if let Some(live) = q.lock().unwrap_or_else(|e| e.into_inner()).take() {
-                live.cancel();
-            }
-        }
+        cancel_incremental_preview(&mut incremental);
         notify(Event::SilentExit);
         return Ok(());
     }
@@ -518,11 +506,7 @@ fn run_with(
         start.elapsed().as_millis()
     );
     if captured.input_silent || captured.samples.is_empty() {
-        if let Some(q) = incremental.take() {
-            if let Some(live) = q.lock().unwrap_or_else(|e| e.into_inner()).take() {
-                live.cancel();
-            }
-        }
+        cancel_incremental_preview(&mut incremental);
         notify(Event::SilentExit);
         return Ok(());
     }
@@ -674,6 +658,29 @@ pub fn probe() -> Result<()> {
     .run(Input::Demo, rx, None)
 }
 
+fn cancel_incremental_preview(
+    incremental: &mut Option<Arc<std::sync::Mutex<Option<QwenLiveStream>>>>,
+) {
+    if let Some(q) = incremental.take() {
+        if let Some(mut live) = q.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            live.cancel();
+            live.reap();
+        }
+    }
+}
+
+fn preview_leaked_after_terminal(events: &[Event]) -> bool {
+    let mut terminal = false;
+    for ev in events {
+        if matches!(ev, Event::Cancelled | Event::Done { .. }) {
+            terminal = true;
+        } else if terminal && matches!(ev, Event::Preview(_, _)) {
+            return true;
+        }
+    }
+    false
+}
+
 /// CLI `--cycles [--model <id>]`: 20 alternating cancel / finish streaming rounds (M68, M92).
 pub fn cycles() -> Result<()> {
     let args: Vec<String> = std::env::args().collect();
@@ -722,10 +729,15 @@ pub fn cycles() -> Result<()> {
             |predicate: fn(&Event) -> bool| events.iter().filter(|ev| predicate(ev)).count();
         let done = count(|ev| matches!(ev, Event::Done { text, .. } if !text.is_empty()));
         let aborted = count(|ev| matches!(ev, Event::Cancelled));
+        let previews = count(|ev| matches!(ev, Event::Preview(_, _)));
         ensure!(done == usize::from(!cancel) && aborted == usize::from(cancel));
         ensure!(count(|ev| matches!(ev, Event::Ready)) == 1);
+        ensure!(
+            !preview_leaked_after_terminal(&events),
+            "late preview leaked after cancel or finish"
+        );
         println!(
-            "round={:>2} cancelled={aborted} done={done} elapsed_ms={} ready_ms={}",
+            "round={:>2} cancelled={aborted} done={done} previews={previews} elapsed_ms={} ready_ms={}",
             round + 1,
             start.elapsed().as_millis(),
             ready_after.as_millis()

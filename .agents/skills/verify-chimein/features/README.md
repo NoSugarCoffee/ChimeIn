@@ -14,7 +14,7 @@ Use the [matrix](../cases.csv) and [runbook](../RUNBOOK.md) with each chapter. E
 - P001–P003 cover shortcut copy without an editor, clipboard ownership changes and interruptions.
 - D001–D016 cover developer terms, import review, pagination, persistence and vocabulary isolation.
 - I001–I004 cover unified `ChimeIn Inline` Chinese/English `librime` typing, lone `Shift` toggle, non-activating `NSPanel` candidate panel, single-owner Pinyin-vs-voice arbitration, and `Begin`-failure HUD fallback.
-- Q001–Q004 cover opt-in `Qwen3-ASR 0.6B` incremental Live Preview (`qwen_live_preview` default off, local prefix revisions, 150 ms IMK `setMarkedText` throttling, HUD fallback, Metal `--probe --model qwen3-asr-0.6b --live`, and 20-cycle cancel/finish stability).
+- Q001–Q004 cover opt-in `Qwen3-ASR 0.6B` incremental Live Preview (`qwen_live_preview` default off, local prefix revisions, 150 ms delivery-layer preview coalescing, Metal `--probe --model qwen3-asr-0.6b --live`, and 20-cycle cancel/finish stability with no Preview after cancellation).
 - A single gesture can supply proof for multiple assertions. Preserve each result separately. Run `python3 scripts/check-verify-skill.py` and `python3 -B scripts/test-verify-skill.py` when editing the catalog.
 
 ## Baseline preconditions

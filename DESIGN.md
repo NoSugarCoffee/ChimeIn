@@ -131,7 +131,7 @@ Never steals keyboard focus (`NSWindow` non-activating panel on macOS). Displays
 |---|---|---|
 | **Idle** | Hidden (`0px`) | Completely invisible; menu bar shows monochrome `chimein-mark-mono.svg`. |
 | **Listening (Wave Only)** | Compact pill (`~96 × 34 pt`) | Light editors: crisp white pill (`#ffffff`, `1px #bfd6fa`, cobalt/teal bars) OR optional high-contrast dark navy pill. Dark IDEs: cobalt-slate pill (`#182234`, `1px #3c5d91`, luminous sky/teal bars). |
-| **Live Caption (Opt-In)** | Pill expands horizontally (`112–288 pt`, single/two-line scroll) | Only active when `capabilities().native_streaming == true` and Live Preview is on. Never fakes interim words for batch models. |
+| **Live Caption (Opt-In)** | Pill expands horizontally (`112–288 pt`, single/two-line scroll) | Only active when `capabilities().supports_live_preview() == true` (`Nemotron 3.5` native streaming, or opt-in `Qwen3-ASR 0.6B` beta incremental streaming) and Live Preview is on. Never fakes interim words for batch-only models. |
 | **Processing (Finishing)** | Waits `160 ms` before expanding | Fast finals (`<160 ms`) skip expansion entirely; slower finals morph smoothly to a compact progress pill (`~154 × 34 pt`). |
 | **Done (Verified)** | Quiet exit (`~350 ms` fade/shrink) | No intrusive success toast or checkmark popup. Immediately accepts the next shortcut press even mid-exit. |
 | **Failed / Focus Changed** | Non-blocking amber notice + menu bar slot | Preserves draft for 5 minutes without overwriting clipboard; never blocks the next hold-to-talk trigger. |

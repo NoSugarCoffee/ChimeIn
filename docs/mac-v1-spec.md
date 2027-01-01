@@ -133,7 +133,7 @@ ChimeIn uses **Google Material 3 Expressive — Blue-White Tonal Clarity (Light 
 | User Choice | During Capture | Completion |
 |---|---|---|
 | **Live Preview Off** (Default) | Compact waveform; local `Qwen3-ASR 0.6B`. | Single verified batch commit after release; no synthetic interim text. |
-| **Live Preview On + Verified IMK Lease** | Active streaming model (`Qwen3-ASR 0.6B` beta or `Nemotron 3.5`) live text at the caret via `setMarkedText` (150 ms throttled for external inline editors, allowing local prefix revisions) with compact waveform below. | Finalize the same recognizer session, run post-processing (Personal Dictionary, auto-space CJK, optional Smart Organization), and replace only the owned marked range in one commit. |
+| **Live Preview On + Verified IMK Lease** | Active streaming model (`Qwen3-ASR 0.6B` beta or `Nemotron 3.5`) live text at the caret via `setMarkedText` (150 ms throttled for external inline editors, allowing local prefix revisions) with compact waveform below. | Finalize the same recognizer session, apply the processing available in the current milestone (Milestone 1 auto-space CJK when enabled; Personal Dictionary and Smart Organization only when those Milestone 1.1 features are configured), and replace only the owned marked range in one commit. |
 | **Live Preview On (No IMK Lease)** | Floating live caption capsule from first partial frame (automatically used when `ChimeIn Inline` is inactive or `Op::Begin` fails on terminals, canvas editors, or non-IMK hosts). | Finalize the same recognizer session, deliver once to the original destination or retain a failed draft. |
 
 ### Delivery Rules (`D1–D4`, Implementing `ADR-0003`)

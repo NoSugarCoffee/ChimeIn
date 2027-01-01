@@ -81,6 +81,10 @@ impl PreviewThrottle {
     }
 
     pub fn submit(&mut self, text: String, now: Instant) -> ThrottleDecision {
+        // Empty revisions must not start the throttle clock or clear marked text.
+        if text.trim().is_empty() {
+            return ThrottleDecision::Ignore;
+        }
         if self.pending.is_none() && self.last_sent_at.is_some() && self.last_sent_text == text {
             return ThrottleDecision::Ignore;
         }
@@ -125,7 +129,7 @@ impl PreviewThrottle {
             }
         }
         let next = self.pending.take()?;
-        if next == self.last_sent_text {
+        if next.trim().is_empty() || next == self.last_sent_text {
             return None;
         }
         self.last_sent_at = Some(now);
@@ -194,7 +198,7 @@ impl IncrementalPreviewStabilizer {
 
     /// Locks a completed earlier window segment before advancing `window_start`.
     pub fn lock_segment(&mut self, raw_segment: &str) {
-        let cleaned = raw_segment.trim();
+        let cleaned = normalize_partial(raw_segment);
         if !cleaned.is_empty() {
             append_segment(&mut self.locked_prefix, cleaned);
         }
@@ -461,6 +465,28 @@ mod tests {
     }
 
     #[test]
+    fn inline_throttle_ignores_empty_submissions_without_starting_the_clock() {
+        let t0 = Instant::now();
+        let mut throttle = PreviewThrottle::default();
+
+        assert_eq!(throttle.submit(String::new(), t0), ThrottleDecision::Ignore);
+        assert_eq!(
+            throttle.submit("   ".into(), t0 + Duration::from_millis(10)),
+            ThrottleDecision::Ignore
+        );
+        assert_eq!(
+            throttle.submit("今天".into(), t0 + Duration::from_millis(20)),
+            ThrottleDecision::EmitNow("今天".into())
+        );
+        assert_eq!(
+            throttle.submit(String::new(), t0 + Duration::from_millis(30)),
+            ThrottleDecision::Ignore
+        );
+        assert!(!throttle.has_pending());
+        assert_eq!(throttle.take_ready(t0 + Duration::from_millis(200)), None);
+    }
+
+    #[test]
     fn stabilizer_confirms_prefix_strips_flickering_period_and_allows_local_revision() {
         let mut s = IncrementalPreviewStabilizer::new();
 
@@ -517,6 +543,17 @@ mod tests {
         assert_eq!(p3.fixed, "check API ");
         assert_eq!(p3.tail, "tomorrow");
         assert_eq!(p3.full_text(), "check API tomorrow");
+
+        // Window-roll locking uses the same period normalization as live partials
+        // so a finished English sentence does not glue onto the next window.
+        let mut rolled = IncrementalPreviewStabilizer::new();
+        rolled.lock_segment("Ship the API.");
+        let next = rolled.push_partial("Then tell Lisa").unwrap();
+        assert_eq!(next.fixed, "Ship the API ");
+        assert_eq!(next.tail, "Then tell Lisa");
+        assert_eq!(next.full_text(), "Ship the API Then tell Lisa");
+        rolled.lock_segment("。");
+        assert_eq!(rolled.locked_prefix(), "Ship the API");
 
         // Empty or punctuation-only partials are ignored.
         assert_eq!(s.push_partial("   "), None);
