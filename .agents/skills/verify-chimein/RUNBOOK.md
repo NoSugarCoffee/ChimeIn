@@ -17,8 +17,8 @@ Start from the repository root. Set `VERIFY=.agents/skills/verify-chimein` and `
 | Fixture | Driver | Setup | Cleanup |
 |---|---|---|---|
 | Ready | agent | Both pinned weights verified, fresh English profile, Dictation idle on Qwen, clipboard CI-SENTINEL | Quit and discard profile |
-| Playing | agent | Ready, click Try Sample and act while the sample is playing | Cancel remaining playback |
-| Recent | agent | Ready, finish Try Sample and act within 60 seconds | Dismiss recent result |
+| Playing | agent | Ready, click Play Sample and act while the sample is playing | Cancel remaining playback |
+| Recent | agent | Ready, finish Play Sample and act within 60 seconds | Dismiss recent result |
 | Pad | agent | Ready, enable Live Preview and open Practice from setup or Dictation Help. Enter AABB with caret after AA. For interruptions click its Try Sample and wait for marked text | Cancel playback and close Practice |
 | Writing | agent | Ready, open Writing with no profiles. For Add use the Local URL, name A, model cedar-1, Local Ollama and blank Key unless overridden | Delete guest test rows |
 | Dictionary | agent | Ready, open empty Dictionary. Unless cancelled confirm each new pair with Add | Remove only added entries |

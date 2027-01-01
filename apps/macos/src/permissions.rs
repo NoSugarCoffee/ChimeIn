@@ -49,8 +49,8 @@ impl Permissions {
                 "Microphone restricted. Contact your administrator.",
             ),
             (MicAccess::NotAsked, _) => s.pick(
-                "开始听写以请求麦克风权限",
-                "Start dictation to request microphone access.",
+                "在「听写」的「试一下」旁点「开始」以请求麦克风权限",
+                "In Dictation, click Start next to Try dictation to request microphone access.",
             ),
             (MicAccess::Denied, Some(false)) => s.pick(
                 "请在系统设置中开启两项权限",
@@ -200,12 +200,7 @@ mod tests {
                 "Allow microphone",
                 "开启麦克风",
             ),
-            (
-                MicAccess::NotAsked,
-                Some(true),
-                "Start dictation",
-                "开始听写",
-            ),
+            (MicAccess::NotAsked, Some(true), "Try dictation", "试一下"),
             (MicAccess::Restricted, Some(true), "administrator", "管理员"),
             (MicAccess::Unknown, Some(true), "Try again", "重试"),
             (MicAccess::Granted, None, "Try again", "重试"),

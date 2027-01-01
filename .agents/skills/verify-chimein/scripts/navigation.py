@@ -13,7 +13,7 @@ ROUTE = [
     ("U004", "Dictionary", "Add Term"),
     ("U005", "Models", "Use Model"),
     ("U006", "Privacy", "Recheck Permissions"),
-    ("U002", "Dictation", "Start Dictation"),
+    ("U002", "Dictation", "Start"),
 ]
 
 

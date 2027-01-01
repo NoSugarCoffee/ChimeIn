@@ -547,6 +547,10 @@ fn surface() -> impl IntoElement {
     let writing = signal(initial_prefs.writing.clone());
     let model_loading = signal(true);
     let sample_result = signal(false);
+    // Recovery generations are unique across both slots. An external draft can
+    // own the original transcript while an earlier microphone trial is still visible.
+    let trial_generation = signal(None::<u64>);
+    let trial_area = element_ref();
     let fallback = signal(false);
     let keychain_present_sig = signal(compute_keychain_set(&initial_conns));
     let model_status_sig = signal(compute_model_statuses());
@@ -559,6 +563,19 @@ fn surface() -> impl IntoElement {
     let failed_text = signal(Option::<(u64, String, DraftReason)>::None);
     let success_text = signal(Option::<(u64, String)>::None);
     let original_raw_text = signal(Option::<(u64, String)>::None);
+    effect(move || {
+        let trial = trial_generation.get();
+        let has_result = trial.is_some()
+            && success_text.with(|s| s.as_ref().is_some_and(|(id, _)| Some(*id) == trial));
+        let _ = original_raw_text.with(|o| o.as_ref().is_some_and(|(id, _)| Some(*id) == trial));
+        if active.get() || has_result {
+            trial_area.reveal(
+                RevealOptions::default()
+                    .vertical(ScrollAlignment::Nearest)
+                    .animated(false),
+            );
+        }
+    });
     let download_state = signal(None::<models::Transfer>);
     let failures = signal(HashMap::<String, models::Failure>::new());
     let check = signal(PermissionCheck::new(Permissions::read()));
@@ -1303,6 +1320,8 @@ fn surface() -> impl IntoElement {
                             Receipt::Entered | Receipt::Local | Receipt::Copied => {
                                 sample_result.set(demo);
                                 let gen = recovery.record_succeeded(id, text, now);
+                                trial_generation
+                                    .set((result == Receipt::Local && !demo).then_some(gen));
                                 schedule(
                                     chimein_core::recovery::SUCCEEDED_RESULT_TTL,
                                     Message::ExpireSlot(RecoverySlotKind::RecentSuccess, gen),
@@ -1684,14 +1703,14 @@ fn surface() -> impl IntoElement {
         let (_, s) = ui.get();
         let record = action(
             pal,
-            Primary,
+            Secondary,
             move || {
                 if active.get() && finishing.get() {
                     s.transcribing()
                 } else if active.get() {
-                    s.stop_and_finish()
+                    s.pick("完成", "Finish")
                 } else {
-                    s.pick("开始听写", "Start Dictation")
+                    s.pick("开始", "Start")
                 }
             },
             || send(Message::Toggle),
@@ -1702,12 +1721,10 @@ fn surface() -> impl IntoElement {
                 pal,
                 Secondary,
                 move || {
-                    if active.get() {
-                        s.cancel_esc()
-                    } else if model_loading.get() {
+                    if model_loading.get() {
                         s.loading_model()
                     } else if ready.get() {
-                        s.pick("试用样音", "Try Sample")
+                        s.pick("播放样音", "Play Sample")
                     } else if download_state.get().is_some() {
                         s.pick("查看下载", "View Download")
                     } else if model_status_sig.with(|models| models.values().any(|m| m.installed()))
@@ -1718,9 +1735,7 @@ fn surface() -> impl IntoElement {
                     }
                 },
                 move || {
-                    if active.get_untracked() {
-                        send(Message::Key(crate::Key::Cancel))
-                    } else if ready.get_untracked() {
+                    if ready.get_untracked() {
                         send(Message::Demo)
                     } else {
                         send(Message::SelectTab(NavTab::Models))
@@ -1782,10 +1797,74 @@ fn surface() -> impl IntoElement {
                 move || writing_route(s),
                 NavTab::Writing,
             ));
+        let original = move |generation| {
+            action(
+                pal,
+                Secondary,
+                s.pick("复制原文", "Copy Original"),
+                move || send(Message::CopyOriginalRaw(generation)),
+            )
+        };
+        let trial = view()
+            .element_ref(&trial_area)
+            .child(row(
+                view()
+                    .gap_1()
+                    .child(label(pal, s.pick("试一下", "Try dictation")))
+                    .child(
+                        note(pal, move || {
+                            if active.get() {
+                                status.get().render(s).to_owned()
+                            } else {
+                                dictation::trial_hint(s, check.get().permissions.mic).to_owned()
+                            }
+                        })
+                        .accessibility_live_region(|| nsh_core::LiveRegion::Polite),
+                    ),
+                record,
+            ))
+            .child(when(
+                move || active.get(),
+                move || {
+                    view().child(divider(pal)).child(row(
+                        meter(pal, energy),
+                        action(pal, Secondary, s.cancel_esc(), || {
+                            send(Message::Key(crate::Key::Cancel))
+                        }),
+                    ))
+                },
+            ))
+            .child(dynamic(move || {
+                let generation = trial_generation.get()?;
+                let (_, body) = success_text.get().filter(|(id, _)| *id == generation)?;
+                let mut rows = view().child(divider(pal)).child(row(
+                    view()
+                        .gap_1()
+                        .child(note(pal, s.latest_success_title()))
+                        .child(
+                            label(pal, body)
+                                .accessibility_live_region(|| nsh_core::LiveRegion::Polite),
+                        ),
+                    recovery(RecoverySlotKind::RecentSuccess, generation),
+                ));
+                if let Some((_, raw)) = original_raw_text.get().filter(|(id, _)| *id == generation)
+                {
+                    rows = rows.child(divider(pal)).child(row(
+                        view()
+                            .gap_1()
+                            .child(note(pal, s.original_transcript_label()))
+                            .child(label(pal, raw)),
+                        original(generation),
+                    ));
+                }
+                Some(rows)
+            }));
         let assistance = panel(pal)
+            .child(trial)
+            .child(divider(pal))
             .child(row(
                 note(pal, move || {
-                    dictation::permission_hint(s, check.get().permissions, shortcuts.bound())
+                    dictation::cross_app_hint(s, check.get().permissions.ax, shortcuts.bound())
                 }),
                 action(pal, Secondary, s.cross_app_setup(), move || {
                     mac::dialogs::cross_app(s.is_zh())
@@ -1798,8 +1877,8 @@ fn surface() -> impl IntoElement {
                         note(
                             pal,
                             s.pick(
-                                "样音只在本机识别，不开麦、不整理、不写入其他应用。",
-                                "Sample runs here, offline. No mic, Writing or external insertion.",
+                                "自带录音仅在本机识别，不开麦、不整理、不写入其他应用。",
+                                "Bundled audio runs locally. No mic, Writing or external insertion.",
                             ),
                         ),
                         actions()
@@ -1849,9 +1928,9 @@ fn surface() -> impl IntoElement {
                 ),
             ));
         scroll().flex_1().child(
-            page(pal, s.dictation_tab(), record)
+            page(pal, s.dictation_tab(), view())
                 .child(when(
-                    move || !ready.get() || active.get(),
+                    move || !ready.get(),
                     move || {
                         row(
                             value(pal, move || status.get().render(s).to_owned())
@@ -1867,7 +1946,6 @@ fn surface() -> impl IntoElement {
                         )
                     },
                 ))
-                .child(when(move || active.get(), move || meter(pal, energy)))
                 .child(when(
                     move || fallback.get(),
                     move || {
@@ -1899,7 +1977,9 @@ fn surface() -> impl IntoElement {
                     )
                 }))
                 .child(dynamic(move || {
-                    let (generation, body) = success_text.get()?;
+                    let (generation, body) = success_text
+                        .get()
+                        .filter(|(id, _)| Some(*id) != trial_generation.get())?;
                     let title = if sample_result.get() {
                         s.pick("样音识别结果（保留 60 秒）", "Sample transcript (60 s)")
                     } else {
@@ -1915,19 +1995,13 @@ fn surface() -> impl IntoElement {
                     ))
                 }))
                 .child(dynamic(move || {
-                    let (generation, body) = original_raw_text.get()?;
+                    let (generation, body) = original_raw_text
+                        .get()
+                        .filter(|(id, _)| Some(*id) != trial_generation.get())?;
                     Some(group(
                         pal,
                         s.original_transcript_label(),
-                        panel(pal).child(row(
-                            label(pal, body),
-                            action(
-                                pal,
-                                Secondary,
-                                s.pick("复制原文", "Copy Original"),
-                                move || send(Message::CopyOriginalRaw(generation)),
-                            ),
-                        )),
+                        panel(pal).child(row(label(pal, body), original(generation))),
                     ))
                 }))
                 .child(group(pal, s.pick("输入", "Input"), input))

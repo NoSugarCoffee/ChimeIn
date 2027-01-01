@@ -69,6 +69,10 @@ def main():
         assert home.index("Hold to speak:") < home.index("Toggle dictation:") < home.index("(Microphone)")
         assert home.index("(Microphone)") < home.index("(Speech model)") < home.index("AXButton (Writing tools")
         assert "AXCheckBox (Live Preview)" in home
+        assert "AXButton (Start Dictation)" not in home
+        assert home.index("AXButton (Writing tools") < home.index("Setup and help") < home.index("Try dictation")
+        assert home.index("Try dictation") < home.index("AXButton (Start)") < home.index("AXButton (Cross-App Setup)")
+        assert home.index("AXButton (Start)") < home.index("AXButton (Play Sample)")
         assert "AXButton (Practice)" in home and "AXButton (Finish Setup)" in home
         assert "Tidy up (optional)" not in home and "API key" not in home
         initial = json.loads(prefs.read_text())
@@ -79,11 +83,11 @@ def main():
         writing = wait_for("Smart Organization")["tree_markdown"]
         assert "Local example" not in writing and "Dictionary still applies" not in writing
         press("Dictation)")
-        wait_for("Try Sample")
+        wait_for("Play Sample")
         press("Models)")
         wait_for("850 MB")
         press("Dictation)")
-        wait_for("Try Sample")
+        wait_for("Play Sample")
         press("Dictionary)")
         wait_for("Add Term")
         press("Privacy)")
@@ -91,7 +95,7 @@ def main():
         assert privacy.index("System permissions") < privacy.index("Recheck Permissions")
         assert "Temporary content" not in privacy and "Clear Drafts" not in privacy
         press("Dictation)")
-        press("Try Sample)")
+        press("Play Sample)")
         result = wait_for("Sample transcript (60 s)", 30)["tree_markdown"]
         assert "Lisa" in result and "API" in result
         assert "AXButton (Copy)" in result and "AXButton (Dismiss)" in result
@@ -100,7 +104,8 @@ def main():
         (run / "artifacts/first-dictation.ax.txt").write_text(result)
         press("Finish Setup)")
         daily = wait_for("AXButton (Show Help)")["tree_markdown"]
-        assert "AXButton (Practice)" not in daily and "AXButton (Try Sample)" not in daily
+        assert "Try dictation" in daily and daily.count("AXButton (Start)") == 1
+        assert "AXButton (Practice)" not in daily and "AXButton (Play Sample)" not in daily
         completed = dict(initial, onboarding_completed=True)
         del completed["onboarding_in_progress"]
         assert json.loads(prefs.read_text()) == completed

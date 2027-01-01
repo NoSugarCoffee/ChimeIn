@@ -68,8 +68,8 @@ ChimeIn ships with complete **Simplified Chinese (`zh-Hans`)** and **English (`e
 ### First Use (`F1`)
 
 1. **Resolve local model:** Verify existing local weights before prompting for a download. With a ready model, offer practice in Dictation. Otherwise, open Models to choose an installed model or review sizes and start a download. Never fetch the optional streaming model implicitly.
-2. **Practice before permissions:** A bundled sample button exercises local recognition without microphone access. Request microphone permission only on the first live dictation attempt.
-3. **Optional shortcut setup:** Keep Start Dictation available without a binding. Never bind a global shortcut silently or require a specific key layout.
+2. **Practice before permissions:** Play Sample transcribes the bundled recording locally without microphone access. Request microphone permission only on the first live dictation attempt.
+3. **Optional shortcut setup:** Keep Try dictation available without a shortcut. Never bind a global shortcut silently or require a specific key layout.
 4. **Explain Accessibility:** Show why Accessibility is required before opening System Settings, and display live recheck status. Denying Accessibility leaves local practice and explicit copy usable.
 5. **Disposable scratch check:** Practice offers an optional scratch field. Finish Setup dismisses the guide without requiring permissions, a shortcut or a recording. Later, open Dictation Help to practice again. A missing permission or model shows its own next action without restarting setup.
 
@@ -90,11 +90,13 @@ The sidebar keeps all five pages available. Each page has a title and grouped ro
 
 | Page | Controls and behavior |
 |---|---|
-| **Dictation** | Start or finish dictation from the header. Show available drafts, results and original text above the settings. **Input** has separate Hold to speak and Toggle dictation keycaps, both initially unbound (`Set shortcut…`). The Microphone menu lists available devices and initially follows System default. **Recognition and writing** shows the Speech model menu, Live Preview switch and Writing tools row. **Setup and help** offers Cross-App Setup and Dictation Help. |
+| **Dictation** | Keep the page title on its own. Show failed drafts above Input. **Input** has separate Hold to speak and Toggle dictation keycaps, both initially unbound (`Set shortcut…`). The Microphone menu lists available devices and initially follows System default. **Recognition and writing** shows the Speech model menu, Live Preview switch and Writing tools row. **Setup and help** includes Try dictation, Cross-App Setup and Dictation Help. |
 | **Writing** | Smart Organization, English Proofreading and Translate on request have independent switches. Choose the target language under Translate to. Add a connection or use its Manage… menu to select, stop using, edit, test or delete it. A check marks the active connection. |
 | **Dictionary** | Toggle Developer terms under Built-in terms. Add or remove personal terms, review aliases and preview imports before adding new terms. |
 | **Models** | Each panel starts with the model name, purpose, size, license, Live Preview support and mixed-language test result. Use Model selects an installed model; a check marks the active one. The lower row shows installation status and download controls. Only managed copies can be removed. |
 | **Privacy** | **Audio and dictionary** explains what stays on the Mac and which text authorized tools receive. **Cloud text consent** defaults off for each feature and applies only to the active destination. Without a cloud connection, the switches are disabled and the page explains why. **System permissions** shows Microphone and Accessibility status, links to macOS settings and a Recheck Permissions action beside the heading. |
+
+**Try dictation** uses the microphone without typing into another app. Click **Start**, then **Finish**. The result and any original text appear directly below the trial row and scroll into view. **Play Sample** uses the bundled recording instead and skips Writing. For input in another app, set a shortcut and allow Accessibility.
 
 The Speech model menu lists installed models followed by **Compare and Download Models…**, which opens Models without starting a download. Live Preview defaults off. Its description explains Nemotron’s accuracy trade-off; if the model is missing, the switch opens Models for an explicit download. The Writing tools row shows the effective processing route and opens Writing.
 

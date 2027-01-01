@@ -1,6 +1,6 @@
 id,feature,gate,fixture,action,expect
 U001,window-close-hide-reopen,M114,Ready,Click the red close control on Settings,"Settings leaves list_windows, kill -0 on the owned PID succeeds and status menu remains"
-U002,window-navigation,M88,Ready,Open Privacy then press the left Dictation button,Shortcut and routing rows return with Dictation selected
+U002,window-navigation,M88,Ready,Open Privacy then press the left Dictation button,Dictation selected with title alone and Start under Setup and help beside Try dictation
 U003,window-navigation,M88,Ready,Press Writing on the left rail,"Show Smart Organization, connections and Add Connection"
 U004,dict-empty-state,M117,Ready,Press Dictionary on the left rail,"Show Personal terms, Add Term and UTF-8 guidance"
 U005,models-catalog-display,M55,Ready,Press Models on the left rail,"Qwen 850 MB Apache-2.0 and Nemotron 751 MB NVIDIA Open Model, correct origins, Live Preview only for Nemotron, 33 vs 14 of 39 English words scoped to the two-speaker 20-sentence test"
@@ -10,7 +10,7 @@ U008,dictation-model-switch,M88,Ready,With Qwen active choose Nemotron from Spee
 U009,dictation-model-switch,M88,Ready,"Choose Nemotron from Speech model, wait for Ready, then choose Qwen","New Qwen load, Qwen ID on disk and Live off"
 U010,dictation-model-switch,M109,Batch,With only Qwen installed verify Nemotron is absent from Speech model then choose Compare and Download Models…,"Models opens, missing status, Qwen still selected and zero downloads"
 U011,window-navigation,M88,Ready,Click the Writing tools row without using rail,Writing becomes selected with all three switches
-U012,dictation-sample-live,M57,Ready,Turn on Live Preview then Try Sample after Ready,"On, Nemotron loaded, persisted live_preview true and at least one real partial before final"
+U012,dictation-sample-live,M57,Ready,Turn on Live Preview then Play Sample after Ready,"On, Nemotron loaded, persisted live_preview true and at least one real partial before final"
 U013,dictation-sample-live,M57,Ready,Select Nemotron via Models then enable Live Preview in Dictation,On persists and no second load for the same engine
 U014,dictation-sample-live,M109,Batch,Turn on Live Preview without Nemotron installed,"Models opens with 751 MB prompt, no transfer or preference change"
 U015,dictation-sample-live,M57,Ready,Enable Live Preview then turn it off,"Off persists, Qwen loads and Nemotron file remains"
@@ -19,17 +19,17 @@ U017,dictation-device,M88,Devices,Choose the first named device from Microphone,
 U018,dictation-device,M88,Devices,Choose the second device from Microphone then dictate using only that input,Label and ID match second device and only its signal drives the meter and result
 U019,dictation-device,M88,Devices,Choose System default after the last device and again after disconnecting a selected device,"Both show System default, null ID survives relaunch"
 U020,dictation-device,M88,Devices,Launch without available inputs and press Microphone,"No invalid ID, UI remains responsive, Start reports unavailable"
-U021,dictation-sample-wave,M54,Ready,Click Try Sample on Qwen and capture HUD immediately,Seven bars and exact bundled transcript under Sample transcript (60 s) with Copy and Dismiss
-U022,dictation-sample-live,M69,Ready,"Enable Live Preview, wait for Ready, click Try Sample and capture several frames","Three compact bars, actual changing words before release and nonempty final, no batch reload"
-U023,dictation-record,M64,Voice,Click Start Dictation and speak the fixture,"Listening, moving meter, Finish and Cancel visible, no insertion yet"
-U024,privacy-permissions-recheck,M112,Grants,Click Start Dictation on first use and pause at prompt,"Waiting for microphone permission, no capture until grant and fresh trigger"
-U025,privacy-permissions-recheck,M112,Grants,Deny microphone in a clean guest then click Start Dictation again,"Unavailable, no listening or host mutation, Try Sample still works"
-U026,dictation-record,M65,Voice,"Start via Settings, speak then click Finish","One local result, no external write, Start available again"
-U027,dictation-record,M68,Ready,Start Try Sample and press Finish after three seconds,"One early final, no later second result at normal end"
-U028,dictation-record,M68,Ready,Press Cancel during Try Sample with a prior result,"Cancelled, no new result, prior entry intact and next sample starts"
+U021,dictation-sample-wave,M54,Ready,Click Play Sample on Qwen and capture HUD immediately,Seven bars and exact bundled transcript under Sample transcript (60 s) with Copy and Dismiss
+U022,dictation-sample-live,M69,Ready,"Enable Live Preview, wait for Ready, click Play Sample and capture several frames","Three compact bars, actual changing words before release and nonempty final, no batch reload"
+U023,dictation-record,M64,Voice,Click Start beside Try dictation and speak the fixture,"Listening, moving meter, Finish and Cancel visible, no insertion yet"
+U024,privacy-permissions-recheck,M112,Grants,Click Start beside Try dictation on first use and pause at prompt,"Waiting for microphone permission, no capture until grant and fresh trigger"
+U025,privacy-permissions-recheck,M112,Grants,Deny microphone in a clean guest then click Start beside Try dictation again,"Unavailable, no listening or host mutation, Play Sample still works"
+U026,dictation-record,M65,Voice,"At 480 × 420 click Start beside Try dictation, speak then click Finish","The result and matching original if any scroll into view below Try dictation, no external write, Start available again, any failed draft stays above Input"
+U027,dictation-record,M68,Ready,Click Play Sample and press Finish after three seconds,"One early final, no later second result at normal end"
+U028,dictation-record,M68,Ready,Press Cancel during Play Sample with a prior result,"Cancelled, no new result, prior entry intact and next sample starts"
 U029,dictation-record,M110,Delayed,Click Cancel on the main panel during Transcribing before submission,"Cancelled, delayed callback creates no result or write"
 U030,dictation-record,M110,Delayed,Click Cancel after host dispatch and before receipt,"Verifying or pending receipt, no rollback claim and no second attempt"
-U031,dictation-record,M54,Missing,Inspect Start and press Download Speech Model before any installation,"Start disabled, no Try Sample and Speech model lists only Compare and Download Models…, Models opens with no transfer or permission prompt"
+U031,dictation-record,M54,Missing,Inspect Start beside Try dictation and press Download Speech Model before any installation,"Start disabled, no Play Sample and Speech model lists only Compare and Download Models…, Models opens with no transfer or permission prompt"
 U032,dictation-record,M68,Delayed,Press Finish again during finalization,"Transcribing control disabled, one final at most"
 U033,dictation-record,M88,Playing,"Attempt Practice during playback, repeat in Missing fixture",Disabled each time and no practice window
 U034,dictation-record,M88,Playing,Press Speech model while playing,"Disabled, unchanged model and no new load"
@@ -229,7 +229,7 @@ N009,window-version,M88,Ready,"Check all five pages in both locales at 700 and 5
 N010,privacy-permissions-recheck,M112,Grants,Press Recheck Permissions without changing granted permissions,"Just checked and both granted, identical JSON, no prompts"
 N011,privacy-permissions-recheck,M112,Grants,"Press Recheck Permissions twice two seconds apart, inspect at seven and nine seconds","Count 2 survives first expiry, latest notice clears, access rows remain"
 N012,privacy-permissions-recheck,M112,Grants,Focus Recheck Permissions with Tab then press Space in each locale,"Focus visible, localized check feedback appears exactly once"
-N013,privacy-permissions-recheck,M112,Grants,Press Recheck Permissions with microphone not yet requested,"First-dictation hint, no microphone prompt"
+N013,privacy-permissions-recheck,M112,Grants,Press Recheck Permissions with microphone not yet requested,"Hint points to Start beside Try dictation, no microphone prompt"
 N014,privacy-permissions-recheck,M112,Grants,Press Recheck Permissions with restricted microphone in managed guest,"Restricted and administrator guidance, no success"
 N015,privacy-permissions-recheck,M112,Grants,"Repeat Recheck Permissions for denied mic only, denied AX only and both denied",System Settings guidance names precisely the missing grants
 N016,privacy-permissions-recheck,M112,Fault,"Simulate unknown access in permissions tests, repeat with guest reader unavailable if possible","Check incomplete and retry guidance, no success, keep simulation separate"
@@ -240,7 +240,7 @@ N020,dictation-bindings,M108,Voice,Click a different scratch field while modifie
 N021,dictation-bindings,M102,Guest,With a conflicting guest shortcut installed try the same chord in recorder then test it,"No claim that external registration was verified, conflict disclosed, alternate binding usable"
 N022,dictation-bindings,M100,Guest,Save a binding then relaunch after changing guest keyboard layout,"Saved binding still identifiable, no silent reassignment"
 N023,dictation-bindings,M93,Ready,Launch a clean profile without configuring shortcuts,"Both unbound, samples usable and no silent default key"
-R001,dictation-sample-wave,M54,Ready,Launch with cached Qwen,"Ready, Qwen row and Try Sample during setup"
+R001,dictation-sample-wave,M54,Ready,Launch with cached Qwen,"Ready, Qwen row and Play Sample during setup"
 R002,privacy-permissions-recheck,M54,Grants,"Start with no microphone grant, Recheck Permissions then play sample before Start",No permission prompt until first real Start
 R003,models-acquisition,M107,Missing,Start offline with no weights,"Missing status, explicit download path and no unrequested traffic"
 R004,models-acquisition,M107,Missing,Launch with truncated owned weights,"No false Ready, recoverable error and no implicit download"
@@ -330,7 +330,7 @@ N027,models-acquisition,M107,Missing,Choose Compare and Download Models… from 
 N028,models-acquisition,M107,Missing,Install only Nemotron in a fresh guest with Qwen selected and relaunch window-only. Click Choose Speech Model,"Models opens, installed Nemotron offers Use Model without transfer"
 N029,models-acquisition,M107,Missing,"Start first download, navigate to Dictation and press View Download","Returns to the same transfer and progress, no second request"
 N030,models-switch-active,M86,Ready,"While loading another engine attempt Speech model, Live Preview and Use Model","All three disabled until load settles, no second selection"
-N031,dictation-sample-wave,M91,Remote,Enable all tools and authorize A. Replay Try Sample in Settings then Practice with Cedar alias Lisa,"Cedar in final each time, no key use, HTTP hits, microphone or external insert, no organizer example in Writing"
+N031,dictation-sample-wave,M91,Remote,Enable all tools and authorize A. Use Play Sample in Settings then Try Sample in Practice with Cedar alias Lisa,"Cedar in final each time, no key use, HTTP hits, microphone or external insert, no organizer example in Writing"
 N032,models-acquisition,M84,Managed,Inspect managed row then Redownload and inspect Remove during transfer,"Installed · Managed locally before transfer, Cancel replaces Redownload, Remove disabled until settled"
 N033,dictation-sample-wave,M54,Fault,Play a guest sample from a disposable test bundle missing sample.wav,"Sample failed and retry guidance, no false microphone warning"
 N034,privacy-permissions-recheck,M112,Grants,"With and without a binding, inspect Dictation before and after granting guest Accessibility","Guidance distinguishes missing shortcut, missing AX, both and ready, no capture"

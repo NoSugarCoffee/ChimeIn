@@ -83,7 +83,7 @@ Drive the live GUI through `cua-driver` using accessibility element tokens (`ele
    ```
 3. Known stable English AX labels (`CHIMEIN_LANG=en`):
    - Left navigation rail: `AXButton (Dictation)`, `AXButton (Writing)`, `AXButton (Dictionary)`, `AXButton (Models)`, `AXButton (Privacy)`
-   - Dictation tab: `Start Dictation`, `Try Sample` and `Practice` in setup or under `Show Help`, `Cross-App Setup`, `Copy`, `Dismiss`, `Live Preview` switch, `Microphone` and `Speech model` menus, `Writing tools` row, plus `Download Speech Model`, `View Download` or `Choose Speech Model` before readiness. The last speech menu item is `Compare and Download Models…`.
+   - Dictation tab: `Try dictation` → `Start` / `Finish` under `Setup and help` uses the microphone. Use `Play Sample` or `Practice` during setup or under `Show Help` for the bundled recording. Other controls: `Cross-App Setup`, `Copy`, `Dismiss`, `Live Preview` switch, `Microphone` and `Speech model` menus, `Writing tools` row, plus `Download Speech Model`, `View Download` or `Choose Speech Model` before readiness. The last speech menu item is `Compare and Download Models…`.
    - Writing tab: `Add Connection`, `Smart Organization` / `English Proofreading` / `Translate on request` switches, `Translate to` menu (English / Simplified Chinese / Japanese), `Manage…` (AX name `Manage connection: <name>`) with `Use` or `Stop Using`, `Edit…`, `Test` and `Delete`
    - Dictionary tab: `Add Term`, per-entry `Remove`, `Developer terms` switch, `Import…`, `Previous` / `Next`, `Cancel` and `Import new terms`
    - Models tab: `Use Model` or a noninteractive `Active` checkmark, `Download` / `Redownload` / `Retry Download` / `Cancel` / `Retry Load`, managed-only `Remove`

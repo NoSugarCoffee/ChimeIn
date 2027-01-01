@@ -204,13 +204,20 @@ pub fn toggle(
 ) -> impl IntoElement {
     let track = format!(
         "w-9 h-5 p-px rounded-full border bg-[#{:06x}] border-[#{:06x}] \
-         checked:bg-[#{:06x}] checked:border-[#{:06x}] disabled:border-[#{:06x}]",
-        p.switch_off, p.switch_edge, p.accent_primary, p.accent_primary, p.switch_disabled_edge
+         disabled:bg-[#{:06x}] checked:bg-[#{:06x}] checked:border-[#{:06x}] \
+         checked:disabled:bg-[#{:06x}] checked:disabled:border-[#{:06x}]",
+        p.border_card,
+        p.text_secondary,
+        p.surface_card,
+        p.accent_primary,
+        p.accent_primary,
+        p.accent_primary,
+        p.accent_primary
     );
     let thumb = format!(
         "size-4 rounded-full border bg-[#{:06x}] border-[#{:06x}] \
-         checked:border-[#{:06x}] checked:translate-x-4 disabled:border-[#{:06x}]",
-        p.surface_card, p.switch_thumb_edge, p.surface_card, p.switch_disabled_edge
+         checked:border-[#{:06x}] checked:translate-x-4",
+        p.surface_card, p.text_secondary, p.surface_card
     );
     switch()
         .checked(checked)
@@ -222,7 +229,7 @@ pub fn toggle(
         .border_1()
         .border_color(rgb(p.surface_card))
         .focus_visible(|st| st.border_color(rgb(p.accent_primary)))
-        .hover(|st| st.border_color(rgb(p.switch_edge)))
+        .hover(|st| st.border_color(rgb(p.text_secondary)))
         .active(|st| st.opacity(0.92))
         .disabled_style(|st| st.opacity(DISABLED_SWITCH_OPACITY))
         .track_class(SharedString::from(track))
@@ -418,17 +425,25 @@ mod tests {
         for p in [Palette::light(), Palette::dark()] {
             let panel = rgb(p.surface_card).to_hsla();
             let disabled = |color| panel.blend(rgb(color).opacity(DISABLED_SWITCH_OPACITY).into());
-            let off = rgb(p.switch_off).to_hsla();
-            let off_thumb = rgb(p.switch_thumb_edge).to_hsla();
-            assert!(panel.contrast_ratio(rgb(p.switch_edge).into()) >= 3.0);
-            assert!(off.contrast_ratio(off_thumb) >= 3.0);
-            assert!(panel.contrast_ratio(rgb(p.accent_primary).into()) >= 3.0);
+            let off_track = rgb(p.border_card).to_hsla();
+            let off_edge = rgb(p.text_secondary).to_hsla();
+            let on_track = rgb(p.accent_primary).to_hsla();
+            // Enabled off: track outline against panel, thumb rim against track and thumb fill.
+            assert!(panel.contrast_ratio(off_edge) >= 3.0);
+            assert!(off_track.contrast_ratio(off_edge) >= 3.0);
+            // Enabled on: track against panel and thumb fill (`surface_card`).
+            assert!(panel.contrast_ratio(on_track) >= 3.0);
+            // Disabled off: hollow `surface_card` track and thumb rim against `panel` and track.
+            let disabled_edge = disabled(p.text_secondary);
+            assert!(panel.contrast_ratio(disabled_edge) >= 3.0);
+            // Disabled on: dimmed `accent_primary` track against `panel` and thumb fill.
             assert!(panel.contrast_ratio(disabled(p.accent_primary)) >= 3.0);
-            let edge = disabled(p.switch_disabled_edge);
-            assert!(panel.contrast_ratio(edge) >= 3.0);
-            // The dark thumb contrasts directly with the track; the light one uses its rim.
-            let track = disabled(p.switch_off);
-            assert!(track.contrast_ratio(panel).max(track.contrast_ratio(edge)) >= 3.0);
         }
+        // Dark off track must stay calmer/darker than the active accent track.
+        let dark = Palette::dark();
+        assert!(
+            rgb(dark.border_card).to_hsla().l < rgb(dark.accent_primary).to_hsla().l,
+            "dark off switch track must stay darker than active accent track"
+        );
     }
 }

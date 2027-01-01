@@ -73,11 +73,11 @@ Match case-insensitively at ASCII letter, digit and underscore boundaries, inclu
 
 ## 5. UI Architecture Updates (`apps/macos/src/main.rs`)
 
-The macOS window keeps a labeled Material 3 navigation rail on the left and scrollable content on the right. The footer shows `v` followed by the full [macOS app version](release.md#version-contract) as static text in both languages.
+The macOS window keeps a labeled Material 3 navigation rail on the left and scrollable content on the right. The footer shows `v` followed by the full [macOS app version](release.md#version-contract) as static text at the bottom right, aligned with the panel edge in both languages.
 
-- **Navigation:** Dictation, Writing, Dictionary, Models and Privacy stay in the same order at 560 and 700 points. Writing and Models also link back to Dictation.
-- **Dictation:** Shortcuts and microphone precede speech recognition, Live Preview and the effective writing route. A missing model opens Models without starting a transfer. Setup and Dictation Help offer Practice and Try Sample. The sample uses the local dictionary but skips Writing and microphone access. The Writing page illustrates the current cleanup switch with a local rule example. Returning to Dictation refreshes the route.
-- **Voice input:** Start Dictation uses the microphone and displays the result in ChimeIn. A configured shortcut and Accessibility access enable insertion at the original cursor. Unconfirmed writes remain recoverable for five minutes.
+- **Navigation:** Dictation, Writing, Dictionary, Models and Privacy stay in the same order at 560 and 700 points. Use the rail to return to Dictation.
+- **Dictation:** Shortcuts and microphone precede speech recognition, Live Preview and the effective writing route. A missing model opens Models without starting a transfer. Setup and Dictation Help offer Practice and Play Sample. The sample uses the local dictionary but skips Writing and microphone access. Returning to Dictation refreshes the route.
+- **Voice input:** Under Setup and help, Try dictation uses the microphone. Start becomes Finish during recording. Show the result and any matching original below that row and scroll them into view. Keep failed drafts above Input. A configured shortcut and Accessibility access enable insertion at the original cursor. Unconfirmed writes remain recoverable for five minutes.
 - **Writing route:** Smart Organization can use local rules. A combined organization and proofreading request needs authorization for both. Explicit translation acts on the dictionary-corrected phrase before the trigger, skipping cleanup. Only the current task text may contain matching local corrections. Providers receive no vocabulary list.
 - **Writing tab:** Independent switches for Smart Organization, English Grammar Proofreading, Explicit Translation + target language selector, plus **Connections** list (Add, Edit, Test, Set Active, Remove).
 - **Dictionary tab:** Enable developer terms, preview imports and manage personal terms.

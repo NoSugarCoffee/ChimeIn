@@ -1,6 +1,6 @@
 use crate::{
     llm::{run_v11_pipeline, PipelineOutput},
-    permissions::{MicAccess, Permissions},
+    permissions::MicAccess,
 };
 use chimein_core::{
     connections::{ConnectionProfile, ConsentFeature, PrivacyConsent},
@@ -177,15 +177,15 @@ pub fn guide_pending(prefs: &mut Preferences, paths: [Option<&std::path::Path>; 
     prefs.onboarding_in_progress
 }
 
-pub fn permission_hint(s: Strings, access: Permissions, bound: bool) -> String {
-    let mic = match access.mic {
+pub fn trial_hint(s: Strings, mic: MicAccess) -> &'static str {
+    match mic {
         MicAccess::Granted => s.pick(
-            "点「开始听写」使用麦克风，结果显示在这里。",
-            "Start Dictation uses your mic and shows text here.",
+            "用麦克风说一句，结果只显示在这里。",
+            "Speak into the mic. The result appears only here.",
         ),
         MicAccess::NotAsked => s.pick(
-            "开始听写时允许使用麦克风，再点一次开始。",
-            "Start Dictation asks for mic access. Allow it, then start again.",
+            "点「开始」并允许使用麦克风，再点一次「开始」。",
+            "Click Start, allow microphone access, then click Start again.",
         ),
         MicAccess::Denied => s.pick(
             "请在系统设置中允许麦克风。",
@@ -199,8 +199,11 @@ pub fn permission_hint(s: Strings, access: Permissions, bound: bool) -> String {
             "请在隐私页重新检查麦克风。",
             "Recheck the microphone in Privacy.",
         ),
-    };
-    let target = match (access.ax, bound) {
+    }
+}
+
+pub fn cross_app_hint(s: Strings, ax: Option<bool>, bound: bool) -> &'static str {
+    match (ax, bound) {
         (Some(true), true) => s.pick(
             "在其他应用的光标处使用快捷键。",
             "Use your shortcut at the cursor in another app.",
@@ -221,8 +224,7 @@ pub fn permission_hint(s: Strings, access: Permissions, bound: bool) -> String {
             "请在隐私页重新检查辅助功能。",
             "Recheck Accessibility in Privacy.",
         ),
-    };
-    format!("{mic} {target}")
+    }
 }
 
 pub fn process(
@@ -429,16 +431,21 @@ mod tests {
 
     #[test]
     fn permission_guidance_distinguishes_voice_and_cross_app_setup() {
-        let mut access = Permissions {
-            mic: MicAccess::NotAsked,
-            ax: Some(false),
-        };
-        assert!(permission_hint(Strings::new(Locale::En), access, false)
-            .contains("shortcut and Accessibility"));
-        access.mic = MicAccess::Denied;
-        assert!(permission_hint(Strings::new(Locale::ZhHans), access, true).contains("系统设置"));
-        access.mic = MicAccess::Granted;
-        access.ax = Some(true);
-        assert!(permission_hint(Strings::new(Locale::En), access, true).contains("cursor"));
+        let en = Strings::new(Locale::En);
+        let zh = Strings::new(Locale::ZhHans);
+        assert_eq!(
+            trial_hint(zh, MicAccess::Granted),
+            "用麦克风说一句，结果只显示在这里。"
+        );
+        assert!(trial_hint(en, MicAccess::NotAsked).contains("Start"));
+        assert!(trial_hint(zh, MicAccess::Denied).contains("系统设置"));
+        assert!(trial_hint(en, MicAccess::Restricted).contains("administrator"));
+        assert!(trial_hint(en, MicAccess::Unknown).contains("Privacy"));
+        assert_eq!(
+            cross_app_hint(zh, Some(true), false),
+            "设置快捷键后即可在其他应用输入。"
+        );
+        assert!(cross_app_hint(en, Some(false), false).contains("shortcut and Accessibility"));
+        assert!(cross_app_hint(en, Some(true), true).contains("cursor"));
     }
 }
