@@ -1,0 +1,24 @@
+scripts/ci-hfs.py
+  s_049f8f517a4d56::t_ccebb58ed1da4a 1-77,84-90
+  s_049f8f517a4d56::t_43e19b61fcff2e 78-83
+scripts/ci-macos-dmg.sh
+  s_049f8f517a4d56::t_732d8c3a983162 27-44,48-53,108-113
+docs/release.md
+  s_049f8f517a4d56::t_732d8c3a983162 92-94
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "edf87f92f216abf1ab1a21cc462ccf7148dc84d7",
+  "prompts": {},
+  "sessions": {
+    "s_049f8f517a4d56": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2d052-42a1-7522-a254-f84b98f1e897",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "NoSugarCoffee <25247325+NoSugarCoffee@users.noreply.github.com>"
+    }
+  }
+}
