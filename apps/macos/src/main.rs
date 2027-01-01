@@ -220,6 +220,7 @@ enum Message {
     Toggle,
     SwitchModel(String),
     ToggleLivePreview,
+    ToggleAutoSpaceCjk,
     SelectMicrophone(Option<String>),
     RefreshMicrophones,
     Shortcut(shortcut_ui::Action),
@@ -544,6 +545,7 @@ fn surface() -> impl IntoElement {
 
     let selected_model = signal(initial_prefs.selected_model_id.clone());
     let live_preview = signal(initial_prefs.live_preview);
+    let auto_space_cjk = signal(initial_prefs.auto_space_cjk);
     let shortcuts = shortcut_ui::Panel::new(&initial_prefs);
     let select_tab = move |target: NavTab| {
         shortcuts.cancel();
@@ -1091,6 +1093,17 @@ fn surface() -> impl IntoElement {
                         }
                     }
                 }
+                Message::ToggleAutoSpaceCjk => {
+                    let next = !prefs.auto_space_cjk;
+                    let saved = prefs_path
+                        .as_deref()
+                        .is_some_and(|p| prefs.save_auto_space_cjk(p, next).is_ok());
+                    if saved {
+                        auto_space_cjk.set(prefs.auto_space_cjk);
+                    } else {
+                        eprintln!("chimein: failed to save auto_space_cjk preference");
+                    }
+                }
                 Message::RefreshMicrophones => {
                     thread::spawn(|| send(Message::MicsUpdated(list_microphones())));
                 }
@@ -1622,6 +1635,7 @@ fn surface() -> impl IntoElement {
                         draft_only,
                     } => {
                         let writing_cfg = prefs.writing.clone();
+                        let auto_space = prefs.auto_space_cjk;
                         let dict_snap = dict.clone();
                         let conn_snap = conns.active().cloned();
                         let consent_snap = prefs.privacy_consent.clone();
@@ -1632,6 +1646,7 @@ fn surface() -> impl IntoElement {
                                 demo,
                                 &raw_text,
                                 &writing_cfg,
+                                auto_space,
                                 &dict_snap,
                                 conn_snap.as_ref(),
                                 &consent_snap,
@@ -1813,6 +1828,17 @@ fn surface() -> impl IntoElement {
                     move || live_preview.get(),
                     move || active.get() || model_loading.get(),
                     || send(Message::ToggleLivePreview),
+                ),
+            ))
+            .child(divider(pal))
+            .child(row(
+                detail(pal, s.auto_space_cjk_row(), s.auto_space_cjk_hint()),
+                toggle(
+                    pal,
+                    s.auto_space_cjk_row(),
+                    move || auto_space_cjk.get(),
+                    || false,
+                    || send(Message::ToggleAutoSpaceCjk),
                 ),
             ))
             .child(divider(pal))

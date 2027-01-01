@@ -13,6 +13,7 @@ use chimein_core::{
     connections::{ConnectionProfile, ConsentFeature, PrivacyConsent, ProviderKind},
     dictionary::PersonalDictionary,
     processor::TextTask,
+    spacing::apply_cjk_spacing,
     writing::{build_llm_prompts, detect_explicit_translation, LocalRuleOrganizer, WritingConfig},
 };
 use serde_json::{json, Value};
@@ -46,10 +47,31 @@ pub struct TestConnectionResult {
     pub preview: String,
 }
 
+fn finish_output(
+    text: String,
+    original_raw: String,
+    route_used: RouteUsed,
+    auto_space_cjk: bool,
+) -> PipelineOutput {
+    let final_text = if auto_space_cjk {
+        apply_cjk_spacing(&text)
+    } else {
+        text
+    };
+    let changed = final_text != original_raw;
+    PipelineOutput {
+        final_text,
+        original_raw,
+        changed,
+        route_used,
+    }
+}
+
 /// Runs the complete Milestone 1.1 text processing pipeline between ASR final and host delivery.
 pub fn run_v11_pipeline(
     raw_text: &str,
     writing: &WritingConfig,
+    auto_space_cjk: bool,
     dict: &PersonalDictionary,
     active_conn: Option<&ConnectionProfile>,
     consent: &PrivacyConsent,
@@ -58,6 +80,7 @@ pub fn run_v11_pipeline(
     run_v11_pipeline_inner(
         raw_text,
         writing,
+        auto_space_cjk,
         dict,
         active_conn,
         consent,
@@ -66,9 +89,11 @@ pub fn run_v11_pipeline(
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn run_v11_pipeline_inner(
     raw_text: &str,
     writing: &WritingConfig,
+    auto_space_cjk: bool,
     dict: &PersonalDictionary,
     active_conn: Option<&ConnectionProfile>,
     consent: &PrivacyConsent,
@@ -78,6 +103,13 @@ fn run_v11_pipeline_inner(
     let original_raw = raw_text.to_owned();
     let dict_applied = dict.apply(raw_text);
     let dict_changed = dict_applied != original_raw;
+    let passthrough_route = || {
+        if dict_changed {
+            RouteUsed::DictionaryOnly
+        } else {
+            RouteUsed::Raw
+        }
+    };
 
     // Translate the corrected source before any other writing tool.
     if writing.explicit_translation {
@@ -91,16 +123,12 @@ fn run_v11_pipeline_inner(
                 );
                 if authorized {
                     let Ok(key) = fetch_key(&conn.id) else {
-                        return PipelineOutput {
-                            final_text: dict_applied,
+                        return finish_output(
+                            dict_applied,
                             original_raw,
-                            changed: dict_changed,
-                            route_used: if dict_changed {
-                                RouteUsed::DictionaryOnly
-                            } else {
-                                RouteUsed::Raw
-                            },
-                        };
+                            passthrough_route(),
+                            auto_space_cjk,
+                        );
                     };
                     let task = TextTask::Translate {
                         target_lang: writing.translation_target.clone(),
@@ -113,51 +141,38 @@ fn run_v11_pipeline_inner(
                             } else {
                                 RouteUsed::ByokCloud(conn.name.clone())
                             };
-                            return PipelineOutput {
-                                changed: translated != original_raw,
-                                final_text: translated,
-                                original_raw,
-                                route_used: route,
-                            };
+                            return finish_output(translated, original_raw, route, auto_space_cjk);
                         }
                         Ok(_) => {}
                         Err(e) => {
-                            return PipelineOutput {
-                                final_text: dict_applied,
+                            return finish_output(
+                                dict_applied,
                                 original_raw,
-                                changed: dict_changed,
-                                route_used: RouteUsed::FallbackRaw(e.to_string()),
-                            };
+                                RouteUsed::FallbackRaw(e.to_string()),
+                                auto_space_cjk,
+                            );
                         }
                     }
                 }
             }
             // No authorized connection for translation -> stay strictly local/original
-            return PipelineOutput {
-                final_text: dict_applied,
+            return finish_output(
+                dict_applied,
                 original_raw,
-                changed: dict_changed,
-                route_used: if dict_changed {
-                    RouteUsed::DictionaryOnly
-                } else {
-                    RouteUsed::Raw
-                },
-            };
+                passthrough_route(),
+                auto_space_cjk,
+            );
         }
     }
 
     // 2. Smart Organization and/or English Proofreading
     if !writing.smart_organization && !writing.english_proofread {
-        return PipelineOutput {
-            final_text: dict_applied,
+        return finish_output(
+            dict_applied,
             original_raw,
-            changed: dict_changed,
-            route_used: if dict_changed {
-                RouteUsed::DictionaryOnly
-            } else {
-                RouteUsed::Raw
-            },
-        };
+            passthrough_route(),
+            auto_space_cjk,
+        );
     }
 
     // Determine whether an authorized LLM connection can handle the requested mode(s)
@@ -179,16 +194,12 @@ fn run_v11_pipeline_inner(
 
         if org_ok && en_ok {
             let Ok(key) = fetch_key(&conn.id) else {
-                return PipelineOutput {
-                    final_text: dict_applied,
+                return finish_output(
+                    dict_applied,
                     original_raw,
-                    changed: dict_changed,
-                    route_used: if dict_changed {
-                        RouteUsed::DictionaryOnly
-                    } else {
-                        RouteUsed::Raw
-                    },
-                };
+                    passthrough_route(),
+                    auto_space_cjk,
+                );
             };
             let (task, also_en) = if writing.smart_organization {
                 (TextTask::Organize, writing.english_proofread)
@@ -202,31 +213,26 @@ fn run_v11_pipeline_inner(
                     } else {
                         RouteUsed::ByokCloud(conn.name.clone())
                     };
-                    return PipelineOutput {
-                        changed: edited != original_raw,
-                        final_text: edited,
-                        original_raw,
-                        route_used: route,
-                    };
+                    return finish_output(edited, original_raw, route, auto_space_cjk);
                 }
                 Ok(_) => {}
                 Err(e) => {
                     // Fallback locally if Smart Organization is enabled, else untouched raw
                     if writing.smart_organization {
                         let local = LocalRuleOrganizer::organize(&dict_applied);
-                        return PipelineOutput {
-                            changed: local != original_raw,
-                            final_text: local,
+                        return finish_output(
+                            local,
                             original_raw,
-                            route_used: RouteUsed::FallbackRaw(e.to_string()),
-                        };
+                            RouteUsed::FallbackRaw(e.to_string()),
+                            auto_space_cjk,
+                        );
                     }
-                    return PipelineOutput {
-                        final_text: dict_applied,
+                    return finish_output(
+                        dict_applied,
                         original_raw,
-                        changed: dict_changed,
-                        route_used: RouteUsed::FallbackRaw(e.to_string()),
-                    };
+                        RouteUsed::FallbackRaw(e.to_string()),
+                        auto_space_cjk,
+                    );
                 }
             }
         }
@@ -235,25 +241,20 @@ fn run_v11_pipeline_inner(
     // Offline fallback: deterministic Smart Organization runs locally without any LLM
     if writing.smart_organization {
         let organized = LocalRuleOrganizer::organize(&dict_applied);
-        let changed = organized != original_raw;
-        return PipelineOutput {
-            final_text: organized,
+        return finish_output(
+            organized,
             original_raw,
-            changed,
-            route_used: RouteUsed::LocalRules,
-        };
+            RouteUsed::LocalRules,
+            auto_space_cjk,
+        );
     }
 
-    PipelineOutput {
-        final_text: dict_applied,
+    finish_output(
+        dict_applied,
         original_raw,
-        changed: dict_changed,
-        route_used: if dict_changed {
-            RouteUsed::DictionaryOnly
-        } else {
-            RouteUsed::Raw
-        },
-    }
+        passthrough_route(),
+        auto_space_cjk,
+    )
 }
 
 fn is_authorized_checked(
@@ -548,6 +549,7 @@ mod tests {
         let out_no_consent = run_v11_pipeline_inner(
             "明天三点确认一下 API，翻译一下。",
             &writing,
+            true,
             &dict,
             Some(&conn),
             &consent,
@@ -569,6 +571,7 @@ mod tests {
         let org_out = run_v11_pipeline_inner(
             "嗯，明天三点，不，四点开会。",
             &writing,
+            true,
             &dict,
             Some(&conn),
             &consent,
@@ -587,6 +590,7 @@ mod tests {
         let trans_out = run_v11_pipeline_inner(
             "明天三点确认一下 API，翻译一下。",
             &writing,
+            true,
             &dict,
             Some(&conn),
             &consent,
@@ -603,6 +607,7 @@ mod tests {
         let blocked = run_v11_pipeline_inner(
             "明天三点确认一下 API，翻译一下。",
             &writing,
+            true,
             &dict,
             Some(&conn),
             &consent,
@@ -657,6 +662,7 @@ mod tests {
         let out = run_v11_pipeline_inner(
             "保留原文，翻译一下",
             &writing,
+            true,
             &PersonalDictionary::default(),
             Some(&err_conn),
             &consent,
@@ -678,9 +684,15 @@ mod tests {
         };
         let raw = "嗯，Lisa and LisaJane";
         let run = |dict: &PersonalDictionary| {
-            run_v11_pipeline(raw, &writing, dict, None, &PrivacyConsent::default(), |_| {
-                panic!("offline processing requested a key")
-            })
+            run_v11_pipeline(
+                raw,
+                &writing,
+                true,
+                dict,
+                None,
+                &PrivacyConsent::default(),
+                |_| panic!("offline processing requested a key"),
+            )
         };
         let edited = run(&dict);
         assert_eq!(edited.original_raw, raw);
@@ -689,6 +701,109 @@ mod tests {
         assert_eq!(edited.final_text, "Cedar and LisaJane");
         assert!(dict.remove("1"));
         assert_eq!(run(&dict).final_text, "Lisa and LisaJane");
+    }
+
+    #[test]
+    fn auto_space_cjk_applies_offline_with_dictionary_local_rules_and_llm_output() {
+        let mut dict = PersonalDictionary::default();
+        dict.developer_enabled = true;
+
+        // 1. Ordinary offline dictation (Smart Organization OFF) + dictionary
+        let raw = "用克劳德代码核对20条API日志";
+        let spaced = run_v11_pipeline(
+            raw,
+            &WritingConfig::default(),
+            true,
+            &dict,
+            None,
+            &PrivacyConsent::default(),
+            |_| panic!("unexpected key lookup"),
+        );
+        assert_eq!(spaced.final_text, "用 Claude Code 核对 20 条 API 日志");
+        assert_eq!(spaced.original_raw, raw);
+        assert!(spaced.changed);
+
+        // Toggle OFF preserves dictionary-only output without adding CJK spaces
+        let unspaced = run_v11_pipeline(
+            raw,
+            &WritingConfig::default(),
+            false,
+            &dict,
+            None,
+            &PrivacyConsent::default(),
+            |_| panic!("unexpected key lookup"),
+        );
+        assert_eq!(unspaced.final_text, "用Claude Code核对20条API日志");
+
+        // Toggle OFF with no dictionary preserves raw verbatim
+        let verbatim = run_v11_pipeline(
+            "明天3点核对API",
+            &WritingConfig::default(),
+            false,
+            &PersonalDictionary::default(),
+            None,
+            &PrivacyConsent::default(),
+            |_| panic!("unexpected key lookup"),
+        );
+        assert_eq!(verbatim.final_text, "明天3点核对API");
+        assert!(!verbatim.changed);
+
+        // 2. Offline Smart Organization (LocalRuleOrganizer) + auto-spacing
+        let org_cfg = WritingConfig {
+            smart_organization: true,
+            ..Default::default()
+        };
+        let org_spaced = run_v11_pipeline(
+            "嗯，明天3点，不，4点核对API。",
+            &org_cfg,
+            true,
+            &PersonalDictionary::default(),
+            None,
+            &PrivacyConsent::default(),
+            |_| panic!("unexpected key lookup"),
+        );
+        assert_eq!(org_spaced.final_text, "明天 4 点核对 API。");
+
+        // 3. LLM output that omits spaces still gets spaced when toggle is ON
+        let resp = json!({
+            "choices": [{
+                "message": { "content": "明天3点核对API" }
+            }]
+        })
+        .to_string();
+        let (base_url, _, _) = start_mock_server(200, resp);
+        let conn = ConnectionProfile {
+            id: "mock-space".into(),
+            name: "Mock".into(),
+            kind: ProviderKind::OpenAiCompatible,
+            base_url,
+            model: "editor".into(),
+        };
+        let mut consent = PrivacyConsent::default();
+        consent.set_feature_consent(ConsentFeature::Organize, true, &conn);
+        let llm_spaced = run_v11_pipeline_inner(
+            "嗯，明天3点核对API",
+            &org_cfg,
+            true,
+            &PersonalDictionary::default(),
+            Some(&conn),
+            &consent,
+            |_| Ok(Some("sk-test".into())),
+            true,
+        );
+        assert_eq!(llm_spaced.final_text, "明天 3 点核对 API");
+
+        let llm_unspaced = run_v11_pipeline_inner(
+            "嗯，明天3点核对API",
+            &org_cfg,
+            false,
+            &PersonalDictionary::default(),
+            Some(&conn),
+            &consent,
+            |_| Ok(Some("sk-test".into())),
+            true,
+        );
+        assert_eq!(llm_unspaced.final_text, "明天3点核对API");
     }
 }
 
