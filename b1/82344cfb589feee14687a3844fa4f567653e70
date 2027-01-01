@@ -1,0 +1,21 @@
+docs/linux-ci.md
+  s_dab3e580e9627f::t_8ea0f86f9ca5a8 7-13,19,21,25,38,50
+.github/workflows/ci.yml
+  s_dab3e580e9627f::t_8ea0f86f9ca5a8 21,25,57-64
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "b182344cfb589feee14687a3844fa4f567653e70",
+  "prompts": {},
+  "sessions": {
+    "s_dab3e580e9627f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2cfc2-ffb8-7e10-94a3-139bdf718ceb",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "NoSugarCoffee <25247325+NoSugarCoffee@users.noreply.github.com>"
+    }
+  }
+}
