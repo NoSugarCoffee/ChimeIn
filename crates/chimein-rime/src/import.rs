@@ -883,35 +883,35 @@ fn finish_staged_import(
         overlay_relatives.push(file.relative.clone());
     }
 
-    let schema_id = detect_schema_id(&staging, &overlay_relatives);
+    let schema_id = detect_schema_id(staging, &overlay_relatives);
     if !has_imported_schema(&overlay_relatives) {
-        if let Some(dict_name) = imported_dict_name(&staging, &overlay_relatives) {
+        if let Some(dict_name) = imported_dict_name(staging, &overlay_relatives) {
             if dict_name != "pinyin_simp" {
-                overlay_relatives.push(write_dictionary_patch(&staging, &dict_name)?);
+                overlay_relatives.push(write_dictionary_patch(staging, &dict_name)?);
             }
         }
     } else if schema_id != DEFAULT_SCHEMA_ID && !has_default_custom(&overlay_relatives) {
-        overlay_relatives.push(write_schema_list_patch(&staging, &schema_id)?);
+        overlay_relatives.push(write_schema_list_patch(staging, &schema_id)?);
     }
 
     if let Err(err) = probe_overlay(
         &config.shared_data_dir,
-        &staging,
+        staging,
         &overlay_relatives,
         &schema_id,
     ) {
-        let _ = remove_dir_if_exists(&staging);
+        let _ = remove_dir_if_exists(staging);
         return Err(err);
     }
 
-    let display_name = display_name_for(source, &files);
+    let display_name = display_name_for(source, files);
     let overlay_files: Vec<String> = overlay_relatives
         .iter()
         .map(|path| path.to_string_lossy().replace('\\', "/"))
         .collect();
     let previous = match fs::symlink_metadata(config.import_dir()) {
         Ok(meta) if meta.file_type().is_symlink() || !meta.is_dir() => {
-            let _ = remove_dir_if_exists(&staging);
+            let _ = remove_dir_if_exists(staging);
             return Err(dict_error(DictionaryMessage::new(
                 "当前导入目录不是可替换的本地词库目录。",
                 "The current import path is not a replaceable local dictionary directory.",
@@ -923,7 +923,7 @@ fn finish_staged_import(
                 // A missing or corrupt manifest cannot stay active. Clear that
                 // broken overlay so this validated replacement can repair it.
                 if let Err(err) = restore_after_failure(config) {
-                    let _ = remove_dir_if_exists(&staging);
+                    let _ = remove_dir_if_exists(staging);
                     return Err(err);
                 }
                 None
@@ -931,7 +931,7 @@ fn finish_staged_import(
         },
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
         Err(err) => {
-            let _ = remove_dir_if_exists(&staging);
+            let _ = remove_dir_if_exists(staging);
             return Err(err).context("cannot inspect the current import directory");
         }
     };
@@ -944,11 +944,11 @@ fn finish_staged_import(
             .map(|item| item.preserved_files.clone())
             .unwrap_or_default(),
     };
-    write_manifest(&staging, &manifest)?;
+    write_manifest(staging, &manifest)?;
 
     let backup = config.user_data_dir.join(BACKUP_DIR_NAME);
-    if let Err(err) = atomic_replace_dir(&staging, &config.import_dir(), &backup) {
-        let _ = remove_dir_if_exists(&staging);
+    if let Err(err) = atomic_replace_dir(staging, &config.import_dir(), &backup) {
+        let _ = remove_dir_if_exists(staging);
         return Err(err);
     }
 
