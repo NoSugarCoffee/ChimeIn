@@ -205,6 +205,14 @@ import Carbon
     precondition(!accepts(prompt, marks, text + marks, delta: 1))
     precondition(!accepts(prompt, marks, text + text + marks))
 
+    // Empty web composer placeholder cleared on insert (e.g. Orca "Ask anything, @ or /")
+    let orcaPlaceholder = "Ask anything, @ or /"
+    precondition(accepts("", orcaPlaceholder, text))
+    precondition(accepts("", orcaPlaceholder, text + "\n"))
+    precondition(!accepts("", orcaPlaceholder, text, web: false))
+    precondition(!accepts("", orcaPlaceholder, orcaPlaceholder))
+    precondition(!accepts("", orcaPlaceholder, text + "extra"))
+
     for bad in ["", "hello\r", "提交\n", "Tab\t", "\u{1b}", String(repeating: "x", count: 8193)] {
       precondition(WebText(bad) == nil)
     }
