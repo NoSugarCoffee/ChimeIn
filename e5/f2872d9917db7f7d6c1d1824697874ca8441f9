@@ -1,0 +1,23 @@
+.github/workflows/ci.yml
+  s_cab4e734736f15::t_a21f058df2ce34 1-129
+crates/chimein-core/src/connections.rs
+  s_cab4e734736f15::t_6283c068b2dc08 207-213
+scripts/check-verify-skill.py
+  s_cab4e734736f15::t_552963dcf85081 1-99
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "e5f2872d9917db7f7d6c1d1824697874ca8441f9",
+  "prompts": {},
+  "sessions": {
+    "s_cab4e734736f15": {
+      "agent_id": {
+        "tool": "grok",
+        "id": "0af43bef-d217-420c-86cf-bf266efff289",
+        "model": "unknown"
+      },
+      "human_author": "NoSugarCoffee <25247325+NoSugarCoffee@users.noreply.github.com>"
+    }
+  }
+}
