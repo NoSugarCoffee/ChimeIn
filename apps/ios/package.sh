@@ -38,6 +38,10 @@ fi
 }
 export IPHONEOS_DEPLOYMENT_TARGET=18.0 CMAKE_POLICY_VERSION_MINIMUM=3.5
 export TRANSCRIBE_CMAKE_ARGS="-DGGML_NATIVE=OFF -DCMAKE_OSX_DEPLOYMENT_TARGET=18.0"
+./prepare-librime-ios.sh "$sdk"
+rime_lib="$PWD/vendor/librime-ios/$sdk/lib"
+[[ -f "$rime_lib/librime.a" ]] || { echo "Missing iOS librime static library at $rime_lib" >&2; exit 1; }
+export CHIMEIN_RIME_IOS_LIB_DIR="$rime_lib"
 cargo build --release --locked --target "$target" --no-default-features --features keyboard
 rm -rf "$app"
 keyboard="$app/PlugIns/Keyboard.appex"
@@ -52,6 +56,12 @@ for key in CFBundleShortVersionString CFBundleVersion; do
 done
 cp Info.plist "$app"
 cp -R zh-Hans.lproj "$app"
+mkdir -p "$app/rime"
+cp ../../crates/chimein-rime/data/default.yaml \
+   ../../crates/chimein-rime/data/chimein_pinyin.schema.yaml \
+   ../../crates/chimein-rime/data/pinyin_simp.dict.yaml \
+   "$app/rime/"
+echo "e341598343a0f0f2035bb1aafc34a7f3bb7887deeecb3f60796262aaa2983e6b  $app/rime/pinyin_simp.dict.yaml" | shasum -a 256 -c -
 cp ../../assets/brand/chimein-icon-512.png "$app/Icon.png"
 for scale in 2 3; do
     sips -Z "$((scale*60))" "$app/Icon.png" --out "$app/AppIcon60x60@${scale}x.png" >/dev/null
@@ -93,8 +103,11 @@ sign_bundle() {
 }
 prepare_bundle "$keyboard"
 xcrun --sdk "$sdk" clang -fapplication-extension "${linker[@]}" -target "arm64-apple-ios${IPHONEOS_DEPLOYMENT_TARGET}$suffix" \
-    -Wl,-e,_keyboard_main "target/$target/release/libchimein_ios.a" -framework UIKit -framework Foundation \
-    -framework CoreFoundation -framework CoreGraphics -framework QuartzCore -liconv -o "$keyboard/Keyboard"
+    -Wl,-e,_keyboard_main "target/$target/release/libchimein_ios.a" \
+    "$rime_lib/librime.a" "$rime_lib/libopencc.a" "$rime_lib/libmarisa.a" \
+    "$rime_lib/libleveldb.a" "$rime_lib/libyaml-cpp.a" "$rime_lib/libboost_regex.a" \
+    -framework UIKit -framework Foundation \
+    -framework CoreFoundation -framework CoreGraphics -framework QuartzCore -lc++ -liconv -o "$keyboard/Keyboard"
 cargo build --release --locked --target "$target"
 echo '["AppIntent","AudioRecordingIntent","LiveActivityIntent","SystemIntent","AppIntents.AppIntent"]' > "$out/protocols.json"
 triple="arm64-apple-ios${IPHONEOS_DEPLOYMENT_TARGET}$suffix"
@@ -122,16 +135,14 @@ xcrun --sdk "$sdk" swiftc -O "${linker[@]}" -target "arm64-apple-ios${IPHONEOS_D
     -sdk "$(xcrun --sdk "$sdk" --show-sdk-path)" -module-name ChimeIn "${intent_flags[@]}" \
     -emit-const-values-path "$out/ChimeIn.swiftconstvalues" Control/Intents.swift \
     -import-objc-header Bridge.h main.swift \
-    "target/$target/release/libchimein_ios.a" -lc++ -liconv -framework Accelerate \
+    "target/$target/release/libchimein_ios.a" \
+    "$rime_lib/librime.a" "$rime_lib/libopencc.a" "$rime_lib/libmarisa.a" \
+    "$rime_lib/libleveldb.a" "$rime_lib/libyaml-cpp.a" "$rime_lib/libboost_regex.a" \
+    -lc++ -liconv -framework Accelerate \
     -framework UIKit -framework AVFAudio -framework AudioToolbox -framework Network -framework CoreTelephony -framework ImageIO -framework CoreText \
     -framework IOSurface -framework QuartzCore -framework CoreGraphics \
     -o "$app/ChimeIn"
 metadata ChimeIn "$app"
-model=Qwen3-ASR-0.6B-Q8_0.gguf
-cache="$HOME/.cache/huggingface/hub/models--handy-computer--Qwen3-ASR-0.6B-gguf"
-source_model="${MODEL:-$cache/snapshots/e4e16599b900eb0cb36e524514756bb92eb092b7/$model}"
-cp -cL "$source_model" "$app/$model" || cp -L "$source_model" "$app/$model"
-echo "f081b2d5e23bd669d92cc331d722a8a0681943b8e6f34b48996fd5c319b5acd8  $app/$model" | shasum -a 256 -c -
 if [[ "${SAMPLES:-0}" == 1 ]]; then
     say -v Tingting -o "$out/Chinese.aiff" '今天下午三点，我们一起去公园散步。'
     say -v Tingting -o "$out/Mixed.aiff" '请 Lisa 确认一下 API 的版本。'

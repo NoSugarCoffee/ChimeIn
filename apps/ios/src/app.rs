@@ -6,6 +6,28 @@ use std::{
     sync::{mpsc, Mutex, OnceLock},
     thread,
 };
+
+static DEPLOY_ERROR: Mutex<Option<String>> = Mutex::new(None);
+
+fn set_deploy_error(error: Option<String>) {
+    *DEPLOY_ERROR.lock().unwrap_or_else(|e| e.into_inner()) = error;
+}
+
+fn deploy_error() -> Option<String> {
+    DEPLOY_ERROR
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+}
+
+fn prepare_host() {
+    let result = crate::models::live_root().and_then(|root| {
+        let bundle = crate::deploy::bundle_rime_dir()?;
+        crate::deploy::prepare_group(&root, &bundle)
+    });
+    set_deploy_error(result.err().map(|err| err.to_string()));
+}
+
 use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
 
 use crate::recording;
@@ -54,6 +76,7 @@ pub(super) enum Event {
 
 enum Work {
     Load,
+    Download,
     Decode(Vec<f32>),
 }
 
@@ -108,6 +131,28 @@ fn worker(rx: mpsc::Receiver<Work>) {
                     Phase::Missing
                 }));
             }
+            Work::Download => {
+                send(Event::State(Phase::Downloading));
+                let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+                let downloaded = crate::models::live_root().and_then(|root| {
+                    crate::download::ensure_default_model(&root, &cancel, |_, _| {})
+                });
+                if downloaded.is_err() {
+                    send(Event::State(Phase::Missing));
+                    continue;
+                }
+                let ready = with_model(|_| Ok(())).is_ok();
+                if ready {
+                    if let Ok(root) = crate::models::live_root() {
+                        let _ = crate::deploy::refresh_handshake(&root);
+                    }
+                }
+                send(Event::State(if ready {
+                    Phase::Ready
+                } else {
+                    Phase::Missing
+                }));
+            }
             Work::Decode(pcm) => {
                 let result = decode(&pcm);
                 if verify {
@@ -136,6 +181,7 @@ fn worker(rx: mpsc::Receiver<Work>) {
 
 #[no_mangle]
 extern "C" fn launch_chimein() {
+    prepare_host();
     run_app(
         AppSource::Rust(Root::of::<Dictation>()),
         AppOptions::default(),
@@ -150,15 +196,31 @@ fn tr(zh: &'static str, en: &'static str) -> &'static str {
     }
 }
 
+fn keyboard_voice_pending() -> bool {
+    crate::group::shared_root()
+        .ok()
+        .and_then(|root| crate::ipc::Bus::open(&root).ok())
+        .and_then(|bus| bus.read_voice().ok().flatten())
+        .is_some_and(|message| {
+            message.kind == crate::ipc::VoiceKind::Request
+                && message.status == crate::ipc::VoiceStatus::Pending
+                && crate::ipc::voice_is_fresh(&message)
+        })
+}
+
 fn status(phase: Phase) -> &'static str {
     match phase {
         Phase::Loading => tr(
             "正在校验并加载本机模型…",
             "Checking and loading the local model…",
         ),
+        Phase::Downloading => tr(
+            "正在按目录下载并校验本机语音模型…",
+            "Downloading and verifying the local speech model…",
+        ),
         Phase::Missing => tr(
-            "本机模型缺失、损坏或无法加载。请重试，仍失败时重新安装含模型的应用。",
-            "Local model unavailable. Retry or reinstall the app with its model.",
+            "尚未安装本机语音模型。点按下载默认模型。离线打字仍可立即使用。",
+            "No local speech model yet. Tap to download the default model. Offline typing stays available.",
         ),
         Phase::Ready => tr(
             "点按开始，允许麦克风后说话。说完点停止。",
@@ -214,13 +276,18 @@ fn status(phase: Phase) -> &'static str {
 }
 
 fn label(phase: Phase, has_text: bool) -> &'static str {
+    if deploy_error().is_some() && !phase.busy() {
+        return tr("重试部署", "Retry setup");
+    }
     match phase {
         Phase::Loading => tr("准备中", "Loading"),
+        Phase::Downloading => tr("下载中", "Downloading"),
         Phase::Processing => tr("转写中", "Transcribing"),
         Phase::Starting => tr("启动中", "Starting"),
         Phase::Listening => tr("停止录音", "Stop"),
         Phase::Ready if has_text => tr("录下一句", "Next sentence"),
         Phase::Ready => tr("开始录音", "Start"),
+        Phase::Missing => tr("下载模型", "Download model"),
         _ => tr("重试", "Retry"),
     }
 }
@@ -244,6 +311,7 @@ fn Dictation() -> impl IntoElement {
     let draft = signal(String::new());
     let copied = signal(false);
     let shared = signal(recording::remaining());
+    let voice_request = signal(keyboard_voice_pending());
     // A control may have published since the last countdown refresh.
     let revoke = move || shared.set(recording::offer(None));
     spawn(async move {
@@ -252,6 +320,7 @@ fn Dictation() -> impl IntoElement {
             if shared.get_untracked() >= 0 {
                 shared.set(recording::remaining());
             }
+            voice_request.set(keyboard_voice_pending());
         }
     });
     let (tx, mut rx) = unbounded_channel();
@@ -262,23 +331,34 @@ fn Dictation() -> impl IntoElement {
     spawn(async move {
         while let Some(event) = rx.recv().await {
             match event {
-                Event::Tap => match phase.get_untracked().action() {
-                    Action::Wait => (),
-                    Action::Load => {
+                Event::Tap => {
+                    if crate::dictation::setup_retry_blocks_action(
+                        phase.get_untracked(),
+                        deploy_error().is_some(),
+                    ) {
+                        prepare_host();
                         phase.set(Phase::Loading);
                         let _ = jobs.send(Work::Load);
+                        continue;
                     }
-                    Action::Start => {
-                        revoke();
-                        dismiss_keyboard();
-                        phase.set(Phase::Starting);
-                        recording::begin();
+                    match phase.get_untracked().action() {
+                        Action::Wait => (),
+                        Action::Load => {
+                            phase.set(Phase::Downloading);
+                            let _ = jobs.send(Work::Download);
+                        }
+                        Action::Start => {
+                            revoke();
+                            dismiss_keyboard();
+                            phase.set(Phase::Starting);
+                            recording::begin();
+                        }
+                        Action::Stop => {
+                            phase.set(Phase::Processing);
+                            recording::stop();
+                        }
                     }
-                    Action::Stop => {
-                        phase.set(Phase::Processing);
-                        recording::stop();
-                    }
-                },
+                }
                 Event::State(next) => phase.set(next),
                 Event::OfferChanged => shared.set(recording::remaining()),
                 Event::Audio(pcm) => {
@@ -488,10 +568,56 @@ fn Dictation() -> impl IntoElement {
                     .font_weight(FontWeight::SEMIBOLD),
                 ),
         )
-        .child(text(move || status(phase.get())).text_color(move || {
+        .child(
+            text(|| {
+                tr(
+                    "键盘完全访问仅用于与本机 App Group 通信。音频永不离开这台 iPhone，键盘扩展不发起网络请求。",
+                    "Full Access is only for local App Group IPC with this app. Audio never leaves this iPhone, and the keyboard makes no network requests.",
+                )
+            })
+            .text_color(muted)
+            .text_size(px(13.)),
+        )
+        .child(when(
+            move || voice_request.get(),
+            || {
+                text(|| {
+                    tr(
+                        "键盘已请求听写。请录音，然后点「提供给键盘」分享结果。",
+                        "The keyboard requested dictation. Record, then tap Share with keyboard.",
+                    )
+                })
+                .text_color(muted)
+                .text_size(px(13.))
+            },
+        ))
+        .child(
+            text(|| {
+                crate::models::catalog()
+                    .into_iter()
+                    .map(|item| format!("{} · {}", item.name_en, item.size))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            })
+            .text_color(muted)
+            .text_size(px(13.)),
+        )
+        .child(text(move || {
+            if let Some(error) = deploy_error() {
+                format!(
+                    "{} {error}",
+                    tr(
+                        "打字词典部署失败，点按重试。",
+                        "Typing dictionary deployment failed. Tap to retry.",
+                    )
+                )
+            } else {
+                status(phase.get()).to_owned()
+            }
+        }).text_color(move || {
             if matches!(
                 phase.get(),
-                Phase::Ready | Phase::Loading | Phase::Processing | Phase::Starting
+                Phase::Ready | Phase::Loading | Phase::Processing | Phase::Starting | Phase::Downloading
             ) {
                 muted()
             } else if listening() {
@@ -506,7 +632,7 @@ fn Dictation() -> impl IntoElement {
                 .rounded_full()
                 .justify_center()
                 .items_center()
-                .disabled(move || phase.get().action() == Action::Wait)
+                .disabled(move || phase.get().action() == Action::Wait && deploy_error().is_none())
                 .disabled_style(|s| s.opacity(0.65))
                 .active(|s| s.opacity(0.8))
                 .on_press(|| send(Event::Tap))
