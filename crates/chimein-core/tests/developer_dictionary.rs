@@ -2,6 +2,7 @@ use chimein_core::dictionary::{
     PersonalDictionary as Dict, RowStatus::*, DEVELOPER_TSV, MAX_ALIASES, MAX_CHARS, MAX_ENTRIES,
     MAX_FILE_BYTES,
 };
+use std::collections::HashSet;
 use std::fs;
 
 #[test]
@@ -32,14 +33,17 @@ fn legacy_restart_priority_and_atomic_failure() {
 fn pack_and_import_use_same_original_spelling_rules() {
     let mut d = Dict::default();
     let p = d.preview(DEVELOPER_TSV.as_bytes()).unwrap();
-    assert_eq!(p.count(New), 40);
+    assert_eq!(p.count(New), 277);
+    assert_eq!(p.count(Duplicate), 0);
+    assert_eq!(p.count(Conflict), 0);
+    assert_eq!(p.count(Invalid), 0);
     assert_eq!(
         p.merged
             .entries
             .iter()
             .map(|e| e.aliases.len())
             .sum::<usize>(),
-        19
+        155
     );
     let raw="请用克劳德代码和claudecode看git hub与vsCode的rust api，别改Google Cloud Code、cloud code、capital、my_api。";
     let expected="请用Claude Code和Claude Code看GitHub与VS Code的Rust API，别改Google Cloud Code、cloud code、capital、my_api。";
@@ -57,6 +61,192 @@ fn pack_and_import_use_same_original_spelling_rules() {
     assert_eq!(d.apply("ClaudeCode"), "Claude Code");
     d.developer_enabled = false;
     assert_eq!(d.apply("code rust"), "Custom rust");
+}
+
+#[test]
+fn expanded_developer_pack_hits_all_four_domains() {
+    let d = Dict {
+        developer_enabled: true,
+        ..Default::default()
+    };
+
+    // 1. AI / LLM & Speech
+    assert_eq!(
+        d.apply("用 claude、gemini、cursor 和 deep seek 跑 mcp 与 rag，本地用 ollama、v llm、lora、gguf、mlx、fun asr、qwen 3 asr、hugging face 和 lang chain 做 finetune。"),
+        "用 Claude、Gemini、Cursor 和 DeepSeek 跑 MCP 与 RAG，本地用 Ollama、vLLM、LoRA、GGUF、MLX、FunASR、Qwen3-ASR、Hugging Face 和 LangChain 做 fine-tune。"
+    );
+
+    // 2. Programming Languages & Frameworks
+    assert_eq!(
+        d.apply("后端用 rust、clippy、tokio、axum、golang 和 python，前端用 泰普斯克里普特、next js、vue、vite、tailwind css 和 wasm，数据层用 py torch、num py、g rpc、graph ql 和 web socket。"),
+        "后端用 Rust、Clippy、Tokio、Axum、Golang 和 Python，前端用 TypeScript、Next.js、Vue、Vite、Tailwind CSS 和 Wasm，数据层用 PyTorch、NumPy、gRPC、GraphQL 和 WebSocket。"
+    );
+
+    // 3. Cloud-Native / DevOps / Git / CI / Databases / Protocols
+    assert_eq!(
+        d.apply("在 git lab 开 merge request，建一个 work tree 后 cherry pick，ci cd 构建 docker file 部署到 库伯内提斯 和 k 8 s，监控用 prometheus、grafana、click house、postgres sql、redis、kafka、nginx、o auth、jwt、ssh、toml 和 web hook。"),
+        "在 GitLab 开 Merge Request，建一个 worktree 后 cherry-pick，CI/CD 构建 Dockerfile 部署到 Kubernetes 和 K8s，监控用 Prometheus、Grafana、ClickHouse、PostgreSQL、Redis、Kafka、Nginx、OAuth、JWT、SSH、TOML 和 webhook。"
+    );
+
+    // 4. Apple / Cross-Platform Development
+    assert_eq!(
+        d.apply("在 apple silicon 的 mac os 上用 x-code 编译 ios 的 swift ui、app kit、ui kit、core audio、keychain、ns panel、imk 和 xc framework，打包 dmg 或上传 test flight 和 appstore，检查 bundleid。"),
+        "在 Apple Silicon 的 macOS 上用 Xcode 编译 iOS 的 SwiftUI、AppKit、UIKit、CoreAudio、Keychain、NSPanel、IMK 和 XCFramework，打包 DMG 或上传 TestFlight 和 App Store，检查 Bundle ID。"
+    );
+}
+
+#[test]
+fn expanded_developer_pack_avoids_false_positives_on_everyday_speech() {
+    let d = Dict {
+        developer_enabled: true,
+        ..Default::default()
+    };
+
+    let safe_sentences = [
+        // Everyday Chinese including person names and Chinese product names
+        "今天下午我们一起去吃火锅，顺便聊聊周末安排。",
+        "克劳德·莫奈是法国印象派画家，不是编程工具。",
+        "通义千问的中文回答非常自然，不需要强制改成英文。",
+        "明天开会前请确认会议室和投影仪都准备好了。",
+        // Everyday English words that must NEVER be mangled by short or overly broad aliases
+        "Let's go home after Mr. Zhang finishes his prompt reply.",
+        "Please contact the travel agent with a token of thanks.",
+        "We will commit to the plan and squash any remaining issues.",
+        "A, B, and C make up the core team for this quarter.",
+        "Open the windows before checking the spring schedule.",
+        "This design looks much prettier than the old flask layout.",
+        "Run cargo test and check example.net plus utf8mb4 encoding.",
+        "Preserve capital, my_api, cloud code, abc++, and sonnet or haiku.",
+        "Please do not touch ai, pr, mr, go, ci, cd, gui, tui, or bun.",
+        "We need a fast API and an open API for the public portal.",
+        "The fence is made of metal and the current is swift.",
+        "Please brew a cup of java before you react to the news.",
+        "metal, swift, java, and react stay ordinary words in this sentence.",
+    ];
+
+    for sentence in safe_sentences {
+        assert_eq!(
+            d.apply(sentence),
+            sentence,
+            "Unexpected modification for everyday sentence: {sentence}"
+        );
+    }
+}
+
+#[test]
+fn bundled_developer_pack_enforces_hygiene_and_safety_invariants() {
+    let terms = Dict::developer_terms();
+    assert!(terms.len() <= MAX_ENTRIES);
+
+    // Terms that must never appear as standalone forms because they collide with
+    // common English prose, honorifics, or Chinese Pinyin syllables.
+    let forbidden: HashSet<&str> = [
+        "go",
+        "pr",
+        "mr",
+        "ai",
+        "ci",
+        "cd",
+        "ui",
+        "os",
+        "gui",
+        "tui",
+        "bun",
+        "rest",
+        "agent",
+        "prompt",
+        "token",
+        "commit",
+        "squash",
+        "rebase",
+        "cargo",
+        "windows",
+        "spring",
+        "prettier",
+        "sonnet",
+        "opus",
+        "haiku",
+        "克劳德",
+        "千问",
+        "metal",
+        "swift",
+        "java",
+        "react",
+    ]
+    .into_iter()
+    .collect();
+
+    let mut seen_forms = HashSet::new();
+    for entry in terms {
+        assert!(
+            !entry.preferred.starts_with('.'),
+            "Leading dot breaks word boundaries: {}",
+            entry.preferred
+        );
+        let pref_lower = entry.preferred.to_lowercase();
+        assert!(
+            entry.preferred.chars().count() >= 3,
+            "Short term risks false positives: {}",
+            entry.preferred
+        );
+        assert!(
+            !forbidden.contains(pref_lower.as_str()),
+            "Forbidden ambiguous term in pack: {}",
+            entry.preferred
+        );
+        assert!(
+            seen_forms.insert(pref_lower.clone()),
+            "Duplicate form across entries: {}",
+            entry.preferred
+        );
+        for alias in &entry.aliases {
+            assert!(
+                !alias.starts_with('.'),
+                "Leading dot alias breaks word boundaries: {alias}"
+            );
+            let alias_lower = alias.to_lowercase();
+            assert_ne!(
+                alias_lower, pref_lower,
+                "Redundant case-only alias `{alias}` for `{}`",
+                entry.preferred
+            );
+            assert!(
+                alias.chars().count() >= 3,
+                "Short alias risks false positives: {alias}"
+            );
+            assert!(
+                !forbidden.contains(alias_lower.as_str()),
+                "Forbidden ambiguous alias in pack: {alias}"
+            );
+            assert!(
+                seen_forms.insert(alias_lower),
+                "Duplicate alias across entries: {alias}"
+            );
+        }
+    }
+}
+
+#[test]
+fn developer_dictionary_apply_covers_preset_and_personal_override() {
+    let terms = Dict::developer_terms();
+    assert!(!terms.is_empty());
+
+    let mut dict = Dict {
+        developer_enabled: true,
+        ..Default::default()
+    };
+    let utterance = "今天我们用 claude code 和 cursor 重构了 rust、tokio、type script 与 swift ui 模块，并把 docker file 部署到 库伯内提斯 和 k 8 s，确认 postgres sql、click house、o auth 与 web hook 指标正常。";
+
+    let expected = dict.apply(utterance);
+    assert!(expected.contains("Claude Code") && expected.contains("Kubernetes"));
+    assert!(expected.contains("SwiftUI"));
+
+    dict.upsert("p1".into(), "CustomLang".into(), vec!["rust".into()])
+        .unwrap();
+    dict.upsert("p2".into(), "ChimeIn".into(), vec!["菜明".into()])
+        .unwrap();
+    let overridden = dict.apply(utterance);
+    assert!(overridden.contains("CustomLang") && !overridden.contains("Rust"));
 }
 
 #[test]

@@ -106,6 +106,17 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 - **License:** Apache-2.0 (`docs/upstream/licenses/Apache-2.0.txt`), derived from Android Open Source Project `PinyinIME`.
 - **License boundary:** ChimeIn's `crates/chimein-rime/data/default.yaml` and `crates/chimein-rime/data/chimein_pinyin.schema.yaml` are MIT-licensed originals authored for ChimeIn. Zero GPL or LGPL Rime schemas, presets, or dictionaries (`rime-ice`, `rime-prelude`, `rime-essay`, `rime-stroke`, `rime-luna-pinyin`) are bundled in the repository or app bundles.
 
+---
+
+## CSpell Software Terms Dictionary (`@cspell/dict-software-terms`)
+
+- **Website:** https://github.com/streetsidesoftware/cspell-dicts/tree/main/dictionaries/software-terms
+- **Pinned Package & Revision:** `@cspell/dict-software-terms` `5.4.16` (`00bbcc0b9370bfca6fbacf899ab7e8bc4ab18e9f`)
+- **License:** MIT License (`docs/upstream/licenses/cspell-software-terms-MIT.txt`)
+- **Copyright:** Copyright (c) 2017-2025 Street Side Software
+- **Used in:** Canonical software-tool and computing-acronym spelling reference for the bundled developer terminology preset in `crates/chimein-core/src/dictionary/developer.tsv`.
+- **License boundary:** Only the independently MIT-licensed `@cspell/dict-software-terms` sub-package is referenced. Copyleft dictionaries in the `streetsidesoftware/cspell-dicts` monorepo (GPL-3.0) and other GPL/copyleft or non-commercial wordlists (`RealKai42/qwerty-learner` GPL-3.0, `iDvel/rime-ice` GPL-3.0) are strictly excluded. ChimeIn's curated bilingual developer terms and ASR misrecognition aliases in `crates/chimein-core/src/dictionary/developer.tsv` are MIT-licensed originals authored for ChimeIn.
+
 ## macOS resources and dependencies
 
 The bundled `silero.gguf` is Silero VAD v6.2 F32. Its MIT license

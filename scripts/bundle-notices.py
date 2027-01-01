@@ -65,6 +65,12 @@ RIME_NOTICES: list[tuple[str, Path]] = [
     ("X11 keysym headers (MIT/X11, vendored in librime)", EXTRA / "x11-keysym-MIT.txt"),
     ("rime-pinyin-simp 615f87326eb3a03bc529c1e0c63b2f6bd30fa456 & OpenCC (Apache-2.0)", APACHE),
 ]
+DICTIONARY_NOTICES: list[tuple[str, Path]] = [
+    (
+        "@cspell/dict-software-terms 5.4.16 (MIT, commit 00bbcc0b9370bfca6fbacf899ab7e8bc4ab18e9f)",
+        EXTRA / "cspell-software-terms-MIT.txt",
+    ),
+]
 
 
 def cargo(*args: str) -> str:
@@ -108,14 +114,14 @@ def assemble(target: str) -> str:
     sections: list[str] = []
     if target == MAC:
         sections.append((ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8"))
-        for label, license_path in (*MAC_MODELS, *RIME_NOTICES):
+        for label, license_path in (*MAC_MODELS, *RIME_NOTICES, *DICTIONARY_NOTICES):
             texts[license_path.read_text(encoding="utf-8")].append(label)
     else:
         texts[APACHE.read_text(encoding="utf-8")].append(QWEN)
         texts[
             "SHA-256: e341598343a0f0f2035bb1aafc34a7f3bb7887deeecb3f60796262aaa2983e6b"
         ].append("pinyin_simp.dict.yaml (Apache-2.0)")
-        for label, license_path in RIME_NOTICES:
+        for label, license_path in (*RIME_NOTICES, *DICTIONARY_NOTICES):
             texts[license_path.read_text(encoding="utf-8")].append(label)
     for name, version in sorted(dependencies):
         if name in {"chimein-core", "chimein-ios", "chimein-macos"}:
@@ -153,14 +159,14 @@ def verify(text: str, target: str) -> None:
             "Copyright (c) 2014, RIME Developers",
             "e341598343a0f0f2035bb1aafc34a7f3bb7887deeecb3f60796262aaa2983e6b",
         ])
-        for label, license_path in (*MAC_MODELS, *RIME_NOTICES):
+        for label, license_path in (*MAC_MODELS, *RIME_NOTICES, *DICTIONARY_NOTICES):
             required.append(label)
             required.append(license_path.read_text(encoding="utf-8"))
     else:
         required.append(QWEN)
         required.append("Copyright (c) 2014, RIME Developers")
         required.append("e341598343a0f0f2035bb1aafc34a7f3bb7887deeecb3f60796262aaa2983e6b")
-        for label, license_path in RIME_NOTICES:
+        for label, license_path in (*RIME_NOTICES, *DICTIONARY_NOTICES):
             required.append(label)
             required.append(license_path.read_text(encoding="utf-8"))
     for marker in required:

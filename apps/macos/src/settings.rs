@@ -120,27 +120,31 @@ pub fn current(p: Palette, s: Strings) -> View {
         .child(value(p, s.pick("当前使用", "Active")))
 }
 
-pub fn next(
-    p: Palette,
-    title: &'static str,
-    summary: impl IntoReactive<SharedString>,
-    press: impl Fn() + 'static,
-) -> ButtonElement {
-    button()
-        .on_press(press)
-        .rounded(RADIUS)
-        .border_1()
-        .border_color(rgb(p.surface_card))
-        .hover(|st| st.bg(rgb(p.surface_card_elevated)))
-        .active(|st| st.opacity(0.7))
-        .focus_visible(|st| st.border_color(rgb(p.accent_primary)))
-        .child(row(
-            view()
-                .gap_1()
-                .child(label(p, title))
-                .child(value(p, summary)),
-            icon(p.text_secondary, "M6 3l5 5-5 5"),
-        ))
+pub fn sub_group(p: Palette) -> View {
+    view()
+        .ml(px(2.))
+        .pl(px(12.))
+        .mb(px(8.))
+        .border_l(px(2.))
+        .border_l_color(rgb(p.border_card))
+        .gap(px(4.))
+}
+
+pub fn sub_row(left: impl IntoElement, right: impl IntoElement) -> View {
+    view()
+        .flex_row()
+        .items_center()
+        .gap_3()
+        .min_h(px(32.))
+        .py(px(2.))
+        .child(view().flex_1().gap(px(2.)).child(left))
+        .child(right)
+}
+
+pub fn sub_label(p: Palette, value: impl IntoReactive<SharedString>) -> Text {
+    text(value)
+        .text_size(CONTROL)
+        .text_color(rgb(p.text_primary))
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -326,6 +330,7 @@ pub fn rail(
             .hover(move |st| st.bg(move || rgb(rail_bg(pal, selected(), true))))
             .selected(selected)
             .items_center()
+            .px_1()
             .py_2()
             .gap_1()
             .rounded(px(12.))
@@ -346,13 +351,14 @@ pub fn rail(
             )
             .child(
                 text(label)
+                    .text_center()
                     .text_size(NOTE)
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(ink),
             )
     };
     scroll()
-        .w(px(if compact { 82.0 } else { 96.0 }))
+        .w(px(if compact { 92.0 } else { 108.0 }))
         .bg(rgb(pal.surface_rail))
         .child(
             view()

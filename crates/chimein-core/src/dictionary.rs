@@ -161,48 +161,86 @@ impl PersonalDictionary {
         })
     }
 
+    fn preset_rules() -> &'static PresetRules {
+        static RULES: OnceLock<PresetRules> = OnceLock::new();
+        RULES.get_or_init(|| {
+            let terms = Self::developer_terms();
+            let mut form_owner = HashMap::new();
+            let mut by_first: HashMap<char, Vec<(usize, &'static str, &'static str)>> =
+                HashMap::new();
+            for (idx, entry) in terms.iter().enumerate() {
+                for form in entry.forms() {
+                    form_owner.insert(form.to_lowercase(), idx);
+                    if let Some(c) = form.chars().next() {
+                        by_first.entry(lower(c)).or_default().push((
+                            idx,
+                            form,
+                            entry.preferred.as_str(),
+                        ));
+                    }
+                }
+            }
+            for group in by_first.values_mut() {
+                group.sort_by_key(|(_, form, _)| std::cmp::Reverse(form.len()));
+            }
+            PresetRules {
+                form_owner,
+                by_first,
+            }
+        })
+    }
+
     /// Match original input once. Never apply another rule to a replacement.
     pub fn apply(&self, input: &str) -> String {
         if input.is_empty() || (self.entries.is_empty() && !self.developer_enabled) {
             return input.to_owned();
         }
-        let personal: HashSet<_> = self
-            .entries
-            .iter()
-            .flat_map(DictionaryEntry::forms)
-            .map(str::to_lowercase)
-            .collect();
-        let mut rules = HashMap::<char, Vec<(&str, &str, bool)>>::new();
-        let presets = Self::developer_terms().iter().filter(|e| {
-            self.developer_enabled && !e.forms().any(|f| personal.contains(&f.to_lowercase()))
-        });
-        for (preset, entry) in self
-            .entries
-            .iter()
-            .map(|e| (false, e))
-            .chain(presets.map(|e| (true, e)))
-        {
-            for form in entry.forms() {
-                if let Some(c) = form.chars().next() {
-                    rules
-                        .entry(lower(c))
-                        .or_default()
-                        .push((form, &entry.preferred, preset));
+        let presets = self.developer_enabled.then(Self::preset_rules);
+        let mut personal_rules = HashMap::<char, Vec<(&str, &str)>>::new();
+        let mut shadowed = HashSet::<usize>::new();
+        if !self.entries.is_empty() {
+            for entry in &self.entries {
+                for form in entry.forms() {
+                    if let Some(preset_index) = presets {
+                        if let Some(&idx) = preset_index.form_owner.get(&form.to_lowercase()) {
+                            shadowed.insert(idx);
+                        }
+                    }
+                    if let Some(c) = form.chars().next() {
+                        personal_rules
+                            .entry(lower(c))
+                            .or_default()
+                            .push((form, entry.preferred.as_str()));
+                    }
                 }
             }
-        }
-        for group in rules.values_mut() {
-            group.sort_by_key(|(form, _, preset)| (*preset, std::cmp::Reverse(form.len())));
+            for group in personal_rules.values_mut() {
+                group.sort_by_key(|(form, _)| std::cmp::Reverse(form.len()));
+            }
         }
         let mut out = String::with_capacity(input.len());
         let mut pos = 0;
         while pos < input.len() {
             let c = input[pos..].chars().next().unwrap();
-            let hit = rules.get(&lower(c)).and_then(|group| {
-                group
-                    .iter()
-                    .find_map(|&(form, to, _)| match_end(input, pos, form).map(|end| (end, to)))
-            });
+            let key = lower(c);
+            let hit = personal_rules
+                .get(&key)
+                .and_then(|group| {
+                    group
+                        .iter()
+                        .find_map(|&(form, to)| match_end(input, pos, form).map(|end| (end, to)))
+                })
+                .or_else(|| {
+                    presets
+                        .and_then(|p| p.by_first.get(&key))
+                        .and_then(|group| {
+                            group.iter().find_map(|&(idx, form, to)| {
+                                (!shadowed.contains(&idx))
+                                    .then(|| match_end(input, pos, form).map(|end| (end, to)))
+                                    .flatten()
+                            })
+                        })
+                });
             if let Some((end, to)) = hit {
                 out.push_str(to);
                 pos = end;
@@ -213,6 +251,11 @@ impl PersonalDictionary {
         }
         out
     }
+}
+
+struct PresetRules {
+    form_owner: HashMap<String, usize>,
+    by_first: HashMap<char, Vec<(usize, &'static str, &'static str)>>,
 }
 
 fn lower(c: char) -> char {

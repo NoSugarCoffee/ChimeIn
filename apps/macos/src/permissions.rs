@@ -49,8 +49,8 @@ impl Permissions {
                 "Microphone restricted. Contact your administrator.",
             ),
             (MicAccess::NotAsked, _) => s.pick(
-                "在「听写」的「试一下」旁点「开始」以请求麦克风权限",
-                "In Dictation, click Start next to Try dictation to request microphone access.",
+                "在「语音输入」的「试一下」旁点「开始」以请求麦克风权限",
+                "In Voice Input, click Start next to Try dictation to request microphone access.",
             ),
             (MicAccess::Denied, Some(false)) => s.pick(
                 "请在系统设置中开启两项权限",
