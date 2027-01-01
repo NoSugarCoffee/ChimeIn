@@ -31,10 +31,9 @@ private func writable(_ field: AXUIElement) -> Bool {
     == .success && can.boolValue
 }
 private func sensitive(_ field: AXUIElement) -> Bool {
-  guard attribute(field, kAXRoleAttribute) as? String != nil else { return true }
   let sub = attribute(field, kAXSubroleAttribute) as? String
-  return sub == kAXSecureTextFieldSubrole
-    || (attribute(field, "AXProtectedContent") as? Bool) == true
+  if sub == kAXSecureTextFieldSubrole { return true }
+  return (attribute(field, "AXProtectedContent") as? Bool) == true
 }
 private func same(_ object: CFTypeRef?, _ expected: AXUIElement) -> Bool {
   guard let object = element(object) else { return false }
@@ -197,13 +196,13 @@ struct Destination {
   private let role: String
   private let web: Bool
 
-  static func blocked(requireFocus: Bool = true) -> Bool {
+  static func blocked(requireFocus: Bool = false) -> Bool {
     if IsSecureEventInputEnabled() { return true }
     guard AXIsProcessTrusted(), let front = NSWorkspace.shared.frontmostApplication else {
-      return true
+      return false
     }
     let app = AXUIElementCreateApplication(front.processIdentifier)
-    AXUIElementSetMessagingTimeout(app, 0.18)
+    AXUIElementSetMessagingTimeout(app, 0.35)
     if let field = element(attribute(app, kAXFocusedUIElementAttribute)) { return sensitive(field) }
     return requireFocus
   }
@@ -213,7 +212,7 @@ struct Destination {
       let front = NSWorkspace.shared.frontmostApplication, let inputID = inputSourceID()
     else { return nil }
     let a = AXUIElementCreateApplication(front.processIdentifier)
-    AXUIElementSetMessagingTimeout(a, 0.22)
+    AXUIElementSetMessagingTimeout(a, 0.35)
     guard let w = element(attribute(a, kAXFocusedWindowAttribute)),
       let f = element(attribute(a, kAXFocusedUIElementAttribute)), !sensitive(f),
       let role = attribute(f, kAXRoleAttribute) as? String,

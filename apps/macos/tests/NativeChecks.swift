@@ -213,6 +213,11 @@ import Carbon
     precondition(!accepts("", orcaPlaceholder, orcaPlaceholder))
     precondition(!accepts("", orcaPlaceholder, text + "extra"))
 
+    // Missing AX focus or non-secure app state must not falsely report Secure Input Active
+    if !IsSecureEventInputEnabled() {
+      precondition(!Destination.blocked())
+    }
+
     for bad in ["", "hello\r", "提交\n", "Tab\t", "\u{1b}", String(repeating: "x", count: 8193)] {
       precondition(WebText(bad) == nil)
     }
