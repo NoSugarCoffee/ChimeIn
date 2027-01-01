@@ -57,7 +57,9 @@ jobs:
           node --test tools/release/semantic/auto.test.mjs
 
   candidate:
-    if: github.event_name == 'workflow_dispatch' && github.repository == 'NoSugarCoffee/ChimeIn' && github.ref == 'refs/heads/main'
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.repository == 'NoSugarCoffee/ChimeIn' &&
+      github.event.repository.private && github.ref == 'refs/heads/main'
     needs: version
     runs-on: macos-15
     timeout-minutes: 60
@@ -72,7 +74,16 @@ jobs:
         env:
           TAG: ${{ inputs.tag }}
         run: ./scripts/prepare-macos.sh "$TAG" "$GITHUB_SHA"
-      - uses: actions/upload-artifact@v4
+      # A queued event or rerun may predate a repository visibility change.
+      - name: Check live repository visibility before upload
+        id: visibility
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        with:
+          script: |
+            const {data} = await github.rest.repos.get(context.repo)
+            return data.id === 1519694742 && data.private === true && data.visibility === 'private'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.visibility.outputs.result == 'true'
         with:
           name: macos-adhoc-${{ github.sha }}-${{ github.run_attempt }}
           path: |

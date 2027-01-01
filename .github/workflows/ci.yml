@@ -155,16 +155,34 @@ jobs:
         working-directory: apps/macos
         run: cargo build --locked --release
 
-      # Only the owner events routed by *macos pass the dedicated runner gate.
+      # Public owner builds can verify packaging on hosted macOS without uploading.
       - name: Build and verify ad-hoc Apple Silicon test DMG
         id: dmg
-        if: runner.environment == 'self-hosted' && (github.event_name == 'pull_request' || github.event_name == 'push')
+        if: >-
+          github.event.repository.id == 1519694742 &&
+          github.actor_id == '25247325' && github.triggering_actor == github.repository_owner &&
+          github.event.sender.id == 25247325 &&
+          (github.event_name == 'push' ||
+           (github.event_name == 'pull_request' && github.event.pull_request.head.repo.id == 1519694742 &&
+            github.event.pull_request.user.id == 25247325 && github.base_ref == 'main')) &&
+          ((github.event.repository.private && runner.environment == 'self-hosted') ||
+           (!github.event.repository.private && runner.environment == 'github-hosted'))
         env:
           SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: ./scripts/ci-macos-dmg.sh
 
+      # A queued event or rerun may predate a repository visibility change.
+      - name: Check live repository visibility before upload
+        if: steps.dmg.outcome == 'success' && github.event.repository.private && runner.environment == 'self-hosted'
+        id: visibility
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        with:
+          script: |
+            const {data} = await github.rest.repos.get(context.repo)
+            return data.id === 1519694742 && data.private === true && data.visibility === 'private'
+
       - name: Upload private test DMG and checksums
-        if: steps.dmg.outcome == 'success'
+        if: steps.visibility.outputs.result == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ steps.dmg.outputs.name }}-${{ github.run_attempt }}
