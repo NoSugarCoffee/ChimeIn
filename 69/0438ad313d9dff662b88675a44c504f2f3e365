@@ -1,0 +1,23 @@
+docs/release.md
+  s_deb16362955f75::t_1b473bc0eda657 46,54,61-62
+scripts/prepare-macos.sh
+  s_deb16362955f75::t_1b473bc0eda657 61-67
+apps/macos/package.sh
+  s_deb16362955f75::t_1b473bc0eda657 108-110
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "690438ad313d9dff662b88675a44c504f2f3e365",
+  "prompts": {},
+  "sessions": {
+    "s_deb16362955f75": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2cf38-c18b-7b90-bdbc-5c9c3dee7f4a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "NoSugarCoffee <25247325+NoSugarCoffee@users.noreply.github.com>"
+    }
+  }
+}
