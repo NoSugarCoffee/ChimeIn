@@ -1,0 +1,31 @@
+apps/macos/src/dictation.rs
+  s_19ff22adeef6a8::t_136f2a32d6302d 1-301
+apps/macos/src/main.rs
+  s_19ff22adeef6a8::t_e07a9400e19c41 1341
+apps/macos/tests/first_dictation.py
+  s_19ff22adeef6a8::t_136f2a32d6302d 1-93
+docs/mac-v1.1-tech-spec.md
+  s_19ff22adeef6a8::t_cb1c1831528cba 49
+docs/feature-map.md
+  s_19ff22adeef6a8::t_136f2a32d6302d 35,43-44
+apps/macos/Cargo.toml
+  s_19ff22adeef6a8::t_136f2a32d6302d 16
+apps/macos/src/mac/dialogs.rs
+  s_19ff22adeef6a8::t_136f2a32d6302d 214,216
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "ff361488456ea40d9c3ede18914019154b624b13",
+  "prompts": {},
+  "sessions": {
+    "s_19ff22adeef6a8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2cf64-27a4-7573-bfe6-6216c2fb20ba",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "NoSugarCoffee <25247325+NoSugarCoffee@users.noreply.github.com>"
+    }
+  }
+}
