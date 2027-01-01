@@ -214,6 +214,29 @@ pub fn estimate_text_width(text: &str, font_size: f64) -> f64 {
         .sum()
 }
 
+fn fit_candidate_text(text: &str, max_width: f64, measure: impl Fn(&str) -> f64) -> String {
+    if measure(text) <= max_width {
+        return text.to_owned();
+    }
+    let ellipsis = "…";
+    let mut fitted = String::new();
+    for ch in text.chars() {
+        let mut next = fitted.clone();
+        next.push(ch);
+        next.push_str(ellipsis);
+        if measure(&next) > max_width {
+            break;
+        }
+        fitted.push(ch);
+    }
+    if fitted.is_empty() {
+        ellipsis.to_owned()
+    } else {
+        fitted.push_str(ellipsis);
+        fitted
+    }
+}
+
 /// Computes the horizontal candidate panel layout for an active [`CompositionState`].
 ///
 /// Returns `None` if there is neither pre-edit text nor any candidates to display.
@@ -242,13 +265,27 @@ pub fn compute_panel_layout(
 
     let mut items = Vec::with_capacity(state.candidates.len());
     let mut cursor_x = PANEL_PAD_X;
+    let max_content_right = MAX_PANEL_WIDTH - PANEL_PAD_X;
+    let content_width = (max_content_right - PANEL_PAD_X).max(12.0);
+    let mut row_right = PANEL_PAD_X;
+    // Digit keys select 1-9; fusion paginates any overflow onto later pages.
     for (idx, cand) in state.candidates.iter().take(9).enumerate() {
         let key_label = format!("{}", idx + 1);
         let key_w = measure(&key_label, INDEX_FONT_SIZE).max(8.0);
-        let text_w = measure(&cand.text, CANDIDATE_FONT_SIZE).max(12.0);
         let personal = cand.source == CandidateSource::PersonalDictionary;
         let dot_extra = if personal { PERSONAL_DOT_SPACE } else { 0.0 };
+        let reserved = PILL_PAD_X * 2.0 + key_w + INDEX_TEXT_GAP + dot_extra;
+        let max_text_w = (content_width - reserved).max(12.0);
+        let display_text = fit_candidate_text(&cand.text, max_text_w, |text| {
+            measure(text, CANDIDATE_FONT_SIZE)
+        });
+        let text_w = measure(&display_text, CANDIDATE_FONT_SIZE).max(12.0);
         let pill_w = (PILL_PAD_X * 2.0 + key_w + INDEX_TEXT_GAP + text_w + dot_extra).ceil();
+
+        if cursor_x > PANEL_PAD_X && cursor_x + pill_w > max_content_right {
+            cursor_x = PANEL_PAD_X;
+            row_y += ROW_HEIGHT + PILL_GAP;
+        }
 
         let key_x = cursor_x + PILL_PAD_X;
         let text_x = key_x + key_w + INDEX_TEXT_GAP;
@@ -258,7 +295,7 @@ pub fn compute_panel_layout(
         items.push(CandidateCell {
             index: idx,
             key_label,
-            text: cand.text.clone(),
+            text: display_text,
             comment: cand.comment.clone(),
             highlighted: idx == state.highlighted_index,
             personal,
@@ -268,18 +305,28 @@ pub fn compute_panel_layout(
             dot_center,
         });
         cursor_x += pill_w + PILL_GAP;
+        row_right = row_right.max(cursor_x - PILL_GAP);
     }
 
     let candidates_width = if items.is_empty() {
         0.0
     } else {
-        (cursor_x - PILL_GAP) + PANEL_PAD_X
+        row_right + PANEL_PAD_X
     };
 
-    let preedit_w = if preedit_text.is_empty() {
+    let preedit_display = if preedit_text.is_empty() {
+        String::new()
+    } else {
+        fit_candidate_text(
+            preedit_text,
+            (MAX_PANEL_WIDTH - PANEL_PAD_X * 2.0 - 48.0).max(24.0),
+            |text| measure(text, PREEDIT_FONT_SIZE),
+        )
+    };
+    let preedit_w = if preedit_display.is_empty() {
         0.0
     } else {
-        measure(preedit_text, PREEDIT_FONT_SIZE).ceil()
+        measure(&preedit_display, PREEDIT_FONT_SIZE).ceil()
     };
     let page_label = if show_page {
         format!("{}", state.page_no + 1)
@@ -352,7 +399,7 @@ pub fn compute_panel_layout(
     Some(PanelLayout {
         width,
         height,
-        preedit: preedit_text.to_owned(),
+        preedit: preedit_display,
         preedit_x: PANEL_PAD_X,
         preedit_y: PANEL_PAD_Y + 2.0,
         divider_y: if items.is_empty() { None } else { divider_y },
@@ -370,6 +417,8 @@ pub fn compute_panel_layout(
 /// so the panel never overflows any edge on single- or multi-monitor setups.
 #[must_use]
 pub fn place_panel_rect(caret: Rect, panel_w: f64, panel_h: f64, screen_visible: Rect) -> Rect {
+    let panel_w = panel_w.min((screen_visible.width - SCREEN_MARGIN * 2.0).max(1.0));
+    let panel_h = panel_h.min((screen_visible.height - SCREEN_MARGIN * 2.0).max(1.0));
     let min_x = screen_visible.x + SCREEN_MARGIN;
     let max_x = (screen_visible.x + screen_visible.width - panel_w - SCREEN_MARGIN).max(min_x);
     let min_y = screen_visible.y + SCREEN_MARGIN;
@@ -388,9 +437,9 @@ pub fn place_panel_rect(caret: Rect, panel_w: f64, panel_h: f64, screen_visible:
     let below_y = caret.y - CARET_GAP - panel_h;
     let above_y = caret.y + caret.height.max(16.0) + CARET_GAP;
 
-    let y = if below_y >= min_y {
+    let y = if below_y >= min_y && below_y <= max_y {
         below_y
-    } else if above_y <= max_y {
+    } else if above_y >= min_y && above_y <= max_y {
         above_y
     } else {
         below_y.clamp(min_y, max_y)
@@ -556,6 +605,42 @@ mod tests {
         assert!(zero.x >= screen.x + SCREEN_MARGIN);
         assert!(zero.y >= screen.y + SCREEN_MARGIN);
         assert!(zero.x + zero.width <= screen.x + screen.width - SCREEN_MARGIN);
+
+        // Caret near the top must keep the panel inside the visible frame.
+        let near_top = place_panel_rect(Rect::new(300.0, 880.0, 2.0, 20.0), 260.0, 66.0, screen);
+        assert!(near_top.y >= screen.y + SCREEN_MARGIN);
+        assert!(near_top.y + near_top.height <= screen.y + screen.height - SCREEN_MARGIN);
+
+        // Oversized panels shrink to the visible width.
+        let wide = place_panel_rect(Rect::new(40.0, 400.0, 2.0, 20.0), 2000.0, 66.0, screen);
+        assert_eq!(wide.width, screen.width - SCREEN_MARGIN * 2.0);
+        assert!(wide.x >= screen.x + SCREEN_MARGIN);
+        assert!(wide.x + wide.width <= screen.x + screen.width - SCREEN_MARGIN + 0.1);
+    }
+
+    #[test]
+    fn layout_truncates_and_wraps_long_candidates_inside_max_width() {
+        let mut state = sample_state();
+        state.candidates = vec![Candidate::personal(
+            "A very long personal dictionary candidate that must stay clickable even when the label exceeds the panel maximum width by a wide margin",
+            None,
+        )];
+        state.candidates.extend((0..8).map(|i| {
+            Candidate::engine(format!("candidate-{i}-with-a-moderately-long-label"), None)
+        }));
+        let layout = compute_panel_layout(&state, estimate_text_width).expect("layout");
+        assert_eq!(layout.items.len(), 9);
+        assert!(layout.width <= MAX_PANEL_WIDTH);
+        for item in &layout.items {
+            assert!(item.pill_rect.x >= PANEL_PAD_X);
+            assert!(item.pill_rect.x + item.pill_rect.width <= layout.width - PANEL_PAD_X + 0.1);
+            assert!(item.pill_rect.y + item.pill_rect.height <= layout.height);
+        }
+        assert!(layout.items[0].text.ends_with('…'));
+        assert!(layout
+            .items
+            .iter()
+            .any(|item| item.pill_rect.y > layout.items[0].pill_rect.y));
     }
 
     #[test]

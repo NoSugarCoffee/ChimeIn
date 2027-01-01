@@ -194,7 +194,14 @@ impl<E: TypingEngine> InlineSession<E> {
     /// Fallback handler for IMK clients invoking `inputText:client:` directly.
     pub fn on_input_text(&mut self, text: &str) -> ImeActions {
         self.shift_tracker.on_other_key();
-        if self.voice_active || self.engine.mode() == TypingMode::English {
+        if self.voice_active {
+            self.voice_active = false;
+            return ImeActions {
+                cancel_voice: true,
+                ..ImeActions::default()
+            };
+        }
+        if self.engine.mode() == TypingMode::English {
             return ImeActions::default();
         }
         let mut chars = text.chars();
@@ -382,6 +389,10 @@ fn translate_key(event: &KeyEventInput, composing: bool) -> Option<KeyInput> {
         return None;
     }
 
+    if event.caps_lock && ch.is_ascii_alphabetic() {
+        return None;
+    }
+
     if composing {
         match ch {
             '-' => Some(KeyInput::PageUp),
@@ -391,23 +402,15 @@ fn translate_key(event: &KeyEventInput, composing: bool) -> Option<KeyInput> {
             c if c.is_ascii() && !c.is_ascii_control() => Some(KeyInput::Char(c)),
             _ => None,
         }
+    } else if (ch.is_ascii_lowercase() && !event.shift) || is_chinese_punctuation(ch) {
+        Some(KeyInput::Char(ch))
     } else {
-        if event.caps_lock {
-            return None;
-        }
-        if (ch.is_ascii_lowercase() && !event.shift) || is_chinese_punctuation(ch) {
-            Some(KeyInput::Char(ch))
-        } else {
-            None
-        }
+        None
     }
 }
 
 fn is_chinese_punctuation(ch: char) -> bool {
-    matches!(
-        ch,
-        ',' | '.' | '?' | '!' | ';' | ':' | '(' | ')' | '[' | ']' | '<' | '>' | '\\' | '"' | '^'
-    )
+    ch.is_ascii_punctuation()
 }
 
 #[cfg(test)]
@@ -488,6 +491,10 @@ mod tests {
                 }
                 KeyInput::Char(',') => TypingOutcome::Commit {
                     text: "，".into(),
+                    next: None,
+                },
+                KeyInput::Char('/') => TypingOutcome::Commit {
+                    text: "/".into(),
                     next: None,
                 },
                 KeyInput::Backspace => {
@@ -729,6 +736,31 @@ mod tests {
         assert!(esc.cancel_voice);
         assert!(esc.consumed);
         assert!(!s.is_voice_active());
+
+        // Direct inputText during voice also cancels the lease.
+        let _ = s.on_voice_begin();
+        assert!(s.is_voice_active());
+        let typed = s.on_input_text("n");
+        assert!(typed.cancel_voice);
+        assert!(!s.is_voice_active());
+    }
+
+    #[test]
+    fn idle_chinese_punctuation_and_caps_lock_follow_rime() {
+        let mut s = InlineSession::new(FakeEngine::new());
+        let slash = s.on_key_down(&char_key('/'));
+        assert!(slash.consumed);
+        assert_eq!(slash.commit_text.as_deref(), Some("/"));
+
+        s.on_key_down(&char_key('n'));
+        assert!(s.is_composing());
+        let caps = s.on_key_down(&KeyEventInput {
+            chars: Some("A".into()),
+            caps_lock: true,
+            ..Default::default()
+        });
+        assert!(!caps.consumed);
+        assert!(s.is_composing());
     }
 
     #[test]

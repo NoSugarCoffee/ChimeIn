@@ -210,8 +210,10 @@ cmd_cli() {
 
 cmd_verify_inline() {
   local run_dir="$1"
+  [[ -n "$run_dir" ]] || { echo "ERROR: verify-inline requires <run_dir>" >&2; exit 1; }
   [[ -x "$INLINE_BIN" ]] || { echo "ERROR: Missing $INLINE_BIN" >&2; exit 1; }
-  "$INLINE_BIN" --verify-server
+  mkdir -p "$run_dir/data"
+  CHIMEIN_DATA_DIR="$run_dir/data" "$INLINE_BIN" --verify-server
 }
 
 cmd_cleanup() {

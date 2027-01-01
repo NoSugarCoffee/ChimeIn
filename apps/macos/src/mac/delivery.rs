@@ -251,12 +251,26 @@ impl Delivery {
                     text: String::new(),
                 });
                 if had_marked {
-                    if let Some(h) = host.as_ref() {
+                    // Begin can clear marked text while this thread is blocked on IPC.
+                    // Keep suppressing AX value/selection callbacks until those queued
+                    // notifications have been delivered on the main run loop.
+                    if let Some(h) = host.as_mut() {
+                        let refreshed = h.target.refresh_after_inline_clear();
+                        ax::drain_pending_notifications();
                         h.changes.composing.set(false);
+                        if begin == Edit::Applied && !refreshed {
+                            let _ = wire::request(Payload {
+                                op: Op::Cancel,
+                                session: session.clone(),
+                                target: pid,
+                                text: String::new(),
+                            });
+                            changed = true;
+                        }
                     }
                 }
                 if ax::blocked() {
-                    if begin == Edit::Applied {
+                    if begin == Edit::Applied || begin == Edit::Uncertain {
                         let _ = wire::request(Payload {
                             op: Op::Cancel,
                             session,
@@ -267,26 +281,30 @@ impl Delivery {
                     return Err(Receipt::Denied);
                 }
                 if begin == Edit::Applied {
-                    if had_marked
-                        && !host
-                            .as_mut()
-                            .is_some_and(|h| h.target.refresh_after_inline_clear())
-                    {
-                        let _ = wire::request(Payload {
-                            op: Op::Cancel,
-                            session,
-                            target: pid,
-                            text: String::new(),
-                        });
-                        changed = true;
-                    } else {
+                    if !changed {
                         remote = Some(session);
+                    }
+                } else if begin == Edit::Uncertain {
+                    // A timed-out Begin may still have installed the helper lease.
+                    // Confirm cancellation before any non-inline write.
+                    let cancelled = wire::request(Payload {
+                        op: Op::Cancel,
+                        session,
+                        target: pid,
+                        text: String::new(),
+                    }) == Edit::Applied;
+                    let degraded = cancelled
+                        && host
+                            .as_mut()
+                            .is_some_and(|h| h.unchanged() && h.target.degrade_from_inline());
+                    if !degraded {
+                        changed = true;
                     }
                 } else {
                     // Inline Begin failed (target did not activate ChimeIn Inline, IPC
-                    // unavailable/timed out, or focus moved). Degrade immediately to
-                    // floating HUD captions and ADR-0003 verified single-write delivery,
-                    // or retain a 5-minute recoverable draft if no safe route exists.
+                    // unavailable, or focus moved). Degrade immediately to floating HUD
+                    // captions and ADR-0003 verified single-write delivery, or retain a
+                    // 5-minute recoverable draft if no safe route exists.
                     let degraded = host
                         .as_mut()
                         .is_some_and(|h| h.unchanged() && h.target.degrade_from_inline());

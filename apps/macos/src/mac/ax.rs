@@ -6,8 +6,8 @@ use objc2_application_services::{
     AXError, AXIsProcessTrusted, AXObserver, AXUIElement, AXValue, AXValueType,
 };
 use objc2_core_foundation::{
-    kCFRunLoopCommonModes, CFArray, CFBoolean, CFNumber, CFRange, CFRetained, CFRunLoop, CFString,
-    CFType, CFURL,
+    kCFRunLoopCommonModes, kCFRunLoopDefaultMode, CFArray, CFBoolean, CFNumber, CFRange,
+    CFRetained, CFRunLoop, CFString, CFType, CFURL,
 };
 use objc2_core_graphics::CGPreflightPostEventAccess;
 use std::{
@@ -26,6 +26,14 @@ unsafe extern "C" {
     static kTISPropertyInputSourceID: &'static CFString;
     fn TISRegisterInputSource(url: &CFURL) -> i32;
 }
+/// Drain AXObserver callbacks queued while the main thread was blocked in IPC.
+pub fn drain_pending_notifications() {
+    let Some(mode) = (unsafe { kCFRunLoopDefaultMode }) else {
+        return;
+    };
+    let _ = CFRunLoop::run_in_mode(Some(mode), 0.05, false);
+}
+
 pub fn input_notification() -> String {
     unsafe { kTISNotifySelectedKeyboardInputSourceChanged }.to_string()
 }
