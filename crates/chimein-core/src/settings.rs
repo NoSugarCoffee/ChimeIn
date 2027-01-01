@@ -590,6 +590,9 @@ pub struct Preferences {
     pub ui_language: Option<Locale>,
     pub selected_model_id: String,
     pub live_preview: bool,
+    /// Opt-in incremental live preview for Qwen3-ASR 0.6B (off by default).
+    #[serde(default)]
+    pub qwen_live_preview: bool,
     #[serde(default = "default_true")]
     pub auto_space_cjk: bool,
     pub hold_shortcut: Option<ShortcutBinding>,
@@ -626,6 +629,7 @@ impl Default for Preferences {
             ui_language: None,
             selected_model_id: crate::registry::QWEN_MODEL_ID.into(),
             live_preview: false,
+            qwen_live_preview: false,
             auto_space_cjk: true,
             hold_shortcut: None,
             hands_free_shortcut: None,
@@ -688,6 +692,31 @@ impl Preferences {
         Ok(())
     }
 
+    pub fn save_live_preview(
+        &mut self,
+        path: &Path,
+        live_preview: bool,
+        qwen_live_preview: bool,
+    ) -> Result<()> {
+        let mut next = self.clone();
+        next.live_preview = live_preview;
+        next.qwen_live_preview = qwen_live_preview;
+        next.save_atomic(path)?;
+        *self = next;
+        Ok(())
+    }
+
+    /// Whether live preview is actively enabled for the given loaded ASR capabilities.
+    pub fn live_preview_enabled_for(&self, caps: &crate::recognizer::AsrCapabilities) -> bool {
+        if caps.native_streaming {
+            self.live_preview
+        } else if caps.incremental_live_preview {
+            self.qwen_live_preview
+        } else {
+            false
+        }
+    }
+
     pub fn set_hold_shortcut(&mut self, binding: Option<ShortcutBinding>) -> Result<()> {
         if let Some(ref b) = binding {
             b.validate_with(self.hands_free_shortcut.as_ref())?;
@@ -714,9 +743,76 @@ mod tests {
         let p = Preferences::default();
         assert_eq!(p.selected_model_id, crate::registry::QWEN_MODEL_ID);
         assert!(!p.live_preview);
+        assert!(!p.qwen_live_preview);
         assert!(p.auto_space_cjk);
         assert!(p.hold_shortcut.is_none());
         assert!(p.hands_free_shortcut.is_none());
+    }
+
+    #[test]
+    fn legacy_preferences_without_qwen_live_preview_default_to_false() {
+        let mut legacy = serde_json::to_value(Preferences::default()).unwrap();
+        legacy.as_object_mut().unwrap().remove("qwen_live_preview");
+        let loaded: Preferences = serde_json::from_value(legacy).unwrap();
+        assert!(!loaded.qwen_live_preview);
+        assert!(!loaded.live_preview);
+    }
+
+    #[test]
+    fn save_live_preview_preserves_state_on_write_failure_and_checks_capabilities() {
+        use crate::recognizer::{AsrCapabilities, Locality};
+
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("preferences.json");
+        let mut prefs = Preferences::default();
+        prefs.save_atomic(&file).unwrap();
+
+        fs::create_dir(file.with_extension("json.tmp")).unwrap();
+        assert!(prefs.save_live_preview(&file, true, true).is_err());
+        assert!(!prefs.live_preview);
+        assert!(!prefs.qwen_live_preview);
+        assert!(!Preferences::load(&file).unwrap().qwen_live_preview);
+
+        fs::remove_dir(file.with_extension("json.tmp")).unwrap();
+        prefs.save_live_preview(&file, true, true).unwrap();
+        assert!(prefs.live_preview);
+        assert!(prefs.qwen_live_preview);
+        let reloaded = Preferences::load(&file).unwrap();
+        assert!(reloaded.live_preview);
+        assert!(reloaded.qwen_live_preview);
+
+        let qwen_caps = AsrCapabilities {
+            id: crate::registry::QWEN_MODEL_ID.into(),
+            native_streaming: false,
+            incremental_live_preview: true,
+            supports_hotwords: false,
+            locality: Locality::Local,
+        };
+        let nemotron_caps = AsrCapabilities {
+            id: crate::registry::NEMOTRON_MODEL_ID.into(),
+            native_streaming: true,
+            incremental_live_preview: false,
+            supports_hotwords: false,
+            locality: Locality::Local,
+        };
+        let batch_caps = AsrCapabilities {
+            id: crate::registry::SENSEVOICE_SMALL_MODEL_ID.into(),
+            native_streaming: false,
+            incremental_live_preview: false,
+            supports_hotwords: false,
+            locality: Locality::Local,
+        };
+        assert!(reloaded.live_preview_enabled_for(&qwen_caps));
+        assert!(reloaded.live_preview_enabled_for(&nemotron_caps));
+        assert!(!reloaded.live_preview_enabled_for(&batch_caps));
+
+        let off_qwen = Preferences {
+            live_preview: true,
+            qwen_live_preview: false,
+            ..Default::default()
+        };
+        assert!(!off_qwen.live_preview_enabled_for(&qwen_caps));
+        assert!(off_qwen.live_preview_enabled_for(&nemotron_caps));
     }
 
     #[test]

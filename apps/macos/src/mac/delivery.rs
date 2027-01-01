@@ -4,7 +4,10 @@ use super::{
     target::{Permit, Route, Target},
     *,
 };
-use chimein_core::input::{Composition, Edit};
+use chimein_core::{
+    input::{Composition, Edit},
+    streaming::{PreviewThrottle, ThrottleDecision},
+};
 use chimein_macos::{
     hold::HeldKey,
     later,
@@ -207,6 +210,9 @@ struct Delivery {
     unsafe_write: bool,
     live: bool,
     previous: String,
+    throttle: PreviewThrottle,
+    flush_armed: bool,
+    flush_generation: u64,
 }
 fn inform(id: u64, r: Receipt) {
     send(Message::Delivery(id, r))
@@ -360,7 +366,13 @@ impl Delivery {
         }
         true
     }
+    fn clear_throttle(&mut self) {
+        self.throttle.clear();
+        self.flush_armed = false;
+        self.flush_generation = self.flush_generation.wrapping_add(1);
+    }
     fn abort(&mut self) {
+        self.clear_throttle();
         if let Some(mut c) = self.local.take() {
             practice::end(c.finish(None), true)
         } else if self.remote.is_some() {
@@ -385,31 +397,92 @@ impl Delivery {
             Receipt::Draft(Rejection::from_guard(reason))
         }
     }
-    fn update(&mut self, text: String) -> Result<(), Receipt> {
-        if !self.live || self.previous == text || self.local.is_none() && self.remote.is_none() {
-            return Ok(());
+    fn apply_remote_update(&mut self, text: String) {
+        self.previous = text.clone();
+        if let Some(h) = &self.host {
+            h.changes.composing.set(true);
+            if self.transmit(Op::Update, text) == Edit::Applied {
+                self.wrote = true;
+            } else {
+                self.unsafe_write = true;
+            }
+        }
+    }
+    fn update_remote_with(
+        &mut self,
+        text: String,
+        now: Instant,
+        send: impl FnOnce(&mut Self, String),
+    ) -> Option<(u64, Duration)> {
+        match self.throttle.submit(text, now) {
+            ThrottleDecision::Ignore => None,
+            ThrottleDecision::EmitNow(payload) => {
+                self.flush_armed = false;
+                self.flush_generation = self.flush_generation.wrapping_add(1);
+                send(self, payload);
+                None
+            }
+            ThrottleDecision::Defer(delay) => {
+                if self.flush_armed {
+                    None
+                } else {
+                    self.flush_armed = true;
+                    self.flush_generation = self.flush_generation.wrapping_add(1);
+                    Some((self.flush_generation, delay))
+                }
+            }
+        }
+    }
+    fn flush_remote_with(
+        &mut self,
+        generation: u64,
+        now: Instant,
+        send: impl FnOnce(&mut Self, String),
+    ) -> Option<(u64, Duration)> {
+        if self.flush_generation != generation {
+            return None;
+        }
+        self.flush_armed = false;
+        if self.changed || self.unsafe_write {
+            self.throttle.clear();
+            return None;
+        }
+        if let Some(payload) = self.throttle.take_ready(now) {
+            send(self, payload);
+            return None;
+        }
+        if let Some(remaining) = self.throttle.remaining_delay(now) {
+            self.flush_armed = true;
+            self.flush_generation = self.flush_generation.wrapping_add(1);
+            return Some((self.flush_generation, remaining));
+        }
+        None
+    }
+    fn update(&mut self, text: String) -> Result<Option<(u64, Duration)>, Receipt> {
+        if !self.live || self.local.is_none() && self.remote.is_none() {
+            return Ok(None);
         }
         if !self.verify() {
             return Err(Receipt::Denied);
         }
         if self.changed || self.unsafe_write {
-            return Ok(());
+            return Ok(None);
         }
-        self.previous = text.clone();
         if let Some(c) = self.local.as_mut() {
+            if self.previous == text {
+                return Ok(None);
+            }
+            self.previous = text.clone();
             if c.preview(&text) != Edit::Applied {
                 return Err(Receipt::Interrupted);
             }
             self.wrote = true;
-        } else if let Some(h) = &self.host {
-            h.changes.composing.set(true);
-            if self.transmit(Op::Update, text) == Edit::Applied {
-                self.wrote = true
-            } else {
-                self.unsafe_write = true
-            }
+            return Ok(None);
         }
-        Ok(())
+        if self.remote.is_some() {
+            return Ok(self.update_remote_with(text, Instant::now(), Self::apply_remote_update));
+        }
+        Ok(None)
     }
     fn rejection(&self, allowed: bool, text: &str) -> Option<Receipt> {
         if !allowed {
@@ -443,6 +516,7 @@ impl Delivery {
         }
     }
     fn finish(mut self, text: String, deadline: Instant) -> Option<Receipt> {
+        self.clear_throttle();
         let allowed = self.verify();
         let claim = || PERMIT.claim(self.id, deadline);
         let wrote = self.wrote;
@@ -614,11 +688,36 @@ pub fn interrupt_practice() {
 pub fn idle() -> bool {
     CURRENT.with_borrow(Option::is_none)
 }
+fn schedule_flush(id: u64, generation: u64, delay: Duration) {
+    later(delay, move |_| {
+        if let Some(mut d) = take(id) {
+            if d.flush_generation != generation {
+                CURRENT.set(Some(d));
+                return;
+            }
+            if !d.verify() {
+                stop(d, Receipt::Denied);
+                return;
+            }
+            let next =
+                d.flush_remote_with(generation, Instant::now(), Delivery::apply_remote_update);
+            CURRENT.set(Some(d));
+            if let Some((next_gen, next_delay)) = next {
+                schedule_flush(id, next_gen, next_delay);
+            }
+        }
+    });
+}
 pub fn preview(id: u64, text: String) {
     on_main(move |_| {
         if let Some(mut d) = take(id) {
             match d.update(text) {
-                Ok(()) => CURRENT.set(Some(d)),
+                Ok(scheduled) => {
+                    CURRENT.set(Some(d));
+                    if let Some((gen, delay)) = scheduled {
+                        schedule_flush(id, gen, delay);
+                    }
+                }
                 Err(r) => stop(d, r),
             }
         }
@@ -714,7 +813,7 @@ mod tests {
             live: true,
             ..Default::default()
         };
-        assert_eq!(d.update("preview".into()), Ok(()));
+        assert_eq!(d.update("preview".into()), Ok(None));
         assert!(!d.wrote);
         let finish = |id, text: &str| {
             d.copy_final(
@@ -840,5 +939,69 @@ mod tests {
         assert_eq!(finish(302, "迟到", before), None);
         assert_eq!(finish(303, "三点", before), Some(Receipt::Local));
         assert_eq!(finish(303, "重复", before), None);
+    }
+
+    #[test]
+    fn inline_preview_throttles_rapid_revisions_and_drops_pending_on_abort() {
+        let mut d = Delivery {
+            id: 400,
+            live: true,
+            remote: Some("sess-1".into()),
+            ..Delivery::default()
+        };
+        let mut sent = Vec::new();
+        let t0 = Instant::now();
+
+        // First partial emits immediately.
+        assert_eq!(
+            d.update_remote_with("今天".into(), t0, |_, text| sent.push(text)),
+            None
+        );
+        assert_eq!(sent, ["今天"]);
+
+        // Rapid revisions inside the 150 ms window schedule only one flush timer
+        // and coalesce to the latest revised partial text.
+        let scheduled = d
+            .update_remote_with(
+                "今天先不要，等利斯".into(),
+                t0 + Duration::from_millis(30),
+                |_, text| sent.push(text),
+            )
+            .expect("first deferred update should arm flush timer");
+        assert_eq!(scheduled.1, Duration::from_millis(120));
+        assert_eq!(
+            d.update_remote_with(
+                "今天先不要，等Lisa".into(),
+                t0 + Duration::from_millis(80),
+                |_, text| sent.push(text),
+            ),
+            None,
+            "second deferred update reuses the already armed timer"
+        );
+        assert_eq!(sent, ["今天"]);
+
+        // Flushing once the interval elapses delivers only the latest revised text.
+        assert_eq!(
+            d.flush_remote_with(scheduled.0, t0 + Duration::from_millis(150), |_, text| sent
+                .push(text),),
+            None
+        );
+        assert_eq!(sent, ["今天", "今天先不要，等Lisa"]);
+
+        // Cancelling or finishing invalidates any pending deferred flush timer.
+        let next = d
+            .update_remote_with(
+                "不应在取消后发送".into(),
+                t0 + Duration::from_millis(180),
+                |_, text| sent.push(text),
+            )
+            .expect("deferred update arms timer");
+        d.clear_throttle();
+        assert_eq!(
+            d.flush_remote_with(next.0, t0 + Duration::from_secs(1), |_, text| sent
+                .push(text),),
+            None
+        );
+        assert_eq!(sent, ["今天", "今天先不要，等Lisa"]);
     }
 }

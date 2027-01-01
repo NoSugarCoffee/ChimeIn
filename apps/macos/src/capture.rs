@@ -9,6 +9,7 @@ use crate::audio_toolkit::{sink::*, vad::*};
 use crate::engine_supervisor::{
     CancelMark, DeviceSelector, EngineError, EngineSupervisor, LoadSpec, StreamHandle,
 };
+use crate::qwen_stream::QwenLiveStream;
 use anyhow::{bail, ensure, Context, Result};
 use chimein_core::{
     recognizer::{AsrCapabilities, Locality},
@@ -53,7 +54,6 @@ pub enum Event {
 }
 
 pub struct LoadedEngine {
-    pub model_id: String,
     pub supervisor: Arc<EngineSupervisor>,
     pub capabilities: AsrCapabilities,
     pub default_language: Option<&'static str>,
@@ -117,13 +117,15 @@ pub fn load_model(model_id: &str) -> Result<LoadedEngine> {
     let capabilities = AsrCapabilities {
         id: model_id.to_owned(),
         native_streaming: loaded.capabilities.supports_streaming,
+        incremental_live_preview: registry
+            .descriptor(model_id)
+            .is_some_and(|d| d.experimental_live_preview),
         supports_hotwords: false,
         locality: Locality::Local,
     };
 
     Ok(LoadedEngine {
         vad,
-        model_id: model_id.to_owned(),
         supervisor: Arc::new(engine),
         capabilities,
         default_language,
@@ -196,12 +198,18 @@ fn start_microphone(
 
 type StreamStart = mpsc::Receiver<Result<(), EngineError>>;
 
+enum ActivePreview {
+    None,
+    Native(StreamHandle, StreamStart),
+    Incremental,
+}
+
 pub struct Capture {
     engine: Arc<EngineSupervisor>,
     mark: CancelMark,
     vad: transcribe_cpp::Model,
     default_language: Option<&'static str>,
-    stream: Option<(StreamHandle, StreamStart)>,
+    preview: ActivePreview,
     notify: Notify,
 }
 
@@ -220,11 +228,11 @@ impl Capture {
         let engine = loaded.supervisor.clone();
         let mark = engine.cancel_mark();
         let default_language = loaded.default_language;
-        let stream = if streaming {
+        let preview = if streaming && loaded.capabilities.native_streaming {
             let cb = notify.clone();
             let mut first = true;
             timing!("stream_queued");
-            Some(engine.queue_stream(
+            let (handle, started) = engine.queue_stream(
                 run_options(default_language),
                 Default::default(),
                 move |p| {
@@ -236,16 +244,20 @@ impl Capture {
                         cb(Event::Preview(t.committed, t.tentative))
                     }
                 },
-            )?)
+            )?;
+            ActivePreview::Native(handle, started)
+        } else if streaming && loaded.capabilities.incremental_live_preview {
+            timing!("incremental_stream_queued");
+            ActivePreview::Incremental
         } else {
-            None
+            ActivePreview::None
         };
         Ok(Self {
             engine,
             mark,
             vad: loaded.vad.clone(),
             default_language,
-            stream,
+            preview,
             notify,
         })
     }
@@ -266,11 +278,26 @@ fn run_with(
         mark,
         vad,
         default_language,
-        stream,
+        preview,
         notify,
     } = job;
-    let (stream, mut pending) = stream.map(|(s, rx)| (Arc::new(s), rx)).unzip();
-    let streaming = stream.is_some();
+    let (stream, mut pending, mut incremental) = match preview {
+        ActivePreview::Native(handle, rx) => (Some(Arc::new(handle)), Some(rx), None),
+        ActivePreview::Incremental => (
+            None,
+            None,
+            Some(Arc::new(std::sync::Mutex::new(Some(
+                QwenLiveStream::start(
+                    Arc::clone(&engine),
+                    mark,
+                    run_options(default_language),
+                    notify.clone(),
+                ),
+            )))),
+        ),
+        ActivePreview::None => (None, None, None),
+    };
+    let native_streaming = stream.is_some();
     let start = Instant::now();
     let vad = detector(&vad)?;
     timing!("vad_session_ready");
@@ -279,12 +306,16 @@ fn run_with(
     let saw_speech_audio = saw_speech.clone();
     let saw_speech_meter = saw_speech.clone();
 
-    let policy = if streaming {
+    // Native streaming models (Nemotron) use the longer streaming hangover tail;
+    // Qwen incremental preview keeps the offline VAD profile so final samples
+    // match Qwen batch recognition identically.
+    let policy = if native_streaming {
         VadPolicy::Streaming
     } else {
         VadPolicy::Offline
     };
-    let feed = stream.clone();
+    let feed_native = stream.clone();
+    let feed_incremental = incremental.clone();
     let meter = notify.clone();
     let (ready, rx) = mpsc::channel();
     let on_ready = notify.clone();
@@ -303,8 +334,12 @@ fn run_with(
             if !audio.is_empty() {
                 saw_speech_audio.store(true, Ordering::Relaxed);
             }
-            if let Some(s) = &feed {
-                s.feed(audio.to_vec())
+            if let Some(s) = &feed_native {
+                s.feed(audio.to_vec());
+            } else if let Some(q) = &feed_incremental {
+                if let Some(live) = q.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+                    live.feed(audio);
+                }
             }
         }),
         move || {
@@ -404,6 +439,11 @@ fn run_with(
         // stop() requests another device block. If nothing had arrived by
         // release, close instead of accepting the first block after release.
         if cancelled || (ready_at.is_none() && rx.try_recv().is_err()) {
+            if let Some(q) = incremental.take() {
+                if let Some(live) = q.lock().unwrap_or_else(|e| e.into_inner()).take() {
+                    live.cancel();
+                }
+            }
             drop(recorder);
             notify(if cancelled {
                 Event::Cancelled
@@ -420,10 +460,20 @@ fn run_with(
 
     let captured = sink.finish();
     if cancelled {
+        if let Some(q) = incremental.take() {
+            if let Some(live) = q.lock().unwrap_or_else(|e| e.into_inner()).take() {
+                live.cancel();
+            }
+        }
         notify(Event::Cancelled);
         return Ok(());
     }
     if silent_exit {
+        if let Some(q) = incremental.take() {
+            if let Some(live) = q.lock().unwrap_or_else(|e| e.into_inner()).take() {
+                live.cancel();
+            }
+        }
         notify(Event::SilentExit);
         return Ok(());
     }
@@ -435,6 +485,11 @@ fn run_with(
         start.elapsed().as_millis()
     );
     if captured.input_silent || captured.samples.is_empty() {
+        if let Some(q) = incremental.take() {
+            if let Some(live) = q.lock().unwrap_or_else(|e| e.into_inner()).take() {
+                live.cancel();
+            }
+        }
         notify(Event::SilentExit);
         return Ok(());
     }
@@ -449,9 +504,18 @@ fn run_with(
             .context("Lost stream")?;
         out.text.display()
     } else {
-        engine
-            .transcribe_since(mark, captured.samples, run_options(default_language))?
-            .text
+        let reused = incremental
+            .take()
+            .and_then(|q| q.lock().unwrap_or_else(|e| e.into_inner()).take())
+            .and_then(|mut live| live.stop_and_take_reusable(captured.samples.len()));
+        match reused {
+            Some(text) => text,
+            None => {
+                engine
+                    .transcribe_since(mark, captured.samples, run_options(default_language))?
+                    .text
+            }
+        }
     };
     timing!("asr_final");
     if text.trim().is_empty() {
@@ -556,12 +620,18 @@ pub fn probe() -> Result<()> {
     }
     let (tx, rx) = mpsc::channel();
     let t = Instant::now();
+    let force_live = args.iter().any(|s| s == "--live");
     if args.iter().any(|s| s == "--cancel") {
         tx.send(Action::Cancel)?;
     }
+    let streaming = if force_live {
+        loaded.capabilities.supports_live_preview()
+    } else {
+        loaded.capabilities.native_streaming
+    };
     Capture::prepare(
         &loaded,
-        loaded.capabilities.native_streaming,
+        streaming,
         Arc::new(move |ev| {
             if !matches!(ev, Event::Meter(_)) {
                 println!("{}ms {ev:?}", t.elapsed().as_millis());
@@ -571,9 +641,19 @@ pub fn probe() -> Result<()> {
     .run(Input::Demo, rx)
 }
 
-/// CLI `--cycles`: 20 alternating cancel / finish streaming rounds (M68, M92).
+/// CLI `--cycles [--model <id>]`: 20 alternating cancel / finish streaming rounds (M68, M92).
 pub fn cycles() -> Result<()> {
-    let loaded = load_model(NEMOTRON_MODEL_ID)?;
+    let args: Vec<String> = std::env::args().collect();
+    let model_id = args
+        .windows(2)
+        .find(|w| w[0] == "--model")
+        .map(|w| w[1].as_str())
+        .unwrap_or(NEMOTRON_MODEL_ID);
+    let loaded = load_model(model_id)?;
+    ensure!(
+        loaded.capabilities.supports_live_preview(),
+        "Model {model_id} does not support live preview"
+    );
     for round in 0..20 {
         let cancel = round % 2 == 0;
         let (tx, rx) = mpsc::channel();
