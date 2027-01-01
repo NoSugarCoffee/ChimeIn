@@ -1,0 +1,39 @@
+assets/brand/chimein-mark-light.svg
+  s_0129a70c45e313::t_de5a766e418378 1
+assets/brand/chimein-mark-dark.svg
+  s_0129a70c45e313::t_de5a766e418378 1
+apps/macos/README.md
+  s_0129a70c45e313::t_ac67d53bbc87db 11
+docs/mac-acceptance-register.csv
+  s_0129a70c45e313::t_ac67d53bbc87db 90
+.agents/skills/verify-chimein/features/window-and-menubar.md
+  s_0129a70c45e313::t_ac67d53bbc87db 8,29
+assets/brand/chimein-mark-mono.svg
+  s_0129a70c45e313::t_de5a766e418378 1
+README.md
+  s_0129a70c45e313::t_ac67d53bbc87db 4
+AGENTS.md
+  s_0129a70c45e313::t_ac67d53bbc87db 8
+docs/mac-v1-spec.md
+  s_0129a70c45e313::t_ac67d53bbc87db 25,80,114,207
+docs/mac-v1-tech-spec.md
+  s_0129a70c45e313::t_ac67d53bbc87db 18,183
+DESIGN.md
+  s_0129a70c45e313::t_ac67d53bbc87db 22,27,29,32-45
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "ce034f687cd11e9cd5d612a7ff07b8a8434937af",
+  "prompts": {},
+  "sessions": {
+    "s_0129a70c45e313": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2cf9b-7bad-7ce2-a5fb-5ade97def453",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "NoSugarCoffee <25247325+NoSugarCoffee@users.noreply.github.com>"
+    }
+  }
+}
