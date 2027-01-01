@@ -170,6 +170,17 @@ impl Panel {
             prefs,
             prefs_path,
         } = ctx;
+        if !matches!(
+            action,
+            Action::ToggleLearn
+                | Action::AcceptSuggestion { .. }
+                | Action::DismissSuggestion { .. }
+                | Action::ClearSuggestions
+        ) {
+            return false;
+        }
+        self.notice.set(UiText::default());
+        self.notice_ok.set(false);
         if matches!(action, Action::ToggleLearn) {
             let next = !prefs.learn_from_post_dictation_edits;
             if prefs_path.is_some_and(|path| {
@@ -180,7 +191,7 @@ impl Panel {
                 self.learn_enabled
                     .set(prefs.learn_from_post_dictation_edits);
                 if !prefs.learn_from_post_dictation_edits {
-                    mac::edit_learn::finish();
+                    mac::edit_learn::cancel();
                 }
             } else {
                 self.notice.set(UiText::new(|s| {
@@ -194,21 +205,42 @@ impl Panel {
             return true;
         }
         if let Action::DismissSuggestion { wrong, right } = action {
-            if learn.dismiss_suggestion(wrong, right)
-                && learn_path.is_some_and(|path| learn.save_atomic(path).is_ok())
+            let mut next = learn.clone();
+            if next.dismiss_suggestion(wrong, right)
+                && learn_path.is_some_and(|path| next.save_atomic(path).is_ok())
             {
+                *learn = next;
                 self.suggestions.set(learn.pending.clone());
+            } else {
+                self.notice.set(UiText::new(|s| {
+                    s.pick(
+                        "未能忽略该建议。请检查文件后重试。",
+                        "Could not dismiss that suggestion. Check the file and try again.",
+                    )
+                    .into()
+                }));
             }
             return true;
         }
         if matches!(action, Action::ClearSuggestions) {
-            learn.clear_pending();
-            if learn_path.is_some_and(|path| learn.save_atomic(path).is_ok()) {
+            let mut next = learn.clone();
+            next.clear_pending();
+            if learn_path.is_some_and(|path| next.save_atomic(path).is_ok()) {
+                *learn = next;
                 self.suggestions.set(Vec::new());
+            } else {
+                self.notice.set(UiText::new(|s| {
+                    s.pick(
+                        "未能清空建议。请检查文件后重试。",
+                        "Could not clear suggestions. Check the file and try again.",
+                    )
+                    .into()
+                }));
             }
             return true;
         }
         if let Action::AcceptSuggestion { wrong, right } = action {
+            let previous = dict.clone();
             let mut next_dict = dict.clone();
             let mut next_learn = learn.clone();
             if next_learn
@@ -224,15 +256,21 @@ impl Panel {
                 }));
                 return true;
             }
-            if dict_path.is_some_and(|path| dict.commit(path, next_dict).is_ok())
-                && learn_path.is_some_and(|path| {
-                    *learn = next_learn.clone();
-                    learn.save_atomic(path).is_ok()
-                })
-            {
+            let dict_saved = dict_path.is_some_and(|path| dict.commit(path, next_dict).is_ok());
+            let learn_saved =
+                dict_saved && learn_path.is_some_and(|path| next_learn.save_atomic(path).is_ok());
+            if learn_saved {
+                *learn = next_learn;
                 self.entries.set(dict.entries.clone());
                 self.suggestions.set(learn.pending.clone());
             } else {
+                if dict_saved {
+                    if let Some(path) = dict_path {
+                        let _ = dict.commit(path, previous);
+                    }
+                }
+                self.entries.set(dict.entries.clone());
+                self.suggestions.set(learn.pending.clone());
                 self.notice.set(UiText::new(|s| {
                     s.pick(
                         "未保存。请检查文件是否受损、已变更或不可写，再重新打开应用。",

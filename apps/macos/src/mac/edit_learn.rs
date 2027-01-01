@@ -34,12 +34,18 @@ thread_local! {
 }
 
 /// Arm after a verified external insertion when learning is enabled.
-pub fn arm(inserted: &str, enabled: bool) {
+///
+/// The snapshot is bound to the field that produced the verified write. If that
+/// field is no longer focused, learning is not armed.
+pub fn arm(inserted: &str, enabled: bool, pid: i32, field: CFRetained<AXUIElement>) {
     finish();
     if !enabled || inserted.is_empty() || inserted.chars().count() > MAX_INSERT_CHARS {
         return;
     }
-    let Some((pid, field, value)) = ax::readable_focused_value() else {
+    if !ax::focused_field_matches(pid, &field) {
+        return;
+    }
+    let Some(value) = ax::readable_value(&field) else {
         return;
     };
     let Some((prefix, suffix, only_insertion)) = anchors_around(&value, inserted) else {
@@ -64,6 +70,12 @@ pub fn arm(inserted: &str, enabled: bool) {
     });
 }
 
+/// Drop the in-memory snapshot without reading the field or saving suggestions.
+pub fn cancel() {
+    GENERATION.set(GENERATION.get().saturating_add(1));
+    SNAPSHOT.take();
+}
+
 /// Evaluate the current snapshot, persist suggestions, and drop memory state.
 pub fn finish() {
     GENERATION.set(GENERATION.get().saturating_add(1));
@@ -78,6 +90,7 @@ pub fn finish() {
         &snapshot.prefix,
         &snapshot.suffix,
         snapshot.only_insertion,
+        &snapshot.inserted,
     ) else {
         return;
     };
@@ -91,8 +104,12 @@ pub fn finish() {
     let Ok(store_path) = EditLearningStore::default_path() else {
         return;
     };
-    let dict = PersonalDictionary::load(&dict_path).unwrap_or_default();
-    let mut store = EditLearningStore::load(&store_path).unwrap_or_default();
+    let Ok(dict) = PersonalDictionary::load(&dict_path) else {
+        return;
+    };
+    let Ok(mut store) = EditLearningStore::load(&store_path) else {
+        return;
+    };
     if store.observe(&snapshot.inserted, &edited, &dict) {
         let _ = store.save_atomic(&store_path);
         crate::send(crate::Message::EditLearningUpdated);

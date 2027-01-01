@@ -347,6 +347,9 @@ impl Editor {
     pub fn pid(&self) -> i32 {
         self.process.processIdentifier()
     }
+    pub fn learning_field(&self) -> (i32, CFRetained<AXUIElement>) {
+        (self.pid(), self.field.clone())
+    }
     fn count(&self) -> Option<Option<usize>> {
         match attr(&self.field, "AXNumberOfCharacters").ok()? {
             None => Some(None),
@@ -551,20 +554,6 @@ impl Watch {
         let _ = CFRunLoop::run_in_mode(Some(&mode), 0.05, false);
     }
 }
-/// Focused non-secure field with a readable `AXValue`. The full value stays in
-/// the returned string only for the caller to crop anchors, then it is dropped.
-pub fn readable_focused_value() -> Option<(i32, CFRetained<AXUIElement>, String)> {
-    if !trusted() || chimein_macos::secure_input() {
-        return None;
-    }
-    let process = front()?;
-    let pid = process.processIdentifier();
-    let focus = Focus::capture(process)?;
-    let field = focus.field?;
-    let value = readable_value(&field)?;
-    Some((pid, field, value))
-}
-
 pub fn readable_value(field: &AXUIElement) -> Option<String> {
     if chimein_macos::secure_input() || protected(field) != Ok(false) {
         return None;

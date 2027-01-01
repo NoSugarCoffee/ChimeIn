@@ -18,6 +18,8 @@ pub const MAX_PENDING: usize = 50;
 pub const MAX_DISMISSED: usize = 200;
 pub const MAX_SPAN_CHARS: usize = 32;
 pub const MAX_ENGLISH_WORDS: usize = 4;
+/// Caps both compared spans before any LCS table is allocated.
+pub const MAX_COMPARE_CHARS: usize = 512;
 const ANCHOR_CHARS: usize = 16;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -182,16 +184,18 @@ impl EditLearningStore {
 
 /// Crop the edited insertion using short anchors captured after delivery.
 ///
-/// `only_insertion` means the field contained exactly the inserted text, so the
-/// later field value is the edited span. Otherwise both anchors must match once.
+/// `only_insertion` means the field contained exactly the inserted text. With no
+/// anchors, a later append cannot be separated from a correction, so that case
+/// is skipped unless the later value stays a bounded in-place edit.
 pub fn crop_by_anchors(
     field: &str,
     prefix: &str,
     suffix: &str,
     only_insertion: bool,
+    inserted: &str,
 ) -> Option<String> {
     if only_insertion {
-        return Some(field.to_owned());
+        return anchorless_span(inserted, field);
     }
     let start = if prefix.is_empty() {
         0
@@ -220,9 +224,32 @@ pub fn anchors_around(field: &str, inserted: &str) -> Option<(String, String, bo
     Some((prefix, suffix, only_insertion))
 }
 
+/// Return a later empty-field value only when it is still a bounded edit of the
+/// original insertion. Appends and correction-plus-typing are rejected.
+pub fn anchorless_span(inserted: &str, field: &str) -> Option<String> {
+    if inserted.is_empty() || field.is_empty() {
+        return None;
+    }
+    if field == inserted {
+        return Some(field.to_owned());
+    }
+    if field.starts_with(inserted) {
+        return None;
+    }
+    let inserted_len = inserted.chars().count();
+    let field_len = field.chars().count();
+    if field_len > inserted_len.saturating_add(MAX_SPAN_CHARS) || field_len > MAX_COMPARE_CHARS {
+        return None;
+    }
+    Some(field.to_owned())
+}
+
 /// Extract high-signal `wrong -> right` pairs from one insertion and its later span.
 pub fn extract_corrections(original: &str, edited: &str) -> Vec<(String, String)> {
     if original.is_empty() || original == edited {
+        return Vec::new();
+    }
+    if original.chars().count() > MAX_COMPARE_CHARS || edited.chars().count() > MAX_COMPARE_CHARS {
         return Vec::new();
     }
     if is_continuation(original, edited) || deleted_only(original, edited) {
@@ -362,13 +389,38 @@ fn temporal_or_numeric_rewrite(wrong: &str, right: &str) -> bool {
 fn numeric_token(value: &str) -> bool {
     let mut saw_digit = false;
     for c in value.chars() {
-        if c.is_ascii_digit() {
+        if c.is_numeric() || chinese_numeral(c) {
             saw_digit = true;
         } else if !(c.is_whitespace() || matches!(c, ',' | '.' | '-' | ':' | '/')) {
             return false;
         }
     }
     saw_digit
+}
+
+fn chinese_numeral(c: char) -> bool {
+    matches!(
+        c,
+        '零' | '〇'
+            | '一'
+            | '二'
+            | '三'
+            | '四'
+            | '五'
+            | '六'
+            | '七'
+            | '八'
+            | '九'
+            | '十'
+            | '百'
+            | '千'
+            | '万'
+            | '萬'
+            | '亿'
+            | '億'
+            | '两'
+            | '兩'
+    )
 }
 
 fn canonical_time(value: &str) -> Option<&'static str> {
@@ -591,8 +643,11 @@ fn unique_find(haystack: &str, needle: &str) -> Option<usize> {
             return None;
         }
         found = Some(at);
-        from = at + needle.len().max(1);
-        if from > haystack.len() {
+        let Some(step) = haystack[at..].chars().next() else {
+            break;
+        };
+        from = at + step.len_utf8();
+        if from >= haystack.len() {
             break;
         }
     }
@@ -670,6 +725,8 @@ mod tests {
     #[test]
     fn filters_numeric_and_calendar_rewrites() {
         assert!(pairs("12", "13").is_empty());
+        assert!(pairs("十二", "十三").is_empty());
+        assert!(pairs("二十", "三十").is_empty());
         assert!(pairs("周二", "周三").is_empty());
         assert!(pairs("星期一", "星期二").is_empty());
         assert!(pairs("今天", "明天").is_empty());
@@ -683,14 +740,32 @@ mod tests {
         assert_eq!(suffix, "。");
         assert!(!only);
         assert_eq!(
-            crop_by_anchors("请打开Cursor。", &prefix, &suffix, only).as_deref(),
+            crop_by_anchors("请打开Cursor。", &prefix, &suffix, only, "科瑟").as_deref(),
             Some("Cursor")
         );
         assert!(anchors_around("科瑟和科瑟", "科瑟").is_none());
+        assert!(anchors_around("aaa", "aa").is_none());
         assert_eq!(
-            crop_by_anchors("Cursor", "", "", true).as_deref(),
+            crop_by_anchors("Cursor", "", "", true, "科瑟").as_deref(),
             Some("Cursor")
         );
+        assert!(crop_by_anchors("科瑟后来又打了字", "", "", true, "科瑟").is_none());
+        assert!(anchorless_span("科瑟", "科瑟继续输入").is_none());
+    }
+
+    #[test]
+    fn caps_compare_spans_before_lcs() {
+        let long = "字".repeat(MAX_COMPARE_CHARS + 1);
+        assert!(pairs("科瑟", &long).is_empty());
+        assert!(pairs(&long, "Cursor").is_empty());
+    }
+
+    #[test]
+    fn malformed_store_is_rejected() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("edit_suggestions.json");
+        std::fs::write(&path, b"{not json").unwrap();
+        assert!(EditLearningStore::load(&path).is_err());
     }
 
     #[test]

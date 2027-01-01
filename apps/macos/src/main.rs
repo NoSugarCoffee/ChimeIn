@@ -1439,10 +1439,17 @@ fn surface() -> impl IntoElement {
                         match result {
                             Receipt::Entered | Receipt::Local | Receipt::Copied => {
                                 if result == Receipt::Entered {
-                                    mac::edit_learn::arm(
-                                        &text,
-                                        prefs.learn_from_post_dictation_edits,
-                                    );
+                                    if let Some((pid, field)) = mac::delivery::take_entered_target()
+                                    {
+                                        mac::edit_learn::arm(
+                                            &text,
+                                            prefs.learn_from_post_dictation_edits,
+                                            pid,
+                                            field,
+                                        );
+                                    }
+                                } else {
+                                    let _ = mac::delivery::take_entered_target();
                                 }
                                 sample_result.set(demo);
                                 let gen = recovery.record_succeeded(id, text, now);

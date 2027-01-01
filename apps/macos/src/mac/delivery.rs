@@ -65,6 +65,28 @@ thread_local! {
     static SEQUENCE:Cell<u64>=const{Cell::new(0)};
     static PENDING:RefCell<Option<Origin>>=const{RefCell::new(None)};
     static CURRENT:RefCell<Option<Delivery>>=const{RefCell::new(None)};
+    static ENTERED: RefCell<Option<(i32, objc2_core_foundation::CFRetained<objc2_application_services::AXUIElement>)>> =
+        const { RefCell::new(None) };
+}
+
+fn remember_entered(host: Option<&External>, receipt: Receipt) {
+    let target = if receipt == Receipt::Entered {
+        host.and_then(|host| match &host.target {
+            Destination::Editor(target) => Some(target.host.learning_field()),
+            Destination::Clipboard { .. } => None,
+        })
+    } else {
+        None
+    };
+    ENTERED.set(target);
+}
+
+/// Destination whose write produced the latest `Receipt::Entered`, if any.
+pub fn take_entered_target() -> Option<(
+    i32,
+    objc2_core_foundation::CFRetained<objc2_application_services::AXUIElement>,
+)> {
+    ENTERED.take()
 }
 enum Destination {
     Editor(Target<Editor>),
@@ -608,8 +630,10 @@ fn poll(id: u64, index: usize) {
             return;
         };
         if boundary(false, || target.verified(&text)) {
+            remember_entered(Some(&host), Receipt::Entered);
             inform(id, Receipt::Entered)
         } else if index == 2 {
+            ENTERED.set(None);
             inform(id, Receipt::Uncertain)
         } else {
             POLL.set(Some((id, host, text)));
@@ -734,11 +758,17 @@ pub fn cancel(id: u64) -> bool {
 }
 pub fn finish(id: u64, text: String, deadline: Instant) {
     on_main(move |_| {
+        ENTERED.set(None);
         if let Some(d) = take(id) {
             shortcuts::listen_escape(false);
+            let entered = d.host.as_ref().and_then(|host| match &host.target {
+                Destination::Editor(target) => Some(target.host.learning_field()),
+                Destination::Clipboard { .. } => None,
+            });
             let receipt = boundary(Some(Receipt::Uncertain), || d.finish(text, deadline));
             PERMIT.cancel(id);
             if let Some(r) = receipt {
+                ENTERED.set(if r == Receipt::Entered { entered } else { None });
                 inform(id, r)
             }
         }
