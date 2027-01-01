@@ -1,0 +1,411 @@
+use super::target::{Capabilities, Host, Packet};
+use chimein_macos::{boundary, secure_input, wire::INLINE};
+use objc2::{rc::Retained, MainThreadMarker};
+use objc2_app_kit::{NSRunningApplication, NSWorkspace};
+use objc2_application_services::{
+    AXError, AXIsProcessTrusted, AXObserver, AXUIElement, AXValue, AXValueType,
+};
+use objc2_core_foundation::{
+    kCFRunLoopCommonModes, CFArray, CFBoolean, CFNumber, CFRange, CFRetained, CFRunLoop, CFString,
+    CFType, CFURL,
+};
+use objc2_core_graphics::CGPreflightPostEventAccess;
+use std::{
+    cell::Cell,
+    ffi::c_void,
+    ops::Range,
+    ptr::{null, NonNull},
+    rc::Rc,
+};
+
+#[link(name = "Carbon", kind = "framework")]
+unsafe extern "C" {
+    fn TISCopyCurrentKeyboardInputSource() -> *mut CFType;
+    fn TISGetInputSourceProperty(source: &CFType, key: &CFString) -> *const CFType;
+    static kTISPropertyInputSourceID: &'static CFString;
+    fn TISRegisterInputSource(url: &CFURL) -> i32;
+}
+pub fn register(url: &CFURL) -> i32 {
+    unsafe { TISRegisterInputSource(url) }
+}
+fn source() -> Option<String> {
+    // TIS owns the borrowed property for the lifetime of the copied source.
+    unsafe {
+        let s = CFRetained::from_raw(NonNull::new(TISCopyCurrentKeyboardInputSource())?);
+        let v = TISGetInputSourceProperty(&s, kTISPropertyInputSourceID).as_ref()?;
+        Some(v.downcast_ref::<CFString>()?.to_string())
+    }
+}
+pub fn trusted() -> bool {
+    unsafe { AXIsProcessTrusted() }
+}
+pub fn front() -> Option<Retained<NSRunningApplication>> {
+    NSWorkspace::sharedWorkspace().frontmostApplication()
+}
+fn application(pid: i32) -> CFRetained<AXUIElement> {
+    unsafe {
+        let app = AXUIElement::new_application(pid);
+        app.set_messaging_timeout(0.35);
+        app
+    }
+}
+type Result<T> = std::result::Result<T, ()>;
+fn copied(code: AXError, raw: *const CFType) -> Result<Option<CFRetained<CFType>>> {
+    match code {
+        AXError::Success => NonNull::new(raw.cast_mut())
+            .map(|p| Some(unsafe { CFRetained::from_raw(p) }))
+            .ok_or(()),
+        AXError::NoValue | AXError::AttributeUnsupported => Ok(None),
+        _ => Err(()),
+    }
+}
+fn attr(e: &AXUIElement, key: &str) -> Result<Option<CFRetained<CFType>>> {
+    let mut raw = null();
+    let code = unsafe { e.copy_attribute_value(&CFString::from_str(key), NonNull::from(&mut raw)) };
+    copied(code, raw)
+}
+fn string(e: &AXUIElement, key: &str) -> Result<Option<String>> {
+    attr(e, key)?
+        .map(|v| {
+            v.downcast_ref::<CFString>()
+                .map(ToString::to_string)
+                .ok_or(())
+        })
+        .transpose()
+}
+fn flag(e: &AXUIElement, key: &str) -> Result<Option<bool>> {
+    attr(e, key)?
+        .map(|v| {
+            v.downcast_ref::<CFBoolean>()
+                .map(CFBoolean::as_bool)
+                .ok_or(())
+        })
+        .transpose()
+}
+fn element(e: &AXUIElement, key: &str) -> Option<CFRetained<AXUIElement>> {
+    attr(e, key).ok()??.downcast().ok()
+}
+fn writable(e: &AXUIElement, key: &str) -> Result<bool> {
+    let mut value = 0;
+    match unsafe { e.is_attribute_settable(&CFString::from_str(key), NonNull::from(&mut value)) } {
+        AXError::Success => Ok(value != 0),
+        AXError::NoValue | AXError::AttributeUnsupported => Ok(false),
+        _ => Err(()),
+    }
+}
+fn range(value: &CFType) -> Result<Range<usize>> {
+    let ax = value.downcast_ref::<AXValue>().ok_or(())?;
+    let mut r = CFRange::new(0, 0);
+    if !unsafe { ax.value(AXValueType::CFRange, NonNull::from(&mut r).cast()) }
+        || r.location < 0
+        || r.length < 0
+    {
+        return Err(());
+    }
+    Ok(r.location as usize..r.location.checked_add(r.length).ok_or(())? as usize)
+}
+fn selection(field: &AXUIElement) -> Result<Option<Range<usize>>> {
+    let mut caret = attr(field, "AXSelectedTextRange")?
+        .as_deref()
+        .map(range)
+        .transpose()?;
+    if let Some(v) = attr(field, "AXSelectedTextRanges")? {
+        let list = v.downcast_ref::<CFArray>().ok_or(())?;
+        if list.len() > 1 {
+            return Err(());
+        }
+        if list.len() == 1 {
+            // AXSelectedTextRanges is a CFArray of AXValues, borrowed from the array.
+            let item = unsafe { list.value_at_index(0).cast::<CFType>().as_ref() }.ok_or(())?;
+            let only = range(item)?;
+            if caret.as_ref().is_some_and(|c| *c != only) {
+                return Err(());
+            }
+            caret = Some(only);
+        }
+    }
+    Ok(caret)
+}
+
+fn protected(field: &AXUIElement) -> Result<bool> {
+    Ok(
+        string(field, "AXSubrole")?.as_deref() == Some("AXSecureTextField")
+            || flag(field, "AXProtectedContent")? == Some(true),
+    )
+}
+pub fn blocked() -> bool {
+    secure_input()
+        || (trusted()
+            && front()
+                .and_then(|p| element(&application(p.processIdentifier()), "AXFocusedUIElement"))
+                .is_some_and(|e| protected(&e) == Ok(true)))
+}
+
+fn web(field: &AXUIElement) -> bool {
+    if attr(field, "AXDOMIdentifier").ok().flatten().is_some() {
+        return true;
+    }
+    let mut p = element(field, "AXParent");
+    for _ in 0..32 {
+        let Some(node) = p else { break };
+        match string(&node, "AXRole").ok().flatten().as_deref() {
+            Some("AXWebArea") => return true,
+            Some("AXWindow") => break,
+            _ => p = element(&node, "AXParent"),
+        }
+    }
+    false
+}
+
+#[derive(PartialEq, Eq)]
+struct Identity {
+    source: String,
+    role: String,
+    title: Option<String>,
+    document: Option<String>,
+    identifier: Option<String>,
+}
+impl Identity {
+    fn read(w: &AXUIElement, f: &AXUIElement) -> Option<Self> {
+        if protected(f) != Ok(false) || flag(f, "AXEnabled").ok()? == Some(false) {
+            return None;
+        }
+        let role = string(f, "AXRole").ok()??;
+        if role == "AXSecureTextField" {
+            return None;
+        }
+        Some(Self {
+            source: source()?,
+            role,
+            title: string(w, "AXTitle").ok()?,
+            document: string(w, "AXDocument").ok()?,
+            identifier: string(f, "AXIdentifier").ok()?,
+        })
+    }
+}
+pub struct Editor {
+    process: Retained<NSRunningApplication>,
+    app: CFRetained<AXUIElement>,
+    window: CFRetained<AXUIElement>,
+    field: CFRetained<AXUIElement>,
+    id: Identity,
+    web: bool,
+    _main: MainThreadMarker,
+}
+impl Editor {
+    pub fn new(mtm: MainThreadMarker, process: Retained<NSRunningApplication>) -> Option<Self> {
+        if !trusted() || secure_input() {
+            return None;
+        }
+        let app = application(process.processIdentifier());
+        let window = element(&app, "AXFocusedWindow")?;
+        let field = element(&app, "AXFocusedUIElement")?;
+        let id = Identity::read(&window, &field)?;
+        let web = web(&field);
+        Some(Self {
+            process,
+            app,
+            window,
+            field,
+            id,
+            web,
+            _main: mtm,
+        })
+    }
+    pub fn pid(&self) -> i32 {
+        self.process.processIdentifier()
+    }
+    fn count(&self) -> Option<Option<usize>> {
+        match attr(&self.field, "AXNumberOfCharacters").ok()? {
+            None => Some(None),
+            Some(n) => Some(Some(
+                n.downcast_ref::<CFNumber>()?.as_i64()?.try_into().ok()?,
+            )),
+        }
+    }
+}
+
+impl Host for Editor {
+    fn valid(&self) -> bool {
+        trusted()
+            && !self.process.isTerminated()
+            && front().as_ref() == Some(&self.process)
+            && element(&self.field, "AXWindow").as_ref() == Some(&self.window)
+            && Identity::read(&self.window, &self.field).as_ref() == Some(&self.id)
+            && element(&self.app, "AXFocusedWindow").as_ref() == Some(&self.window)
+            && element(&self.app, "AXFocusedUIElement").as_ref() == Some(&self.field)
+            && protected(&self.field) == Ok(false)
+            && !secure_input()
+    }
+    fn capabilities(&self) -> Option<Capabilities> {
+        let f = &self.field;
+        let selection = selection(f).ok()?;
+        let selected_empty = if selection.is_none() {
+            string(f, "AXSelectedText").ok()?.map(|s| s.is_empty())
+        } else {
+            None
+        };
+        let mut marked = false;
+        for key in ["AXMarkedTextRange", "AXTextInputMarkedRange"] {
+            if let Some(v) = attr(f, key).ok()? {
+                marked |= !range(&v).ok()?.is_empty()
+            }
+        }
+        let writable_text = writable(f, "AXSelectedText").ok()?;
+        Some(Capabilities {
+            standard: matches!(
+                self.id.role.as_str(),
+                "AXTextArea" | "AXTextField" | "AXComboBox"
+            ),
+            web: self.web,
+            inline: self
+                .id
+                .source
+                .strip_suffix(".voice")
+                .unwrap_or(&self.id.source)
+                == INLINE,
+            writable: writable_text,
+            value_writable: !writable_text && writable(f, "AXValue").ok()?,
+            editable: flag(f, "AXEditable").ok()?,
+            focused: flag(f, "AXFocused").ok()?,
+            marked,
+            selection,
+            selected_empty,
+            count: self.count()?,
+        })
+    }
+    fn read(&self, r: Range<usize>) -> Option<Vec<u16>> {
+        if r.is_empty() {
+            return Some(Vec::new());
+        }
+        let mut raw = null();
+        let mut range = CFRange::new(r.start.try_into().ok()?, r.len().try_into().ok()?);
+        let param =
+            unsafe { AXValue::new(AXValueType::CFRange, NonNull::from(&mut range).cast())? };
+        let code = unsafe {
+            self.field.copy_parameterized_attribute_value(
+                &CFString::from_str("AXStringForRange"),
+                &param,
+                NonNull::from(&mut raw),
+            )
+        };
+        if let Ok(Some(s)) = copied(code, raw) {
+            let units: Vec<_> = s
+                .downcast_ref::<CFString>()?
+                .to_string()
+                .encode_utf16()
+                .collect();
+            if units.len() == r.len() {
+                return Some(units);
+            }
+        }
+        let n = self.count()??;
+        if n > 128 || r.end > n {
+            return None;
+        }
+        let units: Vec<_> = string(&self.field, "AXValue")
+            .ok()??
+            .encode_utf16()
+            .collect();
+        (units.len() == n).then(|| units[r].to_vec())
+    }
+    fn can_post(&self) -> bool {
+        CGPreflightPostEventAccess()
+    }
+    fn post(&self, packet: &Packet) {
+        packet.post(self.pid())
+    }
+    fn insert(&self, text: &str) -> bool {
+        unsafe {
+            self.field.set_attribute_value(
+                &CFString::from_str("AXSelectedText"),
+                &CFString::from_str(text),
+            ) == AXError::Success
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct Changes {
+    pub invalid: Cell<bool>,
+    pub composing: Cell<bool>,
+}
+pub struct Watch {
+    observer: CFRetained<AXObserver>,
+    changes: Rc<Changes>,
+    registrations: Vec<(CFRetained<AXUIElement>, CFRetained<CFString>)>,
+    run_loop: CFRetained<CFRunLoop>,
+    _main: MainThreadMarker,
+}
+
+unsafe extern "C-unwind" fn changed(
+    _: NonNull<AXObserver>,
+    _: NonNull<AXUIElement>,
+    name: NonNull<CFString>,
+    context: *mut c_void,
+) {
+    // The source runs only on the main loop. Watch removes it and unregisters
+    // the callbacks before releasing the last strong reference to Changes.
+    let state = unsafe { &*context.cast::<Changes>() };
+    if !state.composing.get()
+        || !boundary(false, || {
+            matches!(
+                unsafe { name.as_ref() }.to_string().as_str(),
+                "AXSelectedTextChanged" | "AXValueChanged"
+            )
+        })
+    {
+        state.invalid.set(true)
+    }
+}
+impl Watch {
+    pub fn new(editor: &Editor, changes: Rc<Changes>) -> Option<Self> {
+        let mut observer = std::ptr::null_mut();
+        if unsafe { AXObserver::create(editor.pid(), Some(changed), NonNull::from(&mut observer)) }
+            != AXError::Success
+        {
+            return None;
+        }
+        let observer = unsafe { CFRetained::from_raw(NonNull::new(observer)?) };
+        let mut watch = Self {
+            observer,
+            changes,
+            registrations: vec![],
+            run_loop: CFRunLoop::main()?,
+            _main: editor._main,
+        };
+        for (e, k) in [
+            (&editor.app, "AXFocusedUIElementChanged"),
+            (&editor.app, "AXFocusedWindowChanged"),
+            (&editor.field, "AXSelectedTextChanged"),
+            (&editor.field, "AXValueChanged"),
+        ] {
+            let key = CFString::from_str(k);
+            let context = Rc::as_ptr(&watch.changes).cast_mut().cast();
+            if unsafe { watch.observer.add_notification(e, &key, context) } != AXError::Success {
+                return None;
+            }
+            watch.registrations.push((e.clone(), key));
+        }
+        unsafe {
+            watch.run_loop.add_source(
+                Some(&watch.observer.run_loop_source()),
+                kCFRunLoopCommonModes,
+            )
+        }
+        Some(watch)
+    }
+}
+impl Drop for Watch {
+    fn drop(&mut self) {
+        unsafe {
+            self.run_loop.remove_source(
+                Some(&self.observer.run_loop_source()),
+                kCFRunLoopCommonModes,
+            );
+            for (e, k) in &self.registrations {
+                self.observer.remove_notification(e, k);
+            }
+        }
+    }
+}

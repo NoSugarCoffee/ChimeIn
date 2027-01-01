@@ -1,0 +1,344 @@
+use super::*;
+use std::{cell::RefCell, time::Duration};
+
+#[derive(Default)]
+struct Fixture {
+    caps: Capabilities,
+    pid: u32,
+    field: u32,
+    window: u32,
+    password: bool,
+    secure: bool,
+    denied: bool,
+    post_denied: bool,
+    changed: bool,
+    blind: bool,
+    writes: Vec<Vec<u16>>,
+    pairs: usize,
+}
+type Fake = RefCell<Fixture>;
+impl Host for Fake {
+    fn valid(&self) -> bool {
+        let f = self.borrow();
+        f.pid == 0 && f.field == 0 && f.window == 0 && !f.password && !f.secure && !f.denied
+    }
+    fn capabilities(&self) -> Option<Capabilities> {
+        Some(self.borrow().caps.clone())
+    }
+    fn read(&self, r: Range<usize>) -> Option<Vec<u16>> {
+        if r.is_empty() {
+            return Some(vec![]);
+        }
+        self.borrow().writes.first()?.get(r).map(<[_]>::to_vec)
+    }
+    fn can_post(&self) -> bool {
+        !self.borrow().post_denied
+    }
+    fn post(&self, packet: &Packet) {
+        let [down, up] = &packet.0;
+        for e in [down, up] {
+            assert!(CGEvent::flags(Some(e)).is_empty())
+        }
+        let units = Packet::units(down);
+        assert_eq!(units, Packet::units(up));
+        self.borrow_mut().pairs += 1;
+        self.borrow_mut().record(units)
+    }
+    fn insert(&self, text: &str) -> bool {
+        self.borrow_mut().record(text.encode_utf16().collect());
+        true
+    }
+}
+impl Fixture {
+    fn record(&mut self, units: Vec<u16>) {
+        if !self.blind {
+            self.caps.count = self.caps.count.map(|_| units.len());
+            self.caps.selection = self
+                .caps
+                .selection
+                .as_ref()
+                .map(|_| units.len()..units.len());
+        }
+        self.writes.push(units)
+    }
+}
+
+fn native() -> Capabilities {
+    Capabilities {
+        standard: true,
+        focused: Some(true),
+        writable: true,
+        selection: Some(0..0),
+        count: Some(0),
+        ..Default::default()
+    }
+}
+fn terminal() -> Capabilities {
+    Capabilities {
+        writable: false,
+        value_writable: true,
+        ..native()
+    }
+}
+fn canvas() -> Capabilities {
+    Capabilities {
+        focused: Some(true),
+        editable: Some(true),
+        selected_empty: Some(true),
+        ..Default::default()
+    }
+}
+const LINE: &str = "确认 API 🌙 👩🏽‍💻";
+fn exercise(
+    caps: Capabilities,
+    text: &str,
+    change: impl Fn(&mut Fixture),
+    expected: Edit,
+    writes: usize,
+) {
+    let t = Target::capture(RefCell::new(Fixture {
+        caps,
+        ..Default::default()
+    }))
+    .unwrap();
+    let permit = Permit::default();
+    permit.begin(123);
+    change(&mut t.host.borrow_mut());
+    for attempt in 0..2 {
+        let result = t.write(
+            text,
+            || !t.host.borrow().changed,
+            || permit.claim(123, Instant::now() + Duration::from_secs(1)),
+        );
+        if attempt == 0 {
+            let mut receipt = result;
+            if result == Edit::Uncertain && t.pollable() {
+                for _ in 0..3 {
+                    if t.verified(text) {
+                        receipt = Edit::Applied;
+                        break;
+                    }
+                }
+            }
+            assert_eq!(receipt, expected)
+        }
+    }
+    let f = t.host.borrow();
+    assert_eq!(
+        f.writes,
+        vec![text.encode_utf16().collect::<Vec<_>>(); writes]
+    );
+    assert_eq!(f.pairs, if t.route().event() { writes } else { 0 })
+}
+
+#[test]
+fn single_delivery() {
+    for caps in [
+        native(),
+        Capabilities {
+            web: true,
+            ..native()
+        },
+        terminal(),
+    ] {
+        exercise(caps, LINE, |_| {}, Edit::Applied, 1)
+    }
+}
+
+#[test]
+fn interrupted() {
+    let changes: [fn(&mut Fixture); 9] = [
+        |f: &mut Fixture| f.field = 1,
+        |f| f.window = 1,
+        |f| f.pid = 1,
+        |f| f.changed = true,
+        |f| f.password = true,
+        |f| f.secure = true,
+        |f| f.denied = true,
+        |f| f.caps.selection = Some(0..1),
+        |f| f.caps.marked = true,
+    ];
+    for change in changes {
+        exercise(terminal(), LINE, change, Edit::Interrupted, 0)
+    }
+    exercise(
+        terminal(),
+        LINE,
+        |f| f.post_denied = true,
+        Edit::Unavailable,
+        0,
+    );
+}
+
+#[test]
+fn guarded_activation() {
+    for f in [
+        Fixture {
+            password: true,
+            caps: native(),
+            ..Default::default()
+        },
+        Fixture {
+            secure: true,
+            caps: terminal(),
+            ..Default::default()
+        },
+        Fixture {
+            caps: Capabilities {
+                writable: false,
+                ..native()
+            },
+            ..Default::default()
+        },
+    ] {
+        assert!(Target::capture(RefCell::new(f)).is_none())
+    }
+}
+
+#[test]
+fn uncertain_never_retries() {
+    for caps in [
+        canvas(),
+        Capabilities {
+            count: None,
+            ..native()
+        },
+    ] {
+        exercise(caps, LINE, |_| {}, Edit::Uncertain, 1)
+    }
+    for caps in [native(), terminal()] {
+        exercise(caps, LINE, |f| f.blind = true, Edit::Uncertain, 1)
+    }
+}
+
+#[test]
+fn terminal_never_executes() {
+    for sep in [
+        "\r", "\n", "\r\n", "\t", "\x1b", "\u{85}", "\u{2028}", "\u{2029}", "\u{f700}", "\0",
+        "\u{7f}",
+    ] {
+        exercise(
+            terminal(),
+            &format!("测试{sep}✓"),
+            |_| {},
+            Edit::Unavailable,
+            0,
+        )
+    }
+    for text in ["", &"x".repeat(8193)] {
+        exercise(terminal(), text, |_| {}, Edit::Unavailable, 0)
+    }
+}
+
+#[test]
+fn capabilities() {
+    assert_eq!(native().route(true), Some(Route::Direct));
+    assert_eq!(
+        Capabilities {
+            web: true,
+            ..native()
+        }
+        .route(true),
+        Some(Route::Web)
+    );
+    assert_eq!(
+        Capabilities {
+            inline: true,
+            writable: false,
+            selection: None,
+            ..native()
+        }
+        .route(false),
+        Some(Route::Inline)
+    );
+    for caps in [
+        Capabilities {
+            inline: true,
+            marked: true,
+            ..native()
+        },
+        Capabilities {
+            inline: true,
+            selection: Some(0..3),
+            ..native()
+        },
+        Capabilities {
+            writable: false,
+            standard: false,
+            value_writable: true,
+            ..native()
+        },
+        Capabilities {
+            standard: false,
+            writable: false,
+            ..native()
+        },
+        Capabilities {
+            focused: None,
+            ..terminal()
+        },
+        Capabilities {
+            focused: Some(false),
+            ..native()
+        },
+        Capabilities {
+            editable: Some(false),
+            ..native()
+        },
+        Capabilities {
+            selection: None,
+            ..native()
+        },
+        Capabilities {
+            selected_empty: Some(false),
+            ..canvas()
+        },
+        Capabilities {
+            selection: Some(0..1),
+            ..native()
+        },
+        Capabilities {
+            marked: true,
+            ..native()
+        },
+    ] {
+        assert_eq!(caps.route(true), None)
+    }
+    assert_eq!(native().route(false), Some(Route::Unicode));
+    for caps in [
+        terminal(),
+        canvas(),
+        Capabilities {
+            web: true,
+            writable: false,
+            editable: Some(true),
+            ..native()
+        },
+        Capabilities {
+            selection: None,
+            selected_empty: Some(true),
+            ..native()
+        },
+    ] {
+        assert_eq!(caps.route(true), Some(Route::Unicode))
+    }
+}
+
+#[test]
+fn queued_cancel_expiry_and_stale_tickets() {
+    let permit = Permit::default();
+    let deadline = Instant::now() + Duration::from_secs(1);
+    permit.begin(1);
+    permit.cancel(1);
+    assert!(!permit.claim(1, deadline));
+    permit.begin(2);
+    assert!(!permit.claim(2, Instant::now()));
+    permit.begin(3);
+    permit.cancel(2);
+    assert!(!permit.claim(2, deadline));
+    assert!(permit.claim(3, deadline));
+    assert!(!permit.claim(3, deadline));
+    permit.begin(4);
+    permit.revoke();
+    assert!(!permit.claim(4, deadline));
+}

@@ -13,6 +13,7 @@ mod capture;
 mod engine_supervisor;
 mod hud;
 mod llm;
+mod mac;
 #[allow(dead_code)]
 mod memory;
 mod theme;
