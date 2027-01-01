@@ -37,7 +37,7 @@ const SHRINK: f32 = 0.35;
 const DELAY: f32 = 0.16;
 const WAVE_WIDTH: f32 = 96.0;
 const WAVE_HEIGHT: f32 = 34.0;
-const LIVE_MIN: f32 = 116.0;
+const LIVE_MIN: f32 = 132.0;
 const PROGRESS_WIDTH: f32 = 154.0;
 const PROGRESS_HEIGHT: f32 = 34.0;
 const TEXT_LEFT: f32 = 36.0;
@@ -632,15 +632,16 @@ impl Hud {
             return;
         }
         let mut attrs = WindowAttributes::default();
-        attrs.level = Some(WindowLevel::Floating);
+        attrs.level = Some(WindowLevel::AboveDock);
         let frame = signal(0u64);
         let paint = self.scene.clone();
+        let pos = position();
         let overlay = window()
             .id("chimein-hud")
             .kind(WindowKind::Overlay)
-            .title("ChimeIn")
+            .title("ChimeIn HUD")
             .default_size(size(px(WIDTH), px(HEIGHT)))
-            .default_position(position())
+            .default_position(pos)
             .attributes(attrs)
             .content(move || {
                 let scene = paint.clone();
@@ -653,6 +654,7 @@ impl Hud {
                 .h(px(HEIGHT))
             });
         let Some(handle) = open_window(overlay) else {
+            eprintln!("chimein: open_window(chimein-hud) returned None (overlay unavailable)");
             self.scene.replace(None);
             return;
         };

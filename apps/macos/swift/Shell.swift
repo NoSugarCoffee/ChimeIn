@@ -352,9 +352,22 @@ private var sleepObserver: NSObjectProtocol?
 private var lockObserver: NSObjectProtocol?
 private var terminateObserver: NSObjectProtocol?
 private var deviceDisconnectObserver: NSObjectProtocol?
+private var appearanceObserver: NSKeyValueObservation?
 private var statusItem: NSStatusItem?
 private var menuController: MenuBarController?
 private let escSignature: OSType = 0x4348_494D  // 'CHIM'
+
+private let darkModeLock = NSLock()
+private var cachedDarkMode: Bool = {
+  UserDefaults.standard.string(forKey: "AppleInterfaceStyle") == "Dark"
+}()
+
+private func refreshDarkModeOnMain() {
+  let dark = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+  darkModeLock.lock()
+  cachedDarkMode = dark
+  darkModeLock.unlock()
+}
 
 func currentHoldLabel(zh: Bool) -> String {
   if let label = currentPair.hold?.label { return label }
@@ -875,6 +888,11 @@ public func chimeinSetupMac(
     deviceDisconnectObserver = NotificationCenter.default.addObserver(
       forName: AVCaptureDevice.wasDisconnectedNotification, object: nil, queue: .main
     ) { _ in emit(16) }
+
+    refreshDarkModeOnMain()
+    appearanceObserver = NSApp.observe(\.effectiveAppearance, options: [.new]) { _, _ in
+      DispatchQueue.main.async { refreshDarkModeOnMain() }
+    }
   }
 }
 
@@ -996,8 +1014,10 @@ public func chimeinSystemLocale() -> UnsafeMutablePointer<CChar>? {
 
 @_cdecl("chimein_is_dark_mode")
 public func chimeinIsDarkMode() -> Bool {
-  let appearance = NSApp.effectiveAppearance
-  return appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+  darkModeLock.lock()
+  let dark = cachedDarkMode
+  darkModeLock.unlock()
+  return dark
 }
 
 func writeTranscript(_ text: String, to pasteboard: NSPasteboard) -> Bool {
@@ -1031,7 +1051,7 @@ public func chimeinPointerLocation(
 public func chimeinShowMainWindow() {
   DispatchQueue.main.async {
     NSApp.activate(ignoringOtherApps: true)
-    for w in NSApp.windows where w.title.contains("ChimeIn") && w.level == .normal {
+    for w in NSApp.windows where w.title == "ChimeIn" && w.level == .normal {
       w.makeKeyAndOrderFront(nil)
     }
   }

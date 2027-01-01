@@ -30,9 +30,14 @@ use chimein_core::{
 use hud::{Hud, Overlay, Phase};
 use llm::{PipelineOutput, RouteUsed};
 use nsh_base::button;
-use nsh_core::{element::desktop::window as app_window, prelude::*};
+use nsh_core::{
+    desktop::WindowAttributes,
+    element::desktop::{main_window, window as app_window},
+    prelude::*,
+};
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::{HashMap, HashSet},
     ffi::{c_char, CStr, CString},
     process::{Command, Stdio},
     sync::{
@@ -213,6 +218,8 @@ enum Message {
     RecheckPermissions,
     PurgeAllDrafts,
     SelectTab(NavTab),
+    ShowMainWindow,
+    MicsUpdated(Vec<MicInfo>),
     // V1.1 Writing, Dictionary, Connections & Privacy Consent
     ToggleSmartOrg,
     ToggleProofreadEn,
@@ -248,7 +255,7 @@ extern "C" fn on_shell_event(code: i32, token: u64) {
         13 => send(Message::PracticeSample),
         20 => send(Message::Toggle),
         21 => unsafe { chimein_open_practice(detect_locale() == Locale::ZhHans) },
-        22 => send(Message::SelectTab(NavTab::Dictation)),
+        22 => send(Message::ShowMainWindow),
         23 => send(Message::CopySlot(RecoverySlotKind::FailedDraft, token)),
         24 => send(Message::DismissSlot(RecoverySlotKind::FailedDraft, token)),
         25 => send(Message::CopySlot(RecoverySlotKind::RecentSuccess, token)),
@@ -535,14 +542,19 @@ fn main() {
     }
 
     use nsh_platform_macos::{run_app, AppOptions, AppSource, Root};
+    let background = std::env::args().any(|s| s == "--background");
     let _ = run_app(
         AppSource::Rust(
             Root::of::<App>()
                 .capabilities_json(r#"{"application":true,"windows":{"overlay":true}}"#),
         ),
         AppOptions {
-            title: "ChimeIn".into(),
+            // Distinct title for the hidden NSH v2 host window so macOS window lookup
+            // can never accidentally surface it instead of the real "ChimeIn" window.
+            title: "__ChimeInHost__".into(),
             size: (700, 620),
+            keep_alive_on_close: true,
+            background,
             ..Default::default()
         },
     );
@@ -550,7 +562,49 @@ fn main() {
 
 #[component]
 pub fn App() -> impl IntoElement {
-    app_window().id("main").title("ChimeIn").content(surface)
+    let mut attrs = WindowAttributes::default();
+    attrs.close_on_press = Some(false);
+    app_window()
+        .id("main")
+        .title("ChimeIn")
+        .default_size(size(px(700.0), px(620.0)))
+        .attributes(attrs)
+        .on_close_press(|_| {
+            main_window().hide();
+        })
+        .content(surface)
+}
+
+fn compute_keychain_set(conns: &ConnectionsStore) -> HashSet<String> {
+    conns
+        .connections
+        .iter()
+        .filter(|c| c.kind != ProviderKind::LocalOllama && keychain_has(&c.id))
+        .map(|c| c.id.clone())
+        .collect()
+}
+
+fn compute_model_statuses(s: Strings) -> HashMap<String, String> {
+    let mut out = HashMap::new();
+    let reg = ModelRegistry::default_macos().ok();
+    for id in [QWEN_MODEL_ID, NEMOTRON_MODEL_ID] {
+        let label = match reg.as_ref().and_then(|r| r.status(id, false).ok()) {
+            Some(ModelStatus::Ready {
+                origin: ModelOrigin::Managed,
+                ..
+            }) => s.pick("已就绪 · ChimeIn 本地管理", "Ready · Managed locally"),
+            Some(ModelStatus::Ready {
+                origin: ModelOrigin::SharedCache,
+                ..
+            }) => s.pick("已就绪 · 复用本机缓存", "Ready · Shared local cache"),
+            Some(ModelStatus::Corrupted { .. }) => {
+                s.pick("校验失败 · 请重新下载", "Corrupted · Redownload")
+            }
+            _ => s.pick("未下载", "Not installed"),
+        };
+        out.insert(id.to_owned(), label.to_owned());
+    }
+    out
 }
 
 fn surface() -> impl IntoElement {
@@ -600,18 +654,23 @@ fn surface() -> impl IntoElement {
             .map(|b| b.label.clone())
             .unwrap_or_else(|| s.pick("未绑定", "Not set").to_owned()),
     );
-    let mics_init = list_microphones();
-    let mic_label = signal(resolve_mic_label(&initial_prefs, &mics_init, is_zh));
+    let mic_label = signal(if is_zh {
+        "系统默认".to_owned()
+    } else {
+        "System default".to_owned()
+    });
 
     let (init_llm_title, init_llm_sub) = text_route_summary(&initial_prefs, &initial_conns, is_zh);
     let llm_route_title = signal(init_llm_title);
     let llm_route_sub = signal(init_llm_sub);
 
-    // V1.1 reactive state signals
+    // V1.1 reactive state signals (precomputed — zero blocking IPC/FS calls inside UI closures)
     let smart_org_on = signal(initial_prefs.writing.smart_organization);
     let proofread_en_on = signal(initial_prefs.writing.english_proofread);
     let translate_on = signal(initial_prefs.writing.explicit_translation);
     let translate_target = signal(initial_prefs.writing.translation_target.clone());
+    let keychain_present_sig = signal(compute_keychain_set(&initial_conns));
+    let model_status_sig = signal(compute_model_statuses(s));
     let connections_sig = signal(initial_conns.clone());
     let dictionary_sig = signal(initial_dict.clone());
     let consent_sig = signal(initial_prefs.privacy_consent.clone());
@@ -622,7 +681,6 @@ fn surface() -> impl IntoElement {
     let success_text = signal(Option::<(u64, String)>::None);
     let original_raw_text = signal(Option::<String>::None);
     let download_state = signal(Option::<(String, u64, u64)>::None);
-    let catalog_refresh = signal(0u64);
     let ax_ok = signal(unsafe { chimein_ax_trusted() });
     let mic_ok = signal(unsafe { chimein_mic_permission() });
 
@@ -634,8 +692,14 @@ fn surface() -> impl IntoElement {
     unsafe { chimein_setup_mac(on_shell_event, icon_cs.as_ptr(), is_zh) };
     apply_shortcuts_to_shell(&initial_prefs);
 
+    thread::spawn(|| {
+        send(Message::MicsUpdated(list_microphones()));
+    });
+
     let startup_model = initial_prefs.selected_model_id.clone();
     spawn_model_load(1, startup_model);
+
+    let showcase_mode = std::env::args().any(|a| a == "--showcase");
 
     let _task = spawn(async move {
         let mut prefs = initial_prefs;
@@ -643,6 +707,8 @@ fn surface() -> impl IntoElement {
         let mut dict = initial_dict;
         let mut current = None::<LoadedEngine>;
         let mut load_gen: u64 = 1;
+        let mut model_loading = true;
+        let mut showcase_pending = showcase_mode;
         let mut session = SessionEngine::default();
         let mut recovery = RecoveryStore::default();
         let hud = Hud::new(locale);
@@ -651,6 +717,7 @@ fn surface() -> impl IntoElement {
         let mut held = false;
         let mut demo = false;
         let mut dl_cancel: Option<Arc<AtomicBool>> = None;
+        let mut last_meter_ui = Instant::now() - Duration::from_secs(1);
 
         let sync_v11_ui = |p: &Preferences, c: &ConnectionsStore, d: &PersonalDictionary| {
             smart_org_on.set(p.writing.smart_organization);
@@ -658,6 +725,7 @@ fn surface() -> impl IntoElement {
             translate_on.set(p.writing.explicit_translation);
             translate_target.set(p.writing.translation_target.clone());
             consent_sig.set(p.privacy_consent.clone());
+            keychain_present_sig.set(compute_keychain_set(c));
             connections_sig.set(c.clone());
             dictionary_sig.set(d.clone());
             let (t, sub) = text_route_summary(p, c, is_zh);
@@ -683,6 +751,13 @@ fn surface() -> impl IntoElement {
 
             match msg {
                 Message::SelectTab(t) => tab.set(t),
+                Message::ShowMainWindow => {
+                    main_window().show();
+                    main_window().focus();
+                }
+                Message::MicsUpdated(mics) => {
+                    mic_label.set(resolve_mic_label(&prefs, &mics, is_zh));
+                }
                 Message::RecheckPermissions => {
                     ax_ok.set(unsafe { chimein_ax_trusted() });
                     mic_ok.set(unsafe { chimein_mic_permission() });
@@ -877,6 +952,7 @@ fn surface() -> impl IntoElement {
                     if gen != load_gen {
                         continue;
                     }
+                    model_loading = false;
                     match res {
                         Ok(loaded) => {
                             let id_loaded = loaded.model_id.clone();
@@ -894,6 +970,34 @@ fn surface() -> impl IntoElement {
                             ready.set(true);
                             status.set(s.ready().into());
                             push_menu_state(is_zh, s.ready(), false, &recovery);
+                            if showcase_pending {
+                                showcase_pending = false;
+                                spawn(async move {
+                                    eprintln!("chimein-showcase: starting tab & HUD walkthrough");
+                                    timer(Duration::from_millis(900)).await;
+                                    for t in [
+                                        NavTab::Writing,
+                                        NavTab::Dictionary,
+                                        NavTab::Models,
+                                        NavTab::Privacy,
+                                        NavTab::Dictation,
+                                    ] {
+                                        eprintln!("chimein-showcase: tab={t:?}");
+                                        send(Message::SelectTab(t));
+                                        timer(Duration::from_millis(700)).await;
+                                    }
+                                    eprintln!("chimein-showcase: demo-1 (current mode)");
+                                    send(Message::Demo);
+                                    timer(Duration::from_secs(7)).await;
+                                    eprintln!("chimein-showcase: toggle-live-preview");
+                                    send(Message::ToggleLivePreview);
+                                    timer(Duration::from_secs(3)).await;
+                                    eprintln!("chimein-showcase: demo-2 (alternate mode)");
+                                    send(Message::Demo);
+                                    timer(Duration::from_secs(7)).await;
+                                    eprintln!("chimein-showcase: done");
+                                });
+                            }
                         }
                         Err(err) => {
                             eprintln!("chimein: load error: {err}");
@@ -907,13 +1011,14 @@ fn surface() -> impl IntoElement {
                             push_menu_state(is_zh, &status.get_untracked(), false, &recovery);
                         }
                     }
-                    catalog_refresh.set(catalog_refresh.get_untracked() + 1);
+                    model_status_sig.set(compute_model_statuses(s));
                 }
                 Message::SwitchModel(next_id) if !running => {
                     if let Ok(reg) = ModelRegistry::default_macos() {
                         match reg.status(&next_id, false) {
                             Ok(ModelStatus::Ready { .. }) => {
                                 load_gen += 1;
+                                model_loading = true;
                                 ready.set(false);
                                 status.set(s.switching_model().into());
                                 spawn_model_load(load_gen, next_id);
@@ -937,6 +1042,7 @@ fn surface() -> impl IntoElement {
                                 live_preview.set(true);
                                 if prefs.selected_model_id != NEMOTRON_MODEL_ID {
                                     load_gen += 1;
+                                    model_loading = true;
                                     ready.set(false);
                                     status.set(s.switching_model().into());
                                     spawn_model_load(load_gen, NEMOTRON_MODEL_ID.into());
@@ -965,6 +1071,7 @@ fn surface() -> impl IntoElement {
                                     Ok(ModelStatus::Ready { .. })
                                 ) {
                                     load_gen += 1;
+                                    model_loading = true;
                                     ready.set(false);
                                     status.set(s.switching_model().into());
                                     spawn_model_load(load_gen, QWEN_MODEL_ID.into());
@@ -1067,7 +1174,7 @@ fn surface() -> impl IntoElement {
                 Message::DownloadFinished(model_id, res) => {
                     dl_cancel = None;
                     download_state.set(None);
-                    catalog_refresh.set(catalog_refresh.get_untracked() + 1);
+                    model_status_sig.set(compute_model_statuses(s));
                     match res {
                         Ok(()) => {
                             status.set(
@@ -1076,6 +1183,7 @@ fn surface() -> impl IntoElement {
                             );
                             if current.is_none() {
                                 load_gen += 1;
+                                model_loading = true;
                                 spawn_model_load(load_gen, model_id);
                             }
                         }
@@ -1087,7 +1195,7 @@ fn surface() -> impl IntoElement {
                 Message::DeleteManagedModel(model_id) if !running => {
                     if let Ok(reg) = ModelRegistry::default_macos() {
                         let _ = reg.remove_managed(&model_id);
-                        catalog_refresh.set(catalog_refresh.get_untracked() + 1);
+                        model_status_sig.set(compute_model_statuses(s));
                     }
                 }
                 Message::Key(15) => {
@@ -1341,7 +1449,11 @@ fn surface() -> impl IntoElement {
                 {
                     debug_assert!(recovery.can_start_next_session());
                     let Some(loaded) = current.as_ref() else {
-                        status.set(s.model_missing().into());
+                        status.set(if model_loading {
+                            s.loading_model().into()
+                        } else {
+                            s.model_missing().into()
+                        });
                         continue;
                     };
                     let practice_sample = matches!(msg, Message::PracticeSample);
@@ -1359,6 +1471,7 @@ fn surface() -> impl IntoElement {
                             -1 => {
                                 mic_ok.set(-1);
                                 status.set(s.mic_unavailable().into());
+                                hud.phase(Phase::Failed, dark_now);
                                 continue;
                             }
                             _ => {
@@ -1469,11 +1582,16 @@ fn surface() -> impl IntoElement {
                         status.set(lbl.into());
                     }
                     Event::Meter(v) if session.recording() => {
-                        let mut bars = energy.get_untracked();
-                        bars.rotate_left(1);
-                        bars[23] = v;
-                        energy.set(bars);
                         hud.meter(v);
+                        if tab.get_untracked() == NavTab::Dictation
+                            && last_meter_ui.elapsed() >= Duration::from_millis(60)
+                        {
+                            last_meter_ui = Instant::now();
+                            let mut bars = energy.get_untracked();
+                            bars.rotate_left(1);
+                            bars[23] = v;
+                            energy.set(bars);
+                        }
                     }
                     Event::Meter(_) => {}
                     Event::Preview(fixed, tail) => {
@@ -2453,7 +2571,7 @@ fn surface() -> impl IntoElement {
                                                     let c = conn_sig.get();
                                                     let key_badge = if c.kind == ProviderKind::LocalOllama {
                                                         s.pick("本地回环", "Loopback")
-                                                    } else if keychain_has(&c.id) {
+                                                    } else if keychain_present_sig.get().contains(&c.id) {
                                                         s.pick("Key 已存钥匙串", "Key in Keychain")
                                                     } else {
                                                         s.pick("未存 Key", "No Key")
@@ -2734,7 +2852,6 @@ fn surface() -> impl IntoElement {
                     .justify_between()
                     .child(
                         text(move || {
-                            let _ = catalog_refresh.get();
                             if let Some((dl_id, done, total)) = download_state.get() {
                                 if dl_id == model_id {
                                     let pct = ((done as f64 / total as f64) * 100.0).min(100.0);
@@ -2747,21 +2864,11 @@ fn surface() -> impl IntoElement {
                                     );
                                 }
                             }
-                            let reg = ModelRegistry::default_macos().ok();
-                            match reg.and_then(|r| r.status(model_id, false).ok()) {
-                                Some(ModelStatus::Ready {
-                                    origin: ModelOrigin::Managed,
-                                    ..
-                                }) => s.pick("已就绪 · ChimeIn 本地管理", "Ready · Managed locally").into(),
-                                Some(ModelStatus::Ready {
-                                    origin: ModelOrigin::SharedCache,
-                                    ..
-                                }) => s.pick("已就绪 · 复用本机缓存", "Ready · Shared local cache").into(),
-                                Some(ModelStatus::Corrupted { .. }) => {
-                                    s.pick("校验失败 · 请重新下载", "Corrupted · Redownload").into()
-                                }
-                                _ => s.pick("未下载", "Not installed").into(),
-                            }
+                            model_status_sig
+                                .get()
+                                .get(model_id)
+                                .cloned()
+                                .unwrap_or_else(|| s.pick("未下载", "Not installed").into())
                         })
                         .text_size(px(12.0))
                         .font_weight(FontWeight::MEDIUM)

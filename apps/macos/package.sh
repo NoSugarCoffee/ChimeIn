@@ -88,8 +88,8 @@ else
   sips -z 36 36 "$ICON_SRC" --out out/menu-template@2x.png >/dev/null
 fi
 
-# 6. Build Rust + Swift bridge
-BUILD_PROFILE="${CHIMEIN_PROFILE:-debug}"
+# 6. Build Rust + Swift bridge (default release for full native UI & audio speed)
+BUILD_PROFILE="${CHIMEIN_PROFILE:-release}"
 if [[ "$BUILD_PROFILE" == "release" ]]; then
   cargo build --release
   BIN_PATH="target/release/chimein"
