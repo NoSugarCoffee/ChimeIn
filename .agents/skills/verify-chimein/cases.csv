@@ -310,7 +310,7 @@ R067,privacy-consent-fail-closed,M118,Guest,Save an actual non-loopback fixture 
 R068,writing-local-fallback,M118,Remote,"Test authorized translation with 500, empty body and timeout separately","No new destination or late insertion, local fallback notice on error, compare raw in recovery if available"
 R069,privacy-audio-local-banner,M91,Guest,"Inspect local egress counters, storage and sanitized logs during sample and dictation","Zero audio or unauthorized requests, no transcript or key in persistent diagnostics"
 R070,privacy-consent-grant-revoke,M118,Fault,Block preferences.json.tmp during revoke then restart without sending anything,No false persistence claim or silently restored active grant
-R071,models-switch-active,M86,Managed,"Initiate a slow switch and supersede it, repeat with load failure","No stale activation, last valid engine remains usable"
+R071,models-switch-active,M86,Managed,"Initiate a slow switch and supersede it, then enable Live Preview from Qwen with an unloadable same-size Nemotron copy","No stale activation, Qwen remains usable and Live Preview stays Off in the UI and on disk after the failed switch"
 R072,models-acquisition,M85,Managed,"Cut transfer, fill disposable volume and serve bad bytes separately","Clear failure, prior verified copy usable, staging file gone"
 C001,models-cli-sha256,M84,Probe,Run cli --check-catalog with both weights,Exit 0 and two expected IDs each OK and SHA-256 verified
 C002,models-cli-sha256,M84,Probe,Repeat cli --check-catalog with absent then damaged guest copies,"MISS then FAIL reported, never accept exit status alone"

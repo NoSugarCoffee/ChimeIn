@@ -146,7 +146,7 @@ enum Message {
     HandsFreeToggle(u64),
     Timeout(u64),
     ExpireSlot(RecoverySlotKind, u64),
-    Loaded(u64, Result<LoadedEngine, String>),
+    Loaded(u64, bool, Result<LoadedEngine, String>),
     Audio(u64, Event),
     TextProcessed {
         ticket: u64,
@@ -267,10 +267,10 @@ fn schedule(after: Duration, msg: Message) {
     });
 }
 
-fn spawn_model_load(load_gen: u64, model_id: String) {
+fn spawn_model_load(load_gen: u64, model_id: String, preview_requested: bool) {
     thread::spawn(move || {
         let res = capture::load_model(&model_id).map_err(|e| e.to_string());
-        send(Message::Loaded(load_gen, res));
+        send(Message::Loaded(load_gen, preview_requested, res));
     });
 }
 
@@ -496,7 +496,7 @@ fn surface() -> impl IntoElement {
     });
 
     let startup_model = initial_prefs.selected_model_id.clone();
-    spawn_model_load(1, startup_model);
+    spawn_model_load(1, startup_model, initial_prefs.live_preview);
 
     let showcase_mode = std::env::args().any(|a| a == "--showcase");
 
@@ -759,23 +759,22 @@ fn surface() -> impl IntoElement {
                     sync_v11_ui(&prefs, &conns);
                 }
 
-                Message::Loaded(gen, res) => {
+                Message::Loaded(gen, preview_requested, res) => {
                     if gen != load_gen {
                         continue;
                     }
                     model_loading.set(false);
                     model_status_sig.set(compute_model_statuses());
+                    dictation::apply_model_load(
+                        &mut prefs,
+                        preview_requested,
+                        res.as_ref().ok().map(|engine| &engine.capabilities),
+                    );
                     match res {
                         Ok(loaded) => {
-                            let id_loaded = loaded.model_id.clone();
-                            let can_stream = loaded.capabilities.native_streaming;
                             current = Some(loaded);
-                            selected_model.set(id_loaded.clone());
-                            prefs.selected_model_id = id_loaded;
-                            if !can_stream {
-                                prefs.live_preview = false;
-                                live_preview.set(false);
-                            }
+                            selected_model.set(prefs.selected_model_id.clone());
+                            live_preview.set(prefs.live_preview);
                             if let Some(p) = &prefs_path {
                                 let _ = prefs.save_atomic(p);
                             }
@@ -849,7 +848,7 @@ fn surface() -> impl IntoElement {
                                 model_loading.set(true);
                                 ready.set(false);
                                 status.set(UiText::label(Strings::switching_model));
-                                spawn_model_load(load_gen, next_id);
+                                spawn_model_load(load_gen, next_id, prefs.live_preview);
                             }
                             _ => {
                                 tab.set(NavTab::Models);
@@ -872,15 +871,19 @@ fn surface() -> impl IntoElement {
                                 reg.status(NEMOTRON_MODEL_ID, false),
                                 Ok(ModelStatus::Ready { .. })
                             ) {
-                                prefs.live_preview = true;
-                                live_preview.set(true);
-                                if prefs.selected_model_id != NEMOTRON_MODEL_ID {
+                                if !current.as_ref().is_some_and(|engine| {
+                                    engine.model_id == NEMOTRON_MODEL_ID
+                                        && engine.capabilities.native_streaming
+                                }) {
                                     load_gen += 1;
                                     model_loading.set(true);
                                     ready.set(false);
                                     status.set(UiText::label(Strings::switching_model));
-                                    spawn_model_load(load_gen, NEMOTRON_MODEL_ID.into());
+                                    spawn_model_load(load_gen, NEMOTRON_MODEL_ID.into(), true);
+                                    continue;
                                 }
+                                prefs.live_preview = true;
+                                live_preview.set(true);
                                 if let Some(p) = &prefs_path {
                                     let _ = prefs.save_atomic(p);
                                 }
@@ -908,7 +911,7 @@ fn surface() -> impl IntoElement {
                                     model_loading.set(true);
                                     ready.set(false);
                                     status.set(UiText::label(Strings::switching_model));
-                                    spawn_model_load(load_gen, QWEN_MODEL_ID.into());
+                                    spawn_model_load(load_gen, QWEN_MODEL_ID.into(), false);
                                 }
                             }
                         }
@@ -988,7 +991,7 @@ fn surface() -> impl IntoElement {
                             if current.is_none() {
                                 load_gen += 1;
                                 model_loading.set(true);
-                                spawn_model_load(load_gen, model_id);
+                                spawn_model_load(load_gen, model_id, prefs.live_preview);
                             }
                         }
                         Err(e) => {
