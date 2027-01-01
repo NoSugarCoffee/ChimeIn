@@ -745,6 +745,14 @@ fn surface() -> impl IntoElement {
                     let mut next = check.get_untracked();
                     let generation = next.recheck(Permissions::read);
                     check.set(next);
+                    if next.permissions.ax == Some(true)
+                        && !running
+                        && !shortcuts.is_editing()
+                        && (prefs.hold_shortcut.is_some() || prefs.hands_free_shortcut.is_some())
+                        && !mac::shortcuts::has_active_tap()
+                    {
+                        apply_shortcuts_to_shell(&prefs);
+                    }
                     schedule(
                         Duration::from_secs(6),
                         Message::ExpirePermissionCheck(generation),

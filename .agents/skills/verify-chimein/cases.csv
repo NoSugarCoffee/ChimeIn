@@ -63,7 +63,7 @@ U061,dictation-bindings,M94,Recorder,Record Right Shift and compare the preview 
 U062,dictation-bindings,M99,Recorder,Record Fn on a keyboard that emits it and on one that does not,"Only emitted events change the label, fallback guidance available and Shift selectable"
 U063,dictation-bindings,M97,Recorder,Save Left Shift for Hold then try Left Shift for Toggle,"Inline conflict, original toggle unchanged"
 U064,dictation-bindings,M94,Recorder,Hold Left Shift during inline editing then release,"Side shown while held, saved only after release with no audio or HUD"
-U065,dictation-bindings,M95,Recorder,"Record F6 and Option+D, releasing modifiers first and last",One commit per gesture after all keys are up and no audio or HUD
+U065,dictation-bindings,M95,Recorder,"Record F6 and Option+D on keydown and Control+Option by releasing modifiers in either order",One commit per gesture with canonical keycap labels and no audio or HUD
 U066,dictation-bindings,M95,Recorder,Save Hold as Left Shift then relaunch,"Only hold_shortcut changes, restored label and binding"
 U067,dictation-bindings,M96,Recorder,Save Toggle as Option+D then relaunch,"Only hands_free_shortcut changes, Hold still works"
 U068,dictation-bindings,M101,Recorder,With both bound click Clear hold shortcut then relaunch,"Null hold_shortcut, Toggle intact and Hold shows setup"
@@ -352,9 +352,11 @@ D014,dict-import,M117,Dictionary,"Choose invalid UTF-8, a file above 1 MiB and 2
 D015,dict-import,M117,Guest,Change guest dictionary after preview and confirm import,"No overwrite of newer contents, conflict reported"
 D016,dict-import,M118,Remote,"Import CanaryTerm with CanaryAlias from CanaryFile.txt, enable pack and translation, revoke all then authorize only translation and dictate unrelated explicit source","Only authorized corrected source in request, no aliases, glossary or file path. Stub shows canary false"
 S001,dictation-bindings,M102,Recorder,"Block preferences.json.tmp as in Faults and try replacing and clearing Hold","Inline failure, saved file and both active bindings unchanged, retry succeeds after removing fault"
-S002,dictation-bindings,M95,Recorder,Hold F6 and Option+D through system repeats while editing each row,"Stable preview, no early writes or dictation, one final binding on release"
-S003,dictation-bindings,M94,Recorder,Set a multi-modifier chord by keyboard in both languages at 480 pt width,"Visible focus and accessible labels for both modes and clear actions, no clipping"
+S002,dictation-bindings,M95,Recorder,Hold F6 and Option+Space after immediate keydown commit while editing each row,"Committed once on keydown with canonical label, trailing repeat and keyup swallowed without dictation"
+S003,dictation-bindings,M94,Recorder,Set a multi-modifier combo and modifier+key chord by keyboard in both languages at 480 pt width,"Visible focus and accessible labels for both modes and clear actions, no clipping"
 S004,dictation-bindings,M94,Recorder,Bind Toggle to Left Shift then type Shift+D outside the recorder in a guest scratch field,"Uppercase D intact, no toggle or permission prompt on modifier release"
+S005,dictation-bindings,M95,Recorder,"Record Control+Option and Fn+Option by releasing modifiers in either order, then attempt bare Space and Backspace","Peak modifier set commits cleanly on release while bare typing keys are rejected inline without mutating saved bindings"
+S006,dictation-record,M87,Voice,"Bind Hold to Option+Space and Toggle to Command+Shift+D in a guest scratch editor with Accessibility granted, speak through repeats and cancel one hold with Esc","Trigger key and repeats are swallowed so zero stray spaces or letters leak into the editor, releasing either key or modifier ends Hold, and Esc leaves no stuck state"
 N036,window-practice,M114,Ready,Close Settings with Dictation Help expanded after Finish Setup and reopen then relaunch,Neither restart nor reopening reveals Practice until Show Help is selected and the menu never lists it
 N037,window-practice,M114,Guest,Launch using legacy preferences with onboarding_completed false and no pending marker then press Show Help,Daily home appears with no migration or automatic guide and opening Help leaves saved preferences unchanged
 N038,window-practice,M114,Ready,Make preferences.json.tmp a directory and press Finish Setup then remove the obstruction and retry,Failed save preserves the pending guide and reports a retryable error until the successful save

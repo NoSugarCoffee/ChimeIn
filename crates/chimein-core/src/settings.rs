@@ -1,27 +1,87 @@
 //! Versioned local preferences and shortcut binding validation (M93-M102).
 
 use crate::{connections::PrivacyConsent, i18n::Locale, writing::WritingConfig};
-use anyhow::{bail, Result};
+use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::{
-    fs,
+    fmt, fs,
     path::{Path, PathBuf},
 };
 
 pub const PREFERENCES_SCHEMA_VERSION: u32 = 1;
 
+/// Modifier bitmask constants stored in [`ShortcutBinding::modifier_mask`].
+pub const MOD_SHIFT: u32 = 1 << 0;
+pub const MOD_CONTROL: u32 = 1 << 1;
+pub const MOD_OPTION: u32 = 1 << 2;
+pub const MOD_COMMAND: u32 = 1 << 3;
+pub const MOD_FUNCTION: u32 = 1 << 4;
+pub const MOD_STANDARD_MASK: u32 = MOD_SHIFT | MOD_CONTROL | MOD_OPTION | MOD_COMMAND;
+pub const MOD_ALL_MASK: u32 = MOD_STANDARD_MASK | MOD_FUNCTION;
+
+const VK_RETURN: u16 = 36;
+const VK_TAB: u16 = 48;
+const VK_SPACE: u16 = 49;
+const VK_BACKSPACE: u16 = 51;
+const VK_ESC: u16 = 53;
+const VK_CAPS_LOCK: u16 = 57;
+const VK_KP_ENTER: u16 = 76;
+const VK_Q: u16 = 12;
+const VK_W: u16 = 13;
+const VK_C: u16 = 8;
+const VK_V: u16 = 9;
+const VK_X: u16 = 7;
+const VK_Z: u16 = 6;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ShortcutKind {
     SoloModifier,
+    ModifierCombo,
     FunctionKey,
     Chord,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShortcutValidationError {
+    /// Bare printable/typing key (e.g. A, Space, Return, Backspace) or Shift-only typing chord.
+    UnsafeKey,
+    /// Reserved key (Esc, Return, Caps Lock) or reserved system chord (Cmd+Q/W/C/V/X/Z/Tab/Space).
+    Reserved,
+    /// Malformed modifier mask or keycode for the declared shortcut kind.
+    InvalidCombination,
+    /// Exact same shortcut is already assigned to the other dictation mode.
+    Conflict,
+}
+
+impl fmt::Display for ShortcutValidationError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::UnsafeKey => {
+                write!(
+                    f,
+                    "Unmodified typing keys or Shift-only text chords cannot be bound"
+                )
+            }
+            Self::Reserved => {
+                write!(f, "Reserved key or system shortcut cannot be bound")
+            }
+            Self::InvalidCombination => {
+                write!(f, "Invalid modifier or key combination")
+            }
+            Self::Conflict => {
+                write!(f, "Hold and Hands-Free shortcuts must be different")
+            }
+        }
+    }
+}
+
+impl std::error::Error for ShortcutValidationError {}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ShortcutBinding {
     pub kind: ShortcutKind,
-    /// macOS virtual key code (e.g., 56 = Left Shift, 60 = Right Shift, 63 = Fn).
+    /// macOS virtual key code (e.g., 56 = Left Shift, 60 = Right Shift, 63 = Fn, 0 for ModifierCombo).
     pub key_code: u16,
     /// Bitmask of required modifiers (Shift=1, Control=2, Option=4, Command=8, Function=16).
     pub modifier_mask: u32,
@@ -36,7 +96,7 @@ impl ShortcutBinding {
         Self {
             kind: ShortcutKind::SoloModifier,
             key_code: 56,
-            modifier_mask: 1,
+            modifier_mask: MOD_SHIFT,
             side: Some("left".into()),
             label: "Left ⇧ Shift".into(),
         }
@@ -46,9 +106,69 @@ impl ShortcutBinding {
         Self {
             kind: ShortcutKind::SoloModifier,
             key_code: 60,
-            modifier_mask: 1,
+            modifier_mask: MOD_SHIFT,
             side: Some("right".into()),
             label: "Right ⇧ Shift".into(),
+        }
+    }
+
+    pub fn left_control() -> Self {
+        Self {
+            kind: ShortcutKind::SoloModifier,
+            key_code: 59,
+            modifier_mask: MOD_CONTROL,
+            side: Some("left".into()),
+            label: "Left ⌃ Control".into(),
+        }
+    }
+
+    pub fn right_control() -> Self {
+        Self {
+            kind: ShortcutKind::SoloModifier,
+            key_code: 62,
+            modifier_mask: MOD_CONTROL,
+            side: Some("right".into()),
+            label: "Right ⌃ Control".into(),
+        }
+    }
+
+    pub fn left_option() -> Self {
+        Self {
+            kind: ShortcutKind::SoloModifier,
+            key_code: 58,
+            modifier_mask: MOD_OPTION,
+            side: Some("left".into()),
+            label: "Left ⌥ Option".into(),
+        }
+    }
+
+    pub fn right_option() -> Self {
+        Self {
+            kind: ShortcutKind::SoloModifier,
+            key_code: 61,
+            modifier_mask: MOD_OPTION,
+            side: Some("right".into()),
+            label: "Right ⌥ Option".into(),
+        }
+    }
+
+    pub fn left_command() -> Self {
+        Self {
+            kind: ShortcutKind::SoloModifier,
+            key_code: 55,
+            modifier_mask: MOD_COMMAND,
+            side: Some("left".into()),
+            label: "Left ⌘ Command".into(),
+        }
+    }
+
+    pub fn right_command() -> Self {
+        Self {
+            kind: ShortcutKind::SoloModifier,
+            key_code: 54,
+            modifier_mask: MOD_COMMAND,
+            side: Some("right".into()),
+            label: "Right ⌘ Command".into(),
         }
     }
 
@@ -56,10 +176,95 @@ impl ShortcutBinding {
         Self {
             kind: ShortcutKind::SoloModifier,
             key_code: 63,
-            modifier_mask: 16,
+            modifier_mask: MOD_FUNCTION,
             side: None,
             label: "Fn (🌐)".into(),
         }
+    }
+
+    pub fn solo_from_key_code(key_code: u16) -> Option<Self> {
+        Some(match key_code {
+            54 => Self::right_command(),
+            55 => Self::left_command(),
+            56 => Self::left_shift(),
+            58 => Self::left_option(),
+            59 => Self::left_control(),
+            60 => Self::right_shift(),
+            61 => Self::right_option(),
+            62 => Self::right_control(),
+            63 => Self::fn_key(),
+            _ => return None,
+        })
+    }
+
+    pub fn modifier_combo(
+        modifier_mask: u32,
+    ) -> std::result::Result<Self, ShortcutValidationError> {
+        let mask = modifier_mask & MOD_ALL_MASK;
+        if modifier_mask & !MOD_ALL_MASK != 0 || mask.count_ones() < 2 {
+            return Err(ShortcutValidationError::InvalidCombination);
+        }
+        let label = Self::format_modifier_glyphs(mask).join("+");
+        Ok(Self {
+            kind: ShortcutKind::ModifierCombo,
+            key_code: 0,
+            modifier_mask: mask,
+            side: None,
+            label,
+        })
+    }
+
+    pub fn function_key(key_code: u16) -> std::result::Result<Self, ShortcutValidationError> {
+        let Some(n) = Self::function_number(key_code) else {
+            return Err(ShortcutValidationError::UnsafeKey);
+        };
+        Ok(Self {
+            kind: ShortcutKind::FunctionKey,
+            key_code,
+            modifier_mask: 0,
+            side: None,
+            label: format!("F{n}"),
+        })
+    }
+
+    pub fn chord(
+        key_code: u16,
+        modifier_mask: u32,
+        key_label: Option<&str>,
+    ) -> std::result::Result<Self, ShortcutValidationError> {
+        if modifier_mask & !MOD_ALL_MASK != 0 {
+            return Err(ShortcutValidationError::InvalidCombination);
+        }
+        let mask = if Self::is_fn_implicit_key(key_code) {
+            modifier_mask & MOD_STANDARD_MASK
+        } else {
+            modifier_mask & MOD_ALL_MASK
+        };
+        let mut parts = Self::format_modifier_glyphs(mask);
+        let key_token = Self::canonical_key_token(key_code, key_label);
+        parts.push(key_token);
+        let binding = Self {
+            kind: ShortcutKind::Chord,
+            key_code,
+            modifier_mask: mask,
+            side: None,
+            label: parts.join("+"),
+        };
+        binding.validate_binding()?;
+        Ok(binding)
+    }
+
+    pub fn is_modifier_key(code: u16) -> bool {
+        matches!(code, 54..=63)
+    }
+
+    /// Keys for which macOS automatically sets `NSEventModifierFlags::Function` / `MaskSecondaryFn`.
+    pub fn is_fn_implicit_key(code: u16) -> bool {
+        Self::function_number(code).is_some()
+            || matches!(
+                code,
+                114 | 115 | 116 | 117 | 119 | 121 | 123 | 124 | 125 | 126
+            )
     }
 
     pub fn function_number(code: u16) -> Option<usize> {
@@ -70,62 +275,307 @@ impl ShortcutBinding {
         KEYS.iter().position(|key| *key == code).map(|i| i + 1)
     }
 
-    pub fn validate_with(&self, other: Option<&Self>) -> Result<()> {
-        self.validate()?;
-        if other.is_some_and(|b| self.conflicts_with(b)) {
-            bail!("Hold and Hands-Free shortcuts must be different");
+    pub fn effective_chord_mask(&self) -> u32 {
+        if Self::is_fn_implicit_key(self.key_code) {
+            self.modifier_mask & MOD_STANDARD_MASK
+        } else {
+            self.modifier_mask & MOD_ALL_MASK
         }
-        Ok(())
     }
 
-    pub fn validate(&self) -> Result<()> {
-        const VK_RETURN: u16 = 36;
-        const VK_TAB: u16 = 48;
-        const VK_SPACE: u16 = 49;
-        const VK_ESC: u16 = 53;
-        const VK_Q: u16 = 12;
-        const VK_W: u16 = 13;
-        const VK_C: u16 = 8;
-        const VK_V: u16 = 9;
-        const VK_X: u16 = 7;
-        const VK_Z: u16 = 6;
+    pub fn format_modifier_glyphs(modifier_mask: u32) -> Vec<String> {
+        [
+            (MOD_FUNCTION, "Fn"),
+            (MOD_CONTROL, "⌃"),
+            (MOD_OPTION, "⌥"),
+            (MOD_SHIFT, "⇧"),
+            (MOD_COMMAND, "⌘"),
+        ]
+        .into_iter()
+        .filter(|(bit, _)| modifier_mask & bit != 0)
+        .map(|(_, glyph)| glyph.to_owned())
+        .collect()
+    }
 
-        if matches!(self.key_code, VK_RETURN | VK_ESC) {
-            bail!("Return and Escape cannot be bound as dictation shortcuts");
+    pub fn key_name(key_code: u16) -> Option<&'static str> {
+        match key_code {
+            0 => Some("A"),
+            1 => Some("S"),
+            2 => Some("D"),
+            3 => Some("F"),
+            4 => Some("H"),
+            5 => Some("G"),
+            6 => Some("Z"),
+            7 => Some("X"),
+            8 => Some("C"),
+            9 => Some("V"),
+            11 => Some("B"),
+            12 => Some("Q"),
+            13 => Some("W"),
+            14 => Some("E"),
+            15 => Some("R"),
+            16 => Some("Y"),
+            17 => Some("T"),
+            18 => Some("1"),
+            19 => Some("2"),
+            20 => Some("3"),
+            21 => Some("4"),
+            22 => Some("6"),
+            23 => Some("5"),
+            24 => Some("="),
+            25 => Some("9"),
+            26 => Some("7"),
+            27 => Some("-"),
+            28 => Some("8"),
+            29 => Some("0"),
+            30 => Some("]"),
+            31 => Some("O"),
+            32 => Some("U"),
+            33 => Some("["),
+            34 => Some("I"),
+            35 => Some("P"),
+            36 => Some("↩"),
+            37 => Some("L"),
+            38 => Some("J"),
+            39 => Some("'"),
+            40 => Some("K"),
+            41 => Some(";"),
+            42 => Some("\\"),
+            43 => Some(","),
+            44 => Some("/"),
+            45 => Some("N"),
+            46 => Some("M"),
+            47 => Some("."),
+            48 => Some("⇥"),
+            49 => Some("Space"),
+            50 => Some("`"),
+            51 => Some("⌫"),
+            53 => Some("⎋"),
+            76 => Some("⌤"),
+            115 => Some("↖"),
+            116 => Some("⇞"),
+            117 => Some("⌦"),
+            119 => Some("↘"),
+            121 => Some("⇟"),
+            123 => Some("←"),
+            124 => Some("→"),
+            125 => Some("↓"),
+            126 => Some("↑"),
+            _ => None,
         }
+    }
+
+    fn canonical_key_token(key_code: u16, key_label: Option<&str>) -> String {
+        if let Some(n) = Self::function_number(key_code) {
+            return format!("F{n}");
+        }
+        if matches!(
+            key_code,
+            36 | 48 | 49 | 51 | 53 | 76 | 115 | 116 | 117 | 119 | 121 | 123 | 124 | 125 | 126
+        ) {
+            if let Some(name) = Self::key_name(key_code) {
+                return name.to_owned();
+            }
+        }
+        if let Some(custom) = key_label
+            .map(str::trim)
+            .filter(|s| !s.is_empty() && !s.chars().all(char::is_control))
+        {
+            return custom.to_uppercase();
+        }
+        Self::key_name(key_code)
+            .map(str::to_owned)
+            .unwrap_or_else(|| format!("Key{key_code}"))
+    }
+
+    fn stored_key_token(&self) -> Option<&str> {
+        let trimmed = self.label.trim();
+        if trimmed.is_empty() {
+            return None;
+        }
+        let token = trimmed
+            .rsplit(['+', ' '])
+            .find(|part| !part.is_empty())
+            .filter(|part| !matches!(*part, "⌃" | "⌥" | "⇧" | "⌘" | "Fn"))?;
+        Some(token)
+    }
+
+    /// Canonical macOS keycap display string for both Simplified Chinese (`zh-Hans`) and English (`en`).
+    pub fn display_label(&self, locale: Locale) -> String {
+        let zh = locale == Locale::ZhHans;
         match self.kind {
             ShortcutKind::SoloModifier => {
-                if self.modifier_mask == 0 {
-                    bail!("Solo modifier requires a modifier flag");
+                if self.key_code == 63 || self.modifier_mask == MOD_FUNCTION {
+                    return "Fn (🌐)".into();
+                }
+                let base = Self::solo_from_key_code(self.key_code)
+                    .map(|b| b.label)
+                    .unwrap_or_else(|| {
+                        if !self.label.trim().is_empty() {
+                            self.label.clone()
+                        } else {
+                            let side = match self.side.as_deref() {
+                                Some("left") => "Left ",
+                                Some("right") => "Right ",
+                                _ => "",
+                            };
+                            let name = match self.modifier_mask {
+                                MOD_SHIFT => "⇧ Shift",
+                                MOD_CONTROL => "⌃ Control",
+                                MOD_OPTION => "⌥ Option",
+                                MOD_COMMAND => "⌘ Command",
+                                _ => "Modifier",
+                            };
+                            format!("{side}{name}")
+                        }
+                    });
+                if zh {
+                    base.replace("Left ", "左 ").replace("Right ", "右 ")
+                } else {
+                    base
                 }
             }
+            ShortcutKind::ModifierCombo => {
+                Self::format_modifier_glyphs(self.modifier_mask & MOD_ALL_MASK).join("+")
+            }
             ShortcutKind::FunctionKey => {
-                if Self::function_number(self.key_code).is_none() {
-                    bail!("Unmodified non-function key cannot be bound");
+                if let Some(n) = Self::function_number(self.key_code) {
+                    format!("F{n}")
+                } else {
+                    self.label.clone()
                 }
             }
             ShortcutKind::Chord => {
-                if self.modifier_mask == 0 {
-                    bail!("Unmodified text-producing keys cannot be bound");
+                let mut parts = Self::format_modifier_glyphs(self.effective_chord_mask());
+                parts.push(Self::canonical_key_token(
+                    self.key_code,
+                    self.stored_key_token(),
+                ));
+                parts.join("+")
+            }
+        }
+    }
+
+    pub fn validate_binding_with(
+        &self,
+        other: Option<&Self>,
+    ) -> std::result::Result<(), ShortcutValidationError> {
+        self.validate_binding()?;
+        if other.is_some_and(|b| self.conflicts_with(b)) {
+            return Err(ShortcutValidationError::Conflict);
+        }
+        Ok(())
+    }
+
+    pub fn validate_binding(&self) -> std::result::Result<(), ShortcutValidationError> {
+        if self.modifier_mask & !MOD_ALL_MASK != 0 {
+            return Err(ShortcutValidationError::InvalidCombination);
+        }
+        match self.kind {
+            ShortcutKind::SoloModifier => {
+                if self.key_code == VK_CAPS_LOCK {
+                    return Err(ShortcutValidationError::Reserved);
                 }
-                let cmd_only = self.modifier_mask == 8;
+                if !matches!(
+                    (self.key_code, self.modifier_mask),
+                    (54 | 55, MOD_COMMAND)
+                        | (56 | 60, MOD_SHIFT)
+                        | (58 | 61, MOD_OPTION)
+                        | (59 | 62, MOD_CONTROL)
+                        | (63, MOD_FUNCTION)
+                ) {
+                    return Err(ShortcutValidationError::InvalidCombination);
+                }
+            }
+            ShortcutKind::ModifierCombo => {
+                if self.key_code != 0 || self.side.is_some() || self.modifier_mask.count_ones() < 2
+                {
+                    return Err(ShortcutValidationError::InvalidCombination);
+                }
+            }
+            ShortcutKind::FunctionKey => {
+                if matches!(self.key_code, VK_RETURN | VK_KP_ENTER | VK_ESC) {
+                    return Err(ShortcutValidationError::Reserved);
+                }
+                if Self::function_number(self.key_code).is_none() {
+                    return Err(ShortcutValidationError::UnsafeKey);
+                }
+                if self.modifier_mask & MOD_STANDARD_MASK != 0 {
+                    return Err(ShortcutValidationError::InvalidCombination);
+                }
+            }
+            ShortcutKind::Chord => {
+                if matches!(
+                    self.key_code,
+                    VK_RETURN | VK_KP_ENTER | VK_ESC | VK_CAPS_LOCK
+                ) {
+                    return Err(ShortcutValidationError::Reserved);
+                }
+                if Self::is_modifier_key(self.key_code) {
+                    return Err(ShortcutValidationError::InvalidCombination);
+                }
+                let mask = self.effective_chord_mask();
+                if mask == 0 {
+                    return Err(ShortcutValidationError::UnsafeKey);
+                }
+                if mask == MOD_SHIFT && Self::function_number(self.key_code).is_none() {
+                    return Err(ShortcutValidationError::UnsafeKey);
+                }
+                let cmd_only = mask == MOD_COMMAND;
                 if cmd_only
                     && matches!(
                         self.key_code,
-                        VK_Q | VK_W | VK_C | VK_V | VK_X | VK_Z | VK_TAB | VK_SPACE
+                        VK_Q | VK_W | VK_C | VK_V | VK_X | VK_Z | VK_TAB | VK_SPACE | VK_BACKSPACE
                     )
                 {
-                    bail!("Reserved system shortcut cannot be bound");
+                    return Err(ShortcutValidationError::Reserved);
                 }
             }
         }
         Ok(())
     }
 
+    pub fn validate_with(&self, other: Option<&Self>) -> Result<()> {
+        self.validate_binding_with(other)
+            .map_err(anyhow::Error::from)
+    }
+
+    pub fn validate(&self) -> Result<()> {
+        self.validate_binding().map_err(anyhow::Error::from)
+    }
+
     pub fn conflicts_with(&self, other: &Self) -> bool {
-        self.key_code == other.key_code
-            && self.modifier_mask == other.modifier_mask
-            && self.side == other.side
+        match (self.kind, other.kind) {
+            (ShortcutKind::SoloModifier, ShortcutKind::SoloModifier) => {
+                self.key_code == other.key_code
+                    && self.modifier_mask == other.modifier_mask
+                    && self.side == other.side
+            }
+            (ShortcutKind::ModifierCombo, ShortcutKind::ModifierCombo) => {
+                let a = self.modifier_mask & MOD_ALL_MASK;
+                let b = other.modifier_mask & MOD_ALL_MASK;
+                // Equal sets or strict subset/prefix overlaps would trigger one combo on the way to the other.
+                (a & b) == a || (a & b) == b
+            }
+            (ShortcutKind::ModifierCombo, ShortcutKind::Chord) => {
+                let combo = self.modifier_mask & MOD_ALL_MASK;
+                let chord = other.effective_chord_mask();
+                combo != 0 && (chord & combo) == combo
+            }
+            (ShortcutKind::Chord, ShortcutKind::ModifierCombo) => {
+                let combo = other.modifier_mask & MOD_ALL_MASK;
+                let chord = self.effective_chord_mask();
+                combo != 0 && (chord & combo) == combo
+            }
+            (ShortcutKind::FunctionKey, ShortcutKind::FunctionKey) => {
+                self.key_code == other.key_code
+            }
+            (ShortcutKind::Chord, ShortcutKind::Chord) => {
+                self.key_code == other.key_code
+                    && self.effective_chord_mask() == other.effective_chord_mask()
+            }
+            _ => false,
+        }
     }
 }
 
@@ -408,5 +858,261 @@ mod tests {
 
         let loaded = Preferences::load(&file).unwrap();
         assert_eq!(loaded, p);
+    }
+
+    #[test]
+    fn legacy_preferences_json_deserializes_with_full_compatibility() {
+        let legacy_json = r#"{
+            "schema_version": 1,
+            "selected_model_id": "qwen3-asr-0.6b",
+            "live_preview": false,
+            "hold_shortcut": {
+                "kind": "solo_modifier",
+                "key_code": 61,
+                "modifier_mask": 4,
+                "side": "right",
+                "label": "Right ⌥ Option"
+            },
+            "hands_free_shortcut": {
+                "kind": "chord",
+                "key_code": 2,
+                "modifier_mask": 4,
+                "side": null,
+                "label": "⌥ D"
+            },
+            "microphone_id": null,
+            "onboarding_completed": true
+        }"#;
+        let prefs: Preferences = serde_json::from_str(legacy_json).unwrap();
+        let hold = prefs.hold_shortcut.unwrap();
+        assert_eq!(hold, ShortcutBinding::right_option());
+        assert_eq!(hold.display_label(Locale::En), "Right ⌥ Option");
+        assert_eq!(hold.display_label(Locale::ZhHans), "右 ⌥ Option");
+        let toggle = prefs.hands_free_shortcut.unwrap();
+        assert_eq!(toggle.kind, ShortcutKind::Chord);
+        assert_eq!(toggle.display_label(Locale::En), "⌥+D");
+        assert_eq!(toggle.display_label(Locale::ZhHans), "⌥+D");
+        assert!(hold.validate_with(Some(&toggle)).is_ok());
+
+        for (code, mask, side, expected_en, expected_zh) in [
+            (63, MOD_FUNCTION, None, "Fn (🌐)", "Fn (🌐)"),
+            (56, MOD_SHIFT, Some("left"), "Left ⇧ Shift", "左 ⇧ Shift"),
+            (
+                54,
+                MOD_COMMAND,
+                Some("right"),
+                "Right ⌘ Command",
+                "右 ⌘ Command",
+            ),
+        ] {
+            let raw = serde_json::json!({
+                "kind": "solo_modifier",
+                "key_code": code,
+                "modifier_mask": mask,
+                "side": side,
+                "label": expected_en
+            });
+            let binding: ShortcutBinding = serde_json::from_value(raw).unwrap();
+            assert!(binding.validate().is_ok());
+            assert_eq!(binding.display_label(Locale::En), expected_en);
+            assert_eq!(binding.display_label(Locale::ZhHans), expected_zh);
+        }
+    }
+
+    #[test]
+    fn modifier_combos_chords_and_function_keys_round_trip_and_format() {
+        let ctrl_opt = ShortcutBinding::modifier_combo(MOD_CONTROL | MOD_OPTION).unwrap();
+        assert_eq!(ctrl_opt.kind, ShortcutKind::ModifierCombo);
+        assert_eq!(ctrl_opt.display_label(Locale::En), "⌃+⌥");
+        assert_eq!(ctrl_opt.display_label(Locale::ZhHans), "⌃+⌥");
+
+        let cmd_opt = ShortcutBinding::modifier_combo(MOD_COMMAND | MOD_OPTION).unwrap();
+        assert_eq!(cmd_opt.display_label(Locale::En), "⌥+⌘");
+
+        let ctrl_shift = ShortcutBinding::modifier_combo(MOD_CONTROL | MOD_SHIFT).unwrap();
+        assert_eq!(ctrl_shift.display_label(Locale::En), "⌃+⇧");
+
+        let fn_opt = ShortcutBinding::modifier_combo(MOD_FUNCTION | MOD_OPTION).unwrap();
+        assert_eq!(fn_opt.display_label(Locale::En), "Fn+⌥");
+        assert_eq!(fn_opt.display_label(Locale::ZhHans), "Fn+⌥");
+
+        let opt_space = ShortcutBinding::chord(49, MOD_OPTION, None).unwrap();
+        assert_eq!(opt_space.display_label(Locale::En), "⌥+Space");
+        assert_eq!(opt_space.display_label(Locale::ZhHans), "⌥+Space");
+
+        let cmd_shift_d = ShortcutBinding::chord(2, MOD_COMMAND | MOD_SHIFT, Some("d")).unwrap();
+        assert_eq!(cmd_shift_d.display_label(Locale::En), "⇧+⌘+D");
+
+        let ctrl_space = ShortcutBinding::chord(49, MOD_CONTROL, None).unwrap();
+        assert_eq!(ctrl_space.display_label(Locale::En), "⌃+Space");
+
+        let f5 = ShortcutBinding::function_key(96).unwrap();
+        assert_eq!(f5.display_label(Locale::En), "F5");
+        assert_eq!(f5.display_label(Locale::ZhHans), "F5");
+
+        let shift_f5 = ShortcutBinding::chord(96, MOD_SHIFT | MOD_FUNCTION, None).unwrap();
+        assert_eq!(shift_f5.modifier_mask, MOD_SHIFT);
+        assert_eq!(shift_f5.display_label(Locale::En), "⇧+F5");
+
+        // Non-US layout character preserved in canonical display
+        let non_us = ShortcutBinding::chord(33, MOD_OPTION, Some("ü")).unwrap();
+        assert_eq!(non_us.display_label(Locale::En), "⌥+Ü");
+
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("preferences.json");
+        let mut prefs = Preferences::default();
+        prefs.set_hold_shortcut(Some(ctrl_opt.clone())).unwrap();
+        prefs
+            .set_hands_free_shortcut(Some(opt_space.clone()))
+            .unwrap();
+        prefs.save_atomic(&file).unwrap();
+        let loaded = Preferences::load(&file).unwrap();
+        assert_eq!(loaded.hold_shortcut, Some(ctrl_opt));
+        assert_eq!(loaded.hands_free_shortcut, Some(opt_space));
+    }
+
+    #[test]
+    fn validates_unsafe_bare_keys_shift_only_chords_reserved_and_conflicts() {
+        // Bare typing keys (A, Space, Enter, Backspace, Tab) rejected
+        for code in [0u16, 49, 51, 48] {
+            let as_chord = ShortcutBinding {
+                kind: ShortcutKind::Chord,
+                key_code: code,
+                modifier_mask: 0,
+                side: None,
+                label: String::new(),
+            };
+            assert_eq!(
+                as_chord.validate_binding(),
+                Err(ShortcutValidationError::UnsafeKey)
+            );
+            let as_fn = ShortcutBinding {
+                kind: ShortcutKind::FunctionKey,
+                key_code: code,
+                modifier_mask: 0,
+                side: None,
+                label: String::new(),
+            };
+            assert_eq!(
+                as_fn.validate_binding(),
+                Err(ShortcutValidationError::UnsafeKey)
+            );
+        }
+
+        // Return, Keypad Enter, Esc alone or with modifiers rejected as Reserved
+        for code in [36u16, 76, 53] {
+            for mask in [0, MOD_OPTION, MOD_COMMAND] {
+                let b = ShortcutBinding {
+                    kind: ShortcutKind::Chord,
+                    key_code: code,
+                    modifier_mask: mask,
+                    side: None,
+                    label: String::new(),
+                };
+                assert_eq!(b.validate_binding(), Err(ShortcutValidationError::Reserved));
+            }
+        }
+
+        // Shift-only typing keys rejected, but Shift+F5 allowed
+        assert_eq!(
+            ShortcutBinding::chord(0, MOD_SHIFT, Some("a")),
+            Err(ShortcutValidationError::UnsafeKey)
+        );
+        assert_eq!(
+            ShortcutBinding::chord(49, MOD_SHIFT, None),
+            Err(ShortcutValidationError::UnsafeKey)
+        );
+        assert!(ShortcutBinding::chord(96, MOD_SHIFT, None).is_ok());
+
+        // Unknown modifier bits rejected in chord() before Fn normalization
+        assert_eq!(
+            ShortcutBinding::chord(49, MOD_OPTION | (1 << 5), None),
+            Err(ShortcutValidationError::InvalidCombination)
+        );
+        assert_eq!(
+            ShortcutBinding::chord(96, MOD_OPTION | (1 << 8), None),
+            Err(ShortcutValidationError::InvalidCombination)
+        );
+
+        // Solo modifier key-code-to-mask mismatches rejected
+        for (code, wrong_mask) in [
+            (56u16, MOD_OPTION),
+            (60, MOD_CONTROL),
+            (58, MOD_COMMAND),
+            (55, MOD_SHIFT),
+            (63, MOD_OPTION),
+        ] {
+            let bad_solo = ShortcutBinding {
+                kind: ShortcutKind::SoloModifier,
+                key_code: code,
+                modifier_mask: wrong_mask,
+                side: None,
+                label: String::new(),
+            };
+            assert_eq!(
+                bad_solo.validate_binding(),
+                Err(ShortcutValidationError::InvalidCombination)
+            );
+        }
+
+        // Single-bit modifier combo rejected
+        assert_eq!(
+            ShortcutBinding::modifier_combo(MOD_OPTION),
+            Err(ShortcutValidationError::InvalidCombination)
+        );
+        assert_eq!(
+            ShortcutBinding::modifier_combo(0),
+            Err(ShortcutValidationError::InvalidCombination)
+        );
+
+        // Conflict checks: ModifierCombo prefix overlaps with Chords or superset ModifierCombos MUST conflict
+        let ctrl_opt = ShortcutBinding::modifier_combo(MOD_CONTROL | MOD_OPTION).unwrap();
+        let ctrl_opt_shift =
+            ShortcutBinding::modifier_combo(MOD_CONTROL | MOD_OPTION | MOD_SHIFT).unwrap();
+        let opt_cmd = ShortcutBinding::modifier_combo(MOD_OPTION | MOD_COMMAND).unwrap();
+        let ctrl_opt_a = ShortcutBinding::chord(0, MOD_CONTROL | MOD_OPTION, Some("A")).unwrap();
+        let ctrl_opt_shift_a =
+            ShortcutBinding::chord(0, MOD_CONTROL | MOD_OPTION | MOD_SHIFT, Some("A")).unwrap();
+        let opt_space = ShortcutBinding::chord(49, MOD_OPTION, None).unwrap();
+        let ctrl_space = ShortcutBinding::chord(49, MOD_CONTROL, None).unwrap();
+
+        assert!(ctrl_opt.conflicts_with(&ctrl_opt_a));
+        assert!(ctrl_opt_a.conflicts_with(&ctrl_opt));
+        assert!(ctrl_opt.conflicts_with(&ctrl_opt_shift_a));
+        assert!(ctrl_opt_shift_a.conflicts_with(&ctrl_opt));
+        assert!(ctrl_opt.conflicts_with(&ctrl_opt_shift));
+        assert!(ctrl_opt_shift.conflicts_with(&ctrl_opt));
+        assert_eq!(
+            ctrl_opt.validate_binding_with(Some(&ctrl_opt_a)),
+            Err(ShortcutValidationError::Conflict)
+        );
+        assert_eq!(
+            ctrl_opt.validate_binding_with(Some(&ctrl_opt)),
+            Err(ShortcutValidationError::Conflict)
+        );
+
+        // Disjoint / non-prefix combinations remain allowed together
+        assert!(!ctrl_opt.conflicts_with(&opt_space));
+        assert!(!ctrl_opt.conflicts_with(&ctrl_space));
+        assert!(!ctrl_opt.conflicts_with(&opt_cmd));
+        assert!(ctrl_opt.validate_with(Some(&opt_space)).is_ok());
+        assert!(ctrl_opt.validate_with(Some(&opt_cmd)).is_ok());
+
+        // Chord conflict normalizes implicit Fn bit on function keys
+        let opt_f5_a = ShortcutBinding {
+            kind: ShortcutKind::Chord,
+            key_code: 96,
+            modifier_mask: MOD_OPTION,
+            side: None,
+            label: "⌥+F5".into(),
+        };
+        let opt_f5_b = ShortcutBinding {
+            kind: ShortcutKind::Chord,
+            key_code: 96,
+            modifier_mask: MOD_OPTION | MOD_FUNCTION,
+            side: None,
+            label: "⌥+F5".into(),
+        };
+        assert!(opt_f5_a.conflicts_with(&opt_f5_b));
     }
 }
