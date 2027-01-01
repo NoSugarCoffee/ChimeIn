@@ -421,30 +421,6 @@ mod tests {
         thread,
     };
 
-    #[test]
-    fn offline_dictionary_then_organizer_preserves_original_and_never_reads_a_key() {
-        let mut dict = PersonalDictionary::default();
-        dict.upsert("1".into(), "Cedar".into(), vec!["Lisa".into()])
-            .unwrap();
-        let writing = WritingConfig {
-            smart_organization: true,
-            ..Default::default()
-        };
-        let raw = "嗯，Lisa and LisaJane";
-        let run = |dict: &PersonalDictionary| {
-            run_v11_pipeline(raw, &writing, dict, None, &PrivacyConsent::default(), |_| {
-                panic!("offline processing requested a key")
-            })
-        };
-        let edited = run(&dict);
-        assert_eq!(edited.original_raw, raw);
-        assert!(edited.changed);
-        assert_eq!(edited.route_used, RouteUsed::LocalRules);
-        assert_eq!(edited.final_text, "Cedar and LisaJane");
-        assert!(dict.remove("1"));
-        assert_eq!(run(&dict).final_text, "Lisa and LisaJane");
-    }
-
     fn start_mock_server(
         response_status: u16,
         response_json: String,
@@ -637,5 +613,29 @@ mod tests {
         );
         assert_eq!(out.final_text, "保留原文，翻译一下");
         assert!(matches!(out.route_used, RouteUsed::FallbackRaw(_)));
+    }
+
+    #[test]
+    fn offline_dictionary_then_organizer_preserves_original_and_never_reads_a_key() {
+        let mut dict = PersonalDictionary::default();
+        dict.upsert("1".into(), "Cedar".into(), vec!["Lisa".into()])
+            .unwrap();
+        let writing = WritingConfig {
+            smart_organization: true,
+            ..Default::default()
+        };
+        let raw = "嗯，Lisa and LisaJane";
+        let run = |dict: &PersonalDictionary| {
+            run_v11_pipeline(raw, &writing, dict, None, &PrivacyConsent::default(), |_| {
+                panic!("offline processing requested a key")
+            })
+        };
+        let edited = run(&dict);
+        assert_eq!(edited.original_raw, raw);
+        assert!(edited.changed);
+        assert_eq!(edited.route_used, RouteUsed::LocalRules);
+        assert_eq!(edited.final_text, "Cedar and LisaJane");
+        assert!(dict.remove("1"));
+        assert_eq!(run(&dict).final_text, "Lisa and LisaJane");
     }
 }

@@ -12,8 +12,8 @@ Privacy gives the user explicit, fail-closed control over whether utterance text
 
 ## How to get to it (user POV)
 
-- Choose `Privacy` in the top navigation bar.
-- Choose `Privacy & Cloud Consent →` in the bottom-right footer of any tab.
+- Choose `Privacy` in the left navigation rail.
+- Choose `Privacy & Cloud Consent →` in the bottom footer of any tab.
 
 ## Driving it with verify-chimein & cua-driver
 
@@ -21,7 +21,7 @@ Preconditions:
 
 - `verify-chimein.sh doctor "$RUN_DIR"` reports `DOCTOR OK`.
 
-- **Navigate via footer link and top rail.** From the `Dictation` tab, click `AXButton (Privacy & Cloud Consent →)` by its fresh `element_token`. The Privacy view renders `"Audio stays on this Mac"`, `"Per-Feature Cloud Text Consent (Default Off)"`, `"Microphone Access: ..."`, `"Accessibility Access: ..."`, `AXButton (Revoke All)`, `AXButton (Recheck)`, and `AXButton (Clear Drafts)`. Capture `$RUN_DIR/artifacts/privacy-and-consent/privacy-view.png`.
+- **Navigate via footer link and left rail.** From the `Dictation` tab, click `AXButton (Privacy & Cloud Consent →)` by its fresh `element_token`. The Privacy view renders `"Audio stays on this Mac"`, `"Per-Feature Cloud Text Consent (Default Off)"`, `"Microphone Access: ..."`, `"Accessibility Access: ..."`, `AXButton (Revoke All)`, `AXButton (Recheck)`, and `AXButton (Clear Drafts)`. Capture `$RUN_DIR/artifacts/privacy-and-consent/privacy-view.png`.
 - **Verify fail-closed baseline.** With no active cloud connection, all three feature buttons show `No Cloud` and clicking them does not enable any consent flag in `"$RUN_DIR/data/preferences.json"`.
 - **Check unchanged permissions.** Save the two access rows and a copy of `$RUN_DIR/data/preferences.json`. Run `cua-driver call click "{\"pid\":$PID,\"window_id\":$WID,\"session\":\"$SESSION\",\"element_token\":\"$TOKEN\"}"` with the fresh `AXButton (Recheck)` token. Within six seconds, read `get_window_state` again. With both rows still `Granted`, expect `Just checked · Both permissions granted`. With missing access, expect guidance for System Settings, first dictation or an administrator. Unknown access must show `Check incomplete` and a retry hint. No prompt, Settings window, recording or preference change is expected.
 - **Repeat and expire.** Click again with a fresh token before the notice clears. Expect `(2)` and the latest result. Six seconds after the last press only the notice clears. Both rows remain. Save AX text and window captures for `initial`, `result`, `repeat`, and `expired` under `$RUN_DIR/artifacts/privacy-and-consent/` using `verify-chimein.sh capture "$RUN_DIR" "$WID" "$OUT"`. Compare the preferences with the saved copy. In a dedicated interactive session, Tab to the outlined button and press Space to verify the same response. Repeat in `CHIMEIN_LANG=zh-Hans` with `重新检查` and expect `刚刚检查` for known results.

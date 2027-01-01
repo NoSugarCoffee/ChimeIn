@@ -42,6 +42,8 @@ Start from the repository root. Set `VERIFY=.agents/skills/verify-chimein` and `
 
 ## Navigation smoke
 
+In a separate Ready run, `python3 apps/macos/tests/first_dictation.py` also exercises the first sample and both Back controls. Never infer microphone, network or clipboard proof from that smoke.
+
 With Ready showing Dictation, run `python3 "$VERIFY/scripts/navigation.py" "$RUN_DIR" --disposable-guest` once. It runs doctor, clicks fresh English AX tokens for Writing, Dictionary, Models, Privacy, Dictation and the privacy footer and checks for a newly visible destination control each time. It saves before/after AX and screenshot pairs and an action receipt per ID. Use fresh output directories. Stop on ambiguous labels or missing tokens. Complete the other expectations in each row and inspect the images before reporting a pass. The CI driver test uses synthetic AX responses.
 
 ## Reproducible inputs and failure controls
@@ -60,6 +62,7 @@ The CI hygiene job runs the checker and negative fixtures. Core tests exercise i
 ```bash
 cargo test --locked -p chimein-core
 (cd apps/macos && source ./toolchain.sh &&
+ cargo test --locked --release --bin chimein dictation::tests &&
  cargo test --locked --release --bin chimein mac::target::tests &&
  cargo test --locked --release --bin chimein permissions::tests &&
  cargo test --locked --release --bin chimein llm::tests)

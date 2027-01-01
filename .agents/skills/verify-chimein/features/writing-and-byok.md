@@ -12,8 +12,8 @@ Writing tools let a user toggle Smart Organization, English Grammar Proofreading
 
 ## How to get to it (user POV)
 
-- Choose `Writing` in the top navigation bar.
-- Choose the `Text (LLM)` routing card on the `Dictation` tab (navigates directly to `Writing`).
+- Choose `Writing` in the left navigation rail.
+- Choose the `Optional Writing →` routing card on the `Dictation` tab (navigates directly to `Writing`).
 
 ## Driving it with verify-chimein & cua-driver
 
@@ -22,8 +22,8 @@ Preconditions:
 - `verify-chimein.sh doctor "$RUN_DIR"` reports `DOCTOR OK`.
 - The disposable `CHIMEIN_DATA_DIR` starts with no saved connections.
 
-- **Navigate to Writing tab.** Click `AXButton (Writing)` by its fresh `element_token`. `AXStaticText` shows `"Writing Tools (Text-only editing — never executes agent actions)"`, `"Connections (BYOK / Local LLM)"`, and `AXButton (+ Add Connection)`. Capture `$RUN_DIR/artifacts/writing-and-byok/writing-initial.png`.
-- **Toggle Writing switches & cycle target.** Click the Smart Organization `AXButton (Off)` toggle and the translation target pill `AXButton (English)`. The Smart Organization button flips to `On` and the target pill cycles to `Simplified Chinese`. Read `"$RUN_DIR/data/preferences.json"` and confirm `"smart_organization": true` and `"translation_target": "Simplified Chinese"`.
+- **Navigate to Writing tab.** Click `AXButton (Writing)` by its fresh `element_token`. `AXStaticText` shows `"Optional after speech to text. Cleanup works offline. Proofreading and translation need a connection."`, `"Connections (BYOK / Local LLM)"`, and `AXButton (+ Add Connection)`. Capture `$RUN_DIR/artifacts/writing-and-byok/writing-initial.png`.
+- **Toggle Writing switches & cycle target.** Click the Smart Organization `AXButton (Off)` toggle and the translation target pill `AXButton (English)`. The summary shows `Organize on this Mac`, the Smart Organization button flips to `On` and the target pill cycles to `Simplified Chinese`. Read `"$RUN_DIR/data/preferences.json"` and confirm `"smart_organization": true` and `"translation_target": "Simplified Chinese"`.
 - **Add a local loopback connection via modal.** Click `AXButton (+ Add Connection)`. Run `cua-driver call list_windows "{\"pid\":$PID,\"session\":\"$SESSION\"}"` to find the native AppKit modal window (`NSAlert`), choose Local Ollama, enter A, the exact loopback URL from the [local stub](../RUNBOOK.md) and cedar-1, leave the key empty, and click `AXButton (Save)` (or `AXButton (Cancel)` to verify cancel leaves `connections.json` untouched).
 - **Verify zero secret leakage on disk.** Read `"$RUN_DIR/data/connections.json"`. The saved connection profile contains `id`, `name`, `kind`, `base_url`, and `model`, and MUST NOT contain any API key field or secret value; meanwhile `"$RUN_DIR/data/preferences.json"` keeps all `privacy_consent` flags `false`.
 - **Select, test, and delete connection.** The first added connection is automatically selected (`AXButton (Selected)`). Clicking `AXButton (Selected)` deselects it (`AXButton (Use)`); clicking `AXButton (Use)` selects it again (`AXButton (Selected)`). Click `AXButton (Test)` -> require the named success and OK without altering cloud consent. Stop the stub, click Test again and require an error with unchanged consent. Click `AXButton (Delete)` -> connection card disappears and `"$RUN_DIR/data/connections.json"` has `"connections": []`.

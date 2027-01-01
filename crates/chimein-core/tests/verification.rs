@@ -7,6 +7,7 @@ use chimein_core::{
 };
 use std::{
     fs,
+    io::Read,
     time::{Duration, Instant},
 };
 
@@ -114,7 +115,18 @@ fn interrupted_dictionary_save_preserves_previous_file() {
     saved.save_atomic(&path).unwrap();
     let mut edited = saved.clone();
     assert!(edited.remove("1"));
-    fs::create_dir(path.with_extension("json.tmp")).unwrap();
-    assert!(edited.save_atomic(&path).is_err());
+    let mut original = fs::File::open(&path).unwrap();
+    let blocked = temp.path().join("blocked");
+    fs::create_dir(&blocked).unwrap();
+    assert!(edited.save_atomic(&blocked).is_err());
     assert_eq!(PersonalDictionary::load(&path).unwrap(), saved);
+
+    edited.save_atomic(&path).unwrap();
+    let mut bytes = Vec::new();
+    original.read_to_end(&mut bytes).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<PersonalDictionary>(&bytes).unwrap(),
+        saved
+    );
+    assert_eq!(PersonalDictionary::load(&path).unwrap(), edited);
 }

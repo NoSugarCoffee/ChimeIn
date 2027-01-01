@@ -80,11 +80,11 @@ Drive the live GUI through `cua-driver` using accessibility element tokens (`ele
    cua-driver call run_steps "{\"session\":\"$SESSION\",\"steps\":[{\"tool\":\"click\",\"args\":{\"pid\":$PID,\"window_id\":$WID,\"element_token\":\"<token>\"}}],\"observe\":{\"pid\":$PID,\"window_id\":$WID,\"include_screenshot\":false}}"
    ```
 3. Known stable English AX labels (`CHIMEIN_LANG=en`):
-   - Top navigation rail: `AXButton (Dictation)`, `AXButton (Writing)`, `AXButton (Dictionary)`, `AXButton (Models)`, `AXButton (Privacy)`
-   - Dictation tab: `AXButton (Try Sample)`, `AXButton (Start Dictation)`, `AXButton (Practice)`, `AXButton (Cross-App Setup)`, `AXButton (Copy)`, `AXButton (Dismiss)`, `AXButton (Off)` / `AXButton (On)` (Live Preview), `AXButton (Speech (ASR) · Local ...)`
+   - Left navigation rail: `AXButton (Dictation)`, `AXButton (Writing)`, `AXButton (Dictionary)`, `AXButton (Models)`, `AXButton (Privacy)`
+   - Dictation tab: `AXButton (Try Sample)`, `AXButton (Start Dictation)`, `AXButton (Practice)`, `AXButton (Cross-App Setup)`, `AXButton (Copy)`, `AXButton (Dismiss)`, `AXButton (Off)` / `AXButton (On)` (Live Preview), tile prefixes `Speech to text ⇄` and `Optional Writing →`, plus `Download Speech Model`, `View Download` or `Choose Speech Model` before readiness
    - Writing tab: `AXButton (+ Add Connection)`, Smart Organization / English Grammar Proofreading / Explicit Translation `Off`/`On` toggles, target language pill (`English` / `Simplified Chinese` / `Japanese`), per-connection `Use`/`Selected`, `Test`, `Edit`, `Delete`
    - Dictionary tab: `AXButton (+ Add Term)`, per-entry `Remove`
-   - Models tab: `AXButton (Use Model)` / `AXButton (Active)`, `AXButton (Download)`, `AXButton (Remove)`
+   - Models tab: `AXButton (Use Model)` / `AXButton (Active)`, `AXButton (Download)` / `AXButton (Redownload)`, managed-only `AXButton (Remove)`, `← Back to Dictation`
    - Privacy tab: `AXButton (Revoke All)`, `AXButton (Recheck)`, `AXButton (Clear Drafts)`, `AXButton (Open Settings)`, `AXButton (Open Accessibility)`
    - Menu bar status item: `AXMenuBarItem [help="ChimeIn"]`. Verify [live language switching](./features/window-and-menubar.md) under `语言 / Language` with both languages and Follow System.
 4. Native AppKit windows (`+ Add Term`, `+ Add Connection`, `Practice`, `Cross-App Setup`, `Hold`, `Toggle`) open as separate windows under the same `$PID`. Discover their `window_id` with `cua-driver call list_windows "{\"pid\":$PID,\"session\":\"$SESSION\"}"`, then fill fields and click `Add` / `Save` / `Cancel` via `element_token`.

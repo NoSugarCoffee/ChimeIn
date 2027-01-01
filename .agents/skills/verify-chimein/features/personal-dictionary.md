@@ -12,7 +12,7 @@ Personal dictionary lets a user add preferred spellings (names, product terms, a
 
 ## How to get to it (user POV)
 
-- Choose `Dictionary` in the top navigation bar.
+- Choose `Dictionary` in the left navigation rail.
 - Choose `+ Add Term` to open the native entry modal, fill `Preferred` and optional comma-separated `Aliases`, and choose `Add`.
 - Choose `Remove` on an existing entry row to delete it.
 

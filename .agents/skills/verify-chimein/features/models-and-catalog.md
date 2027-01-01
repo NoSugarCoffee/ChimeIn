@@ -11,8 +11,8 @@ Models lets a user inspect the pinned local speech models (`Qwen3-ASR 0.6B` and 
 
 ## How to get to it (user POV)
 
-- Choose `Models` in the top navigation bar.
-- Choose `Use Model` on a non-active model card to switch engines, or `Download` / `Remove` to manage local copies.
+- Choose `Models` in the left navigation rail.
+- Choose `Use Model` on a non-active model card to switch engines, or `Download` / `Redownload` to manage copies. Only managed copies offer `Remove`.
 - Run `ChimeIn --check-catalog` in a terminal to verify exact SHA-256 digests.
 
 ## Driving it with verify-chimein & cua-driver
@@ -22,7 +22,7 @@ Preconditions:
 - `verify-chimein.sh doctor "$RUN_DIR"` reports `DOCTOR OK`.
 - No dictation session is currently active.
 
-- **Open Models tab.** Click `AXButton (Models)` by its fresh `element_token`. Both `"Qwen3-ASR 0.6B (Batch)"` (`850 MB · Apache-2.0`) and `"Nemotron 3.5 Streaming 0.6B"` (`751 MB · NVIDIA Open Model`) cards appear, each reporting `"Ready · Shared local cache"` (or `"Ready · Managed locally"`). Capture `$RUN_DIR/artifacts/models-and-catalog/models-initial.png`.
+- **Open Models tab.** Click `AXButton (Models)` by its fresh `element_token`. Both `"Qwen3-ASR 0.6B (Batch)"` (`850 MB · Apache-2.0`) and `"Nemotron 3.5 Streaming 0.6B"` (`751 MB · NVIDIA Open Model`) cards appear, each reporting `"Installed · Shared local cache"` (or `"Installed · Managed locally"`). Capture `$RUN_DIR/artifacts/models-and-catalog/models-initial.png`.
 - **Switch active model.** Click `AXButton (Use Model)` on the non-active card. Wait until `chimein.log` appends a new `chimein: loaded model=` line for the target model (~1–2 s on Metal) and re-read `get_window_state`. The target card now displays `AXButton (Active)` and the previous card displays `AXButton (Use Model)`. Capture `$RUN_DIR/artifacts/models-and-catalog/models-switched.png`.
 - **Cross-check on disk.** Read `"$RUN_DIR/data/preferences.json"` and confirm `"selected_model_id"` matches the newly active model (`nemotron-3.5-streaming-0.6b` or `qwen3-asr-0.6b`).
 - **Verify SHA-256 catalog CLI.** Run `.agents/skills/verify-chimein/scripts/verify-chimein.sh cli "$RUN_DIR" --check-catalog` and save stdout to `$RUN_DIR/artifacts/models-and-catalog/check-catalog.log`. Exit code is `0` and both `qwen3-asr-0.6b` and `nemotron-3.5-streaming-0.6b` report `OK ... (SHA-256 verified)`.
