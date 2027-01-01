@@ -62,9 +62,18 @@ impl ConnectionProfile {
     /// True only when the endpoint targets local loopback (`127.0.0.1`, `localhost`, `[::1]`).
     pub fn is_local_loopback(&self) -> bool {
         let url = self.normalized_base_url().to_ascii_lowercase();
-        url.starts_with("http://127.0.0.1")
-            || url.starts_with("http://localhost")
-            || url.starts_with("http://[::1]")
+        let Some(rest) = url.strip_prefix("http://") else {
+            return false;
+        };
+        let authority = rest.split('/').next().unwrap_or_default();
+        ["127.0.0.1", "localhost", "[::1]"].iter().any(|host| {
+            authority.strip_prefix(host).is_some_and(|tail| {
+                tail.is_empty()
+                    || tail
+                        .strip_prefix(':')
+                        .is_some_and(|port| port.parse::<u16>().is_ok())
+            })
+        })
     }
 
     pub fn requires_cloud_consent(&self) -> bool {
@@ -76,7 +85,11 @@ impl ConnectionProfile {
             bail!("Connection name cannot be empty");
         }
         let url = self.normalized_base_url();
-        if !(url.starts_with("https://") || url.starts_with("http://")) {
+        if url.contains(['|', '\\'])
+            || url.chars().any(char::is_whitespace)
+            || self.model.contains('|')
+            || !(url.starts_with("https://") || url.starts_with("http://"))
+        {
             bail!("Base URL must start with https:// or http://");
         }
         if self.kind == ProviderKind::LocalOllama && !self.is_local_loopback() {

@@ -1,5 +1,5 @@
 use super::*;
-use crate::{ConnectionProfile, DictEditorPayload, ProviderKind};
+use crate::{ConnectionProfile, dictionary_ui, ProviderKind};
 use chimein_macos::wire;
 use objc2_core_foundation::CFURL;
 
@@ -163,7 +163,7 @@ pub fn dictionary(zh: bool) {
             .filter(|s| !s.is_empty())
             .map(String::from)
             .collect();
-        send(Message::DictionaryEntrySaved(DictEditorPayload {
+        send(Message::Dictionary(dictionary_ui::Action::Add {
             preferred,
             aliases,
         }))
@@ -265,4 +265,20 @@ pub fn cross_app(zh: bool) {
             }
         }
     })
+}
+
+pub fn choose_dictionary(zh: bool) {
+    on_main(move |m| {
+        let panel = NSOpenPanel::openPanel(m);
+        panel.setMessage(Some(&ns(pick(zh,
+            "选择 UTF-8 文本或 TSV 文件。下一步可预览。",
+            "Choose a UTF-8 text or TSV file to preview."))));
+        panel.setCanChooseDirectories(false);
+        panel.setAllowsMultipleSelection(false);
+        if panel.runModal() == NSModalResponseOK {
+            if let Some(path) = panel.URL().and_then(|url| url.path()) {
+                send(Message::Dictionary(dictionary_ui::Action::Preview(path.to_string().into())));
+            }
+        }
+    });
 }

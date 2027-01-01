@@ -33,12 +33,12 @@ objc2 = { version = "0.6.5", features = ["catch-all"] }
 block2 = "0.6.2"
 dispatch2 = "0.3.1"
 objc2-foundation = { version = "0.3.2", default-features = false, features = [
-    "std", "NSString", "NSLocale", "NSArray", "NSAttributedString", "NSGeometry", "NSDictionary",
+    "std", "NSString", "NSLocale", "NSURL", "NSArray", "NSAttributedString", "NSGeometry", "NSDictionary",
     "NSData", "NSNotification", "NSDistributedNotificationCenter", "NSURL", "NSUUID",
     "NSRunLoop", "NSBundle", "NSOperation", "NSDate", "NSTimer", "NSFileManager", "block2",
 ] }
 objc2-app-kit = { version = "0.3.2", default-features = false, features = [
-    "std", "NSApplication", "NSWorkspace", "NSRunningApplication", "libc", "NSStatusBar",
+    "std", "NSApplication", "NSWorkspace", "NSRunningApplication", "libc", "NSStatusBar", "NSOpenPanel", "NSSavePanel", "NSPanel",
     "NSStatusItem", "NSStatusBarButton", "NSWindow", "NSAlert", "NSCell", "NSMenu", "NSMenuItem",
     "NSButton", "NSEvent", "NSView", "NSTextView", "NSTextInputClient", "NSTextField",
     "NSSecureTextField", "NSText", "NSImage", "NSScrollView", "NSPopUpButton", "NSPasteboard",

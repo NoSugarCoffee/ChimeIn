@@ -1,6 +1,7 @@
 #[allow(dead_code, unused_imports)]
 mod audio_toolkit;
 mod capture;
+mod dictionary_ui;
 #[allow(dead_code, unused_imports)]
 mod engine_supervisor;
 mod hud;
@@ -44,7 +45,7 @@ use std::{
         mpsc, Arc, OnceLock,
     },
     thread,
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant},
 };
 use theme::Palette;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
@@ -63,11 +64,6 @@ struct MicInfo {
     id: String,
     name: String,
     is_default: bool,
-}
-
-struct DictEditorPayload {
-    preferred: String,
-    aliases: Vec<String>,
 }
 
 #[derive(Default)]
@@ -182,8 +178,7 @@ enum Message {
     TestConnectionDone(String, Result<(u128, String), String>),
     DeleteConnection(String),
     OpenDictionaryEditor,
-    DictionaryEntrySaved(DictEditorPayload),
-    DeleteDictionaryEntry(String),
+    Dictionary(dictionary_ui::Action),
     ToggleCloudConsent(ConsentFeature),
     RevokeAllCloudConsent,
 }
@@ -486,8 +481,7 @@ fn surface() -> impl IntoElement {
         .unwrap_or_default();
     let initial_dict = dict_path
         .as_ref()
-        .and_then(|p| PersonalDictionary::load(p).ok())
-        .unwrap_or_default();
+        .and_then(|p| PersonalDictionary::load(p).ok());
 
     let s = Strings::new(initial_prefs.ui_language.unwrap_or_else(detect_locale));
     let ui = signal((initial_prefs.ui_language, s));
@@ -529,10 +523,9 @@ fn surface() -> impl IntoElement {
     let keychain_present_sig = signal(compute_keychain_set(&initial_conns));
     let model_status_sig = signal(compute_model_statuses(s));
     let connections_sig = signal(initial_conns.clone());
-    let dictionary_sig = signal(initial_dict.clone());
+    let dictionary = dictionary_ui::Panel::new(initial_dict.clone());
     let consent_sig = signal(initial_prefs.privacy_consent.clone());
     let test_status = signal(UiText::default());
-    let dict_notice = signal(UiText::default());
 
     let failed_text = signal(Option::<(u64, String, DraftReason)>::None);
     let success_text = signal(Option::<(u64, String)>::None);
@@ -558,7 +551,8 @@ fn surface() -> impl IntoElement {
     let _task = spawn(async move {
         let mut prefs = initial_prefs;
         let mut conns = initial_conns;
-        let mut dict = initial_dict;
+        let mut dict = initial_dict.unwrap_or_default();
+        let mut authorization = Arc::new(AtomicBool::new(true));
         let mut current = None::<LoadedEngine>;
         let mut load_gen: u64 = 1;
         let mut model_loading = true;
@@ -574,7 +568,7 @@ fn surface() -> impl IntoElement {
         let mut dl_cancel: Option<Arc<AtomicBool>> = None;
         let mut last_meter_ui = Instant::now() - Duration::from_secs(1);
 
-        let sync_v11_ui = |p: &Preferences, c: &ConnectionsStore, d: &PersonalDictionary| {
+        let sync_v11_ui = |p: &Preferences, c: &ConnectionsStore| {
             smart_org_on.set(p.writing.smart_organization);
             proofread_en_on.set(p.writing.english_proofread);
             translate_on.set(p.writing.explicit_translation);
@@ -582,7 +576,6 @@ fn surface() -> impl IntoElement {
             consent_sig.set(p.privacy_consent.clone());
             keychain_present_sig.set(compute_keychain_set(c));
             connections_sig.set(c.clone());
-            dictionary_sig.set(d.clone());
             let (t, sub) = text_route_summary(p, c, ui.get_untracked().1.is_zh());
             llm_route_title.set(t);
             llm_route_sub.set(sub);
@@ -614,6 +607,12 @@ fn surface() -> impl IntoElement {
 
             let (_, s) = ui.get_untracked();
             let is_zh = s.is_zh();
+            if matches!(&msg, Message::ConnectionSaved(_) | Message::SetActiveConnection(_)
+                | Message::DeleteConnection(_) | Message::ToggleCloudConsent(_)
+                | Message::RevokeAllCloudConsent) {
+                authorization.store(false, Ordering::Release);
+                authorization = Arc::new(AtomicBool::new(true));
+            }
             match msg {
                 Message::SetLanguage(next) => {
                     language_save_failed.set(false);
@@ -678,21 +677,21 @@ fn surface() -> impl IntoElement {
                     if let Some(p) = &prefs_path {
                         let _ = prefs.save_atomic(p);
                     }
-                    sync_v11_ui(&prefs, &conns, &dict);
+                    sync_v11_ui(&prefs, &conns);
                 }
                 Message::ToggleProofreadEn => {
                     prefs.writing.english_proofread = !prefs.writing.english_proofread;
                     if let Some(p) = &prefs_path {
                         let _ = prefs.save_atomic(p);
                     }
-                    sync_v11_ui(&prefs, &conns, &dict);
+                    sync_v11_ui(&prefs, &conns);
                 }
                 Message::ToggleExplicitTranslate => {
                     prefs.writing.explicit_translation = !prefs.writing.explicit_translation;
                     if let Some(p) = &prefs_path {
                         let _ = prefs.save_atomic(p);
                     }
-                    sync_v11_ui(&prefs, &conns, &dict);
+                    sync_v11_ui(&prefs, &conns);
                 }
                 Message::CycleTranslationTarget => {
                     prefs.writing.translation_target =
@@ -704,7 +703,7 @@ fn surface() -> impl IntoElement {
                     if let Some(p) = &prefs_path {
                         let _ = prefs.save_atomic(p);
                     }
-                    sync_v11_ui(&prefs, &conns, &dict);
+                    sync_v11_ui(&prefs, &conns);
                 }
                 Message::OpenConnectionEditor(existing) => {
                     mac::dialogs::connection(is_zh, existing)
@@ -723,7 +722,7 @@ fn surface() -> impl IntoElement {
                                         "Connection saved (cloud consent remains off until enabled in Privacy)",
                                     )
                                     .into()));
-                            sync_v11_ui(&prefs, &conns, &dict);
+                            sync_v11_ui(&prefs, &conns);
                         }
                         Err(e) => {
                             test_status
@@ -739,7 +738,7 @@ fn surface() -> impl IntoElement {
                     if let Some(p) = &prefs_path {
                         let _ = prefs.save_atomic(p);
                     }
-                    sync_v11_ui(&prefs, &conns, &dict);
+                    sync_v11_ui(&prefs, &conns);
                 }
                 Message::TestConnection(conn_id) => {
                     if let Some(profile) =
@@ -789,40 +788,11 @@ fn surface() -> impl IntoElement {
                                 "Connection & Keychain key removed; dependent cloud consent revoked",
                             )
                             .into()));
-                        sync_v11_ui(&prefs, &conns, &dict);
+                        sync_v11_ui(&prefs, &conns);
                     }
                 }
                 Message::OpenDictionaryEditor => mac::dialogs::dictionary(is_zh),
-                Message::DictionaryEntrySaved(payload) => {
-                    let ts = SystemTime::now()
-                        .duration_since(UNIX_EPOCH)
-                        .map(|d| d.as_nanos())
-                        .unwrap_or(0);
-                    let entry_id = format!("term-{ts}");
-                    match dict.upsert(entry_id, payload.preferred, payload.aliases) {
-                        Ok(()) => {
-                            if let Some(p) = &dict_path {
-                                let _ = dict.save_atomic(p);
-                            }
-                            dict_notice.set(UiText::default());
-                            sync_v11_ui(&prefs, &conns, &dict);
-                        }
-                        Err(e) => {
-                            dict_notice.set(UiText::new(|s| {
-                                format!("{}: {e}", s.pick("无法添加词条", "Could not add term"))
-                            }));
-                        }
-                    }
-                }
-                Message::DeleteDictionaryEntry(entry_id) => {
-                    if dict.remove(&entry_id) {
-                        if let Some(p) = &dict_path {
-                            let _ = dict.save_atomic(p);
-                        }
-                        dict_notice.set(UiText::default());
-                        sync_v11_ui(&prefs, &conns, &dict);
-                    }
-                }
+                Message::Dictionary(action) => dictionary.handle(action, &mut dict, dict_path.as_deref()),
                 Message::ToggleCloudConsent(feature) => {
                     if let Some(active_conn) = conns.active() {
                         if active_conn.requires_cloud_consent() {
@@ -836,7 +806,7 @@ fn surface() -> impl IntoElement {
                             if let Some(p) = &prefs_path {
                                 let _ = prefs.save_atomic(p);
                             }
-                            sync_v11_ui(&prefs, &conns, &dict);
+                            sync_v11_ui(&prefs, &conns);
                         }
                     }
                 }
@@ -845,7 +815,7 @@ fn surface() -> impl IntoElement {
                     if let Some(p) = &prefs_path {
                         let _ = prefs.save_atomic(p);
                     }
-                    sync_v11_ui(&prefs, &conns, &dict);
+                    sync_v11_ui(&prefs, &conns);
                 }
 
                 Message::Loaded(gen, res) => {
@@ -1401,8 +1371,8 @@ fn surface() -> impl IntoElement {
                     } else {
                         original_raw_text.set(None);
                     }
-                    if let RouteUsed::FallbackRaw(ref reason) = output.route_used {
-                        eprintln!("chimein: text processor fallback to raw/local: {reason}");
+                    if matches!(output.route_used, RouteUsed::FallbackRaw(_)) {
+                        eprintln!("chimein: using local fallback");
                     }
                     if matches!(route, PreviewRoute::Caption) {
                         hud.preview(&output.final_text, "");
@@ -1496,6 +1466,7 @@ fn surface() -> impl IntoElement {
                         let dict_snap = dict.clone();
                         let conn_snap = conns.active().cloned();
                         let consent_snap = prefs.privacy_consent.clone();
+                        let valid = authorization.clone();
                         thread::spawn(move || {
                             let out = llm::run_v11_pipeline(
                                 &raw_text,
@@ -1503,7 +1474,11 @@ fn surface() -> impl IntoElement {
                                 &dict_snap,
                                 conn_snap.as_ref(),
                                 &consent_snap,
-                                keychain::get,
+                                |id| {
+                                    let key = keychain::get(id);
+                                    anyhow::ensure!(valid.load(Ordering::Acquire), "Authorization changed");
+                                    Ok(key)
+                                },
                             );
                             send(Message::TextProcessed {
                                 ticket,
@@ -2574,117 +2549,7 @@ fn surface() -> impl IntoElement {
         )
     };
 
-    let make_dictionary_view = move || {
-        let (_, s) = ui.get();
-        scroll().flex_1().child(
-            view()
-                .rounded_2xl()
-                .p_4()
-                .bg(rgb(pal.surface_card))
-                .border_1()
-                .border_color(rgb(pal.border_card))
-                .gap_3()
-                .child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .child(
-                            text(s.pick("个人词典（按词边界安全替换）", "Personal Dictionary (Word-Boundary Safe)"))
-                                .text_size(px(14.5))
-                                .font_weight(FontWeight::BOLD)
-                                .text_color(rgb(pal.text_primary)),
-                        )
-                        .child(
-                            button()
-                                .on_press(|| send(Message::OpenDictionaryEditor))
-                                .px_3()
-                                .py_1()
-                                .rounded_full()
-                                .bg(rgb(pal.accent_primary))
-                                .child(
-                                    text(s.add_term_btn())
-                                        .text_size(px(12.0))
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(rgb(pal.accent_on_primary)),
-                                ),
-                        ),
-                )
-                .child(when(
-                    move || !dict_notice.get().render(s).is_empty(),
-                    move || {
-                        text(move || dict_notice.get().render(s).to_owned())
-                            .text_size(px(12.0))
-                            .text_color(rgb(pal.status_error))
-                    },
-                ))
-                .child(each(
-                    move || dictionary_sig.get().entries,
-                    |e| e.id.clone(),
-                    move |entry_sig, _| {
-                        view()
-                            .flex_row()
-                            .items_center()
-                            .justify_between()
-                            .rounded_xl()
-                            .p_3()
-                            .bg(rgb(pal.surface_card_elevated))
-                            .border_1()
-                            .border_color(rgb(pal.border_subtle))
-                            .child(
-                                view()
-                                    .gap_1()
-                                    .child(
-                                        text(move || entry_sig.get().preferred)
-                                            .text_size(px(14.0))
-                                            .font_weight(FontWeight::BOLD)
-                                            .text_color(rgb(pal.text_primary)),
-                                    )
-                                    .child(
-                                        text(move || {
-                                            let a = entry_sig.get().aliases;
-                                            if a.is_empty() {
-                                                s.pick("仅标准化大小写与提示拼写", "Casing normalization & spelling hint").into()
-                                            } else {
-                                                format!("{} {}", s.pick("别名：", "Aliases: "), a.join(", "))
-                                            }
-                                        })
-                                        .text_size(px(11.5))
-                                        .text_color(rgb(pal.text_secondary)),
-                                    ),
-                            )
-                            .child(
-                                button()
-                                    .on_press(move || {
-                                        send(Message::DeleteDictionaryEntry(
-                                            entry_sig.get_untracked().id,
-                                        ))
-                                    })
-                                    .px_3()
-                                    .py_1()
-                                    .rounded_full()
-                                    .bg(rgb(pal.surface_card))
-                                    .child(
-                                        text(s.pick("移除", "Remove"))
-                                            .text_size(px(12.0))
-                                            .text_color(rgb(pal.status_error)),
-                                    ),
-                            )
-                    },
-                ))
-                .child(when(
-                    move || dictionary_sig.get().entries.is_empty(),
-                    move || {
-                        text(s.pick(
-                            "还没有词条。添加人名、产品名或技术缩写（如 ChimeIn、NebulaGraph、API）可显著减少混说改字。",
-                            "No entries yet. Add names, product terms, or acronyms (e.g., ChimeIn, NebulaGraph, API).",
-                        ))
-                        .text_size(px(12.5))
-                        .text_color(rgb(pal.text_secondary))
-                    },
-                )),
-        )
-    };
+    let make_dictionary_view = move || dictionary.render(ui.get().1, pal);
 
     let model_card = move |model_id: &'static str,
                            title: &'static str,
@@ -2952,8 +2817,8 @@ fn surface() -> impl IntoElement {
                         )
                         .child(
                             text(s.pick(
-                                "语音采集与识别始终在本机完成。即使在「写作」页配置了 BYOK 连接，也必须在此按功能单独开启授权后，对应任务的纯文本才会直连你指定的服务商。",
-                                "Audio capture and ASR always stay on this Mac. Even with a BYOK key saved in Keychain, text leaves the device ONLY for features explicitly authorized below.",
+                                "按功能授权后，仅向所选服务商发送本次处理的文字，可能包含本机校正后的词语。不会附带词典或音频。",
+                                "Only text for the authorized task goes to the selected provider. It may include local corrections. The dictionary and audio stay on this Mac.",
                             ))
                             .text_size(px(12.0))
                             .text_color(rgb(pal.text_primary)),

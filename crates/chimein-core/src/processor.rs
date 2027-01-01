@@ -19,7 +19,6 @@ pub struct TextProcessRequest {
     pub session_id: u64,
     pub raw_text: String,
     pub task: TextTask,
-    pub dictionary_terms: Vec<String>,
     /// Cloud adapters in Milestone 1.1 require an explicit per-feature consent token from Privacy.
     pub cloud_consent_token: Option<String>,
 }
@@ -83,7 +82,6 @@ mod tests {
                     session_id: idx as u64 + 1,
                     raw_text: (*spoken).into(),
                     task: TextTask::Raw,
-                    dictionary_terms: vec![],
                     cloud_consent_token: None,
                 })
                 .unwrap();
