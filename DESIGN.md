@@ -19,20 +19,30 @@ ChimeIn adopts **Material 3 Expressive**'s blue-white tonal clarity across deskt
 
 ## 2. Brand Mark & Logo Assets
 
-All master brand files live in [`assets/brand/`](assets/brand/).
+The **G-M3 B** mark pairs an open blue C with three rounded sound bars. The tallest bar is teal and sits in the middle. Use the masters in [`assets/brand/`](assets/brand/) across platforms.
 
 | Asset | File | Use Case |
 |---|---|---|
 | **App Icon (Light)** | [`chimein-mark-light.svg`](assets/brand/chimein-mark-light.svg) · [`chimein-icon-512.png`](assets/brand/chimein-icon-512.png) · [`chimein-icon-1024.png`](assets/brand/chimein-icon-1024.png) | macOS/iOS/Android app icon, light surfaces, documentation |
-| **App Icon (Dark)** | [`chimein-mark-dark.svg`](assets/brand/chimein-mark-dark.svg) · [`chimein-icon-dark-512.png`](assets/brand/chimein-icon-dark-512.png) | Dark-mode surfaces, dark launcher themes |
+| **App Icon (Dark)** | [`chimein-mark-dark.svg`](assets/brand/chimein-mark-dark.svg) · [`chimein-icon-dark-512.png`](assets/brand/chimein-icon-dark-512.png) · [`chimein-icon-dark-1024.png`](assets/brand/chimein-icon-dark-1024.png) | Dark-mode surfaces, dark launcher themes |
 | **Menu Bar / Template Icon** | [`chimein-mark-mono.svg`](assets/brand/chimein-mark-mono.svg) | macOS menu bar template icon (`currentColor`), monochrome badges |
-| **Horizontal Lockups** | [`chimein-lockup-light.svg`](assets/brand/chimein-lockup-light.svg) · [`chimein-lockup-dark.svg`](assets/brand/chimein-lockup-dark.svg) | README header, onboarding header, about dialog |
+| **Horizontal Lockups** | [`chimein-lockup-light.svg`](assets/brand/chimein-lockup-light.svg) · [`chimein-lockup-dark.svg`](assets/brand/chimein-lockup-dark.svg) | Horizontal placements with the ChimeIn wordmark |
 
 ### Mark Anatomy & Rules
-- **Concept & Story ("Balanced Arch Chime"):** A minimalist wind chime whose silhouette doubles as a centered voice waveform — a gentle top arch suspending three balanced resonant tubes (center slightly longer, like a classic wind chime) above a crisp acoustic-teal striker dot that captures the moment speech chimes into your cursor.
-- **Geometry:** Rounded squircle container (`rx=18` on a `64×64` grid, ~28% corner radius) with a `1.5px` micro-border, an arched canopy (`stroke-width=4.4`, rounded caps), three rounded chime tubes (`5.6px` wide, `15 / 18.5 / 15` heights), and a centered striker dot (`r=3.4`) in `status.local` (`#0d9488` light / `#2dd4bf` dark).
-- **Clear space:** Maintain at least `25%` of the icon width around the mark on all sides.
-- **Minimum sizes:** `16×16 pt` for macOS menu bar monochrome template (`chimein-mark-mono.svg`, optically thickened for crisp 18px legibility); `24×24 pt` for the full-color mark.
+
+- **Full color.** Keep the 64 × 64 viewBox, 17.3-unit corner radius, 5.7-unit C stroke and 5.3-unit bars at heights 15.5, 24 and 10. Preserve the SVG colors independently of UI theme tokens. Use the matching 512 px PNG for each README theme.
+- **Menu bar.** Keep the transparent `6 6 52 52` viewBox and `currentColor` in the master. Render a black alpha mask at 36 × 36 px for AppKit to tint at 18 pt. Check that the C and all three bars stay distinct at 16 pt.
+- **Clear space.** Leave at least 25% of the icon width around standalone marks. Use at least 24 pt for full-color in-app marks.
+
+To refresh the PNGs from the masters on macOS, run from the repository root
+
+```bash
+for size in 512 1024; do
+  sips -s format png -z "$size" "$size" assets/brand/chimein-mark-light.svg --out "assets/brand/chimein-icon-$size.png"
+  sips -s format png -z "$size" "$size" assets/brand/chimein-mark-dark.svg --out "assets/brand/chimein-icon-dark-$size.png"
+done
+./apps/macos/generate-icons.sh
+```
 
 ---
 

@@ -1,6 +1,6 @@
 use chimein_core::input::{Composition, Edit, TextTarget};
 use chimein_macos::text::{write_clipboard, Field};
-use objc2::{msg_send, rc::autoreleasepool, MainThreadMarker, MainThreadOnly};
+use objc2::{msg_send, rc::autoreleasepool, AnyThread, MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::*;
 use objc2_foundation::*;
 
@@ -9,6 +9,7 @@ fn main() {
         let m = MainThreadMarker::new().unwrap();
         let app = NSApplication::sharedApplication(m);
         app.setActivationPolicy(NSApplicationActivationPolicy::Prohibited);
+        brand_icons();
         language_menu(m);
         let r = NSRect::new(NSPoint::new(0., 0.), NSSize::new(580., 177.));
         let window = unsafe {
@@ -147,4 +148,51 @@ fn language_menu(m: MainThreadMarker) {
     }
     fs::remove_dir_all(dir).unwrap();
     println!("PASS: NSMenu target, titles, checkmarks and preferences across seven selections");
+}
+
+fn brand_icons() {
+    use std::{fs, process::Command};
+
+    let dir = std::env::temp_dir().join(format!("chimein-icons-{}", NSUUID::UUID().UUIDString()));
+    assert!(Command::new("./generate-icons.sh")
+        .arg(&dir)
+        .status()
+        .unwrap()
+        .success());
+    let bytes = fs::read(dir.join("menu-template@2x.png")).unwrap();
+    let icon = NSImage::initWithContentsOfFile(
+        NSImage::alloc(),
+        &NSString::from_str(&dir.join("ChimeIn.icns").to_string_lossy()),
+    )
+    .unwrap();
+    assert!(icon.isValid());
+    fs::remove_dir_all(dir).unwrap();
+
+    let image = NSBitmapImageRep::imageRepWithData(&NSData::with_bytes(&bytes)).unwrap();
+    assert_eq!((image.pixelsWide(), image.pixelsHigh()), (36, 36));
+    for y in 0..36 {
+        for x in 0..36 {
+            let pixel = image.colorAtX_y(x, y).unwrap();
+            if x == 0 || y == 0 || x == 35 || y == 35 {
+                assert_eq!(pixel.alphaComponent(), 0.);
+            }
+            if pixel.alphaComponent() > 0. {
+                assert_eq!(
+                    pixel.redComponent() + pixel.greenComponent() + pixel.blueComponent(),
+                    0.
+                );
+            }
+        }
+    }
+    let opaque = |x, y| image.colorAtX_y(x, y).unwrap().alphaComponent() > 0.5;
+    for x in [4, 16, 24, 31] {
+        assert!(opaque(x, 18));
+    }
+    for x in [10, 20, 27] {
+        assert!(!opaque(x, 18));
+    }
+    assert!(opaque(24, 11) && !opaque(16, 11) && !opaque(31, 11));
+    println!(
+        "PASS: 18 pt @2x menu template has a transparent border, open C and three separate bars"
+    );
 }

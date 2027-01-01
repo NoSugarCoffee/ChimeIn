@@ -5,7 +5,7 @@ ChimeIn (`NoSugarCoffee/ChimeIn`) is a model-agnostic, local-first, Chinese-firs
 ## Source of Truth
 
 - **Product & boundaries:** [PRODUCT.md](PRODUCT.md), [docs/product-brief.md](docs/product-brief.md), [docs/feature-map.md](docs/feature-map.md)
-- **Design system & brand:** [DESIGN.md](DESIGN.md) (Material 3 Expressive Light & Dark; Balanced Arch Chime 2B mark in [assets/brand/](assets/brand/))
+- **Design system & brand:** [DESIGN.md](DESIGN.md) (Material 3 Expressive Light & Dark; G-M3 B mark in [assets/brand/](assets/brand/))
 - **Architecture & ADRs:** [docs/architecture.md](docs/architecture.md), [docs/adr/](docs/adr/), [docs/upstream/HANDY_LEDGER.md](docs/upstream/HANDY_LEDGER.md)
 - **Active macOS specs & matrix:** [docs/mac-v1-spec.md](docs/mac-v1-spec.md), [docs/mac-v1-tech-spec.md](docs/mac-v1-tech-spec.md), [docs/mac-v1.1-tech-spec.md](docs/mac-v1.1-tech-spec.md), [docs/mac-acceptance-register.csv](docs/mac-acceptance-register.csv)
 - **End-to-end verification skill:** [.agents/skills/verify-chimein/SKILL.md](.agents/skills/verify-chimein/SKILL.md) and its 6-feature map in [.agents/skills/verify-chimein/features/README.md](.agents/skills/verify-chimein/features/README.md)

@@ -2,7 +2,6 @@
 set -euo pipefail
 
 cd "$(dirname "$0")"
-ROOT="$(cd ../.. && pwd)"
 source ./toolchain.sh
 
 if [[ ! -s out/sample.wav ]]; then
@@ -26,38 +25,7 @@ if [[ ! -s out/silero.gguf ]]; then
   exit 1
 fi
 
-ICON_SRC="$ROOT/assets/brand/chimein-icon-1024.png"
-rm -rf out/ChimeIn.iconset
-mkdir -p out/ChimeIn.iconset
-for resolution in 16 32 128 256 512; do
-  sips -z "$resolution" "$resolution" "$ICON_SRC" --out "out/ChimeIn.iconset/icon_${resolution}x${resolution}.png" >/dev/null
-  double=$((resolution * 2))
-  sips -z "$double" "$double" "$ICON_SRC" --out "out/ChimeIn.iconset/icon_${resolution}x${resolution}@2x.png" >/dev/null
-done
-iconutil -c icns out/ChimeIn.iconset -o out/ChimeIn.icns
-
-MONO_SVG="$ROOT/assets/brand/chimein-mark-mono.svg"
-CHROME_BIN="${CHROME_BIN:-$(command -v google-chrome || echo "$HOME/.nix-profile/bin/google-chrome")}"
-if [[ -x "$CHROME_BIN" && -f "$MONO_SVG" ]]; then
-  python3 - "$MONO_SVG" "out/menu-template@2x.png" "$CHROME_BIN" <<'PY'
-import pathlib, subprocess, sys, tempfile
-svg_path, out_path, chrome = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), sys.argv[3]
-svg = svg_path.read_text().replace("currentColor", "#000000")
-with tempfile.TemporaryDirectory() as td:
-    html = pathlib.Path(td) / "menu.html"
-    html.write_text(f"""<!doctype html><html><head><meta charset="utf-8"><style>
-html,body{{margin:0;padding:0;width:36px;height:36px;background:transparent;overflow:hidden;}}
-svg{{display:block;width:36px;height:36px;}}
-</style></head><body>{svg}</body></html>""")
-    subprocess.run([
-        chrome, f"--user-data-dir={td}/chrome", "--headless=new", "--disable-gpu", "--hide-scrollbars",
-        "--force-device-scale-factor=1", "--default-background-color=00000000",
-        "--window-size=36,36", f"--screenshot={out_path.resolve()}", html.as_uri()
-    ], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-PY
-else
-  sips -z 36 36 "$ICON_SRC" --out out/menu-template@2x.png >/dev/null
-fi
+./generate-icons.sh
 
 BUILD_PROFILE="${CHIMEIN_PROFILE:-release}"
 if [[ "$BUILD_PROFILE" == "release" ]]; then
