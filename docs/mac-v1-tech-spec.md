@@ -30,7 +30,8 @@ ChimeIn/
     └── macos/                           # Native macOS app (Rust + NSH + Swift/AppKit + transcribe-cpp Metal)
         ├── Cargo.toml
         ├── build.rs                     # Compiles Swift PlatformShell into out/libChimeInShell.dylib
-        ├── Info.plist                   # com.chimein.macos (ChimeIn 0.1.0, macOS 14.0+)
+        ├── Info.plist                   # com.chimein.macos (macOS 14.0+)
+        ├── InlineInfo.plist             # com.chimein.inputmethod.Inline
         ├── package.sh                   # Builds ChimeIn.app + ChimeIn Inline.app, icons, signing & verify
         ├── test-native.sh               # Compiles & runs Swift NativeChecks suite
         ├── swift/                       # AppKit/Carbon/AX/IMK PlatformShell & ChimeIn Inline helper
@@ -40,8 +41,7 @@ ChimeIn/
         │   ├── Composition.swift        # Owned marked-range composition lease
         │   ├── Practice.swift           # Bilingual Practice window (NSTextView)
         │   ├── Wire.swift               # Unix socket IPC framing & peer verification
-        │   ├── InputSource.swift        # ChimeIn Inline IMKServer (bundle-path-independent peer check)
-        │   └── InlineInfo.plist         # com.chimein.inputmethod.Inline
+        │   └── InputSource.swift        # ChimeIn Inline IMKServer (bundle-path-independent peer check)
         ├── tests/
         │   └── NativeChecks.swift       # Swift unit & integration tests (shortcuts, composition, delivery, clipboard)
         └── src/
@@ -235,10 +235,10 @@ Strictly implements [DESIGN.md](../DESIGN.md) with zero `NSGlassEffectView` / Li
 
 1. Ensures `vendor/nsh` matches pinned commit `7b4d3a743925613d6b709ed111032741c7f49383`.
 2. Generates bundled mixed Chinese-English `out/sample.wav` (`16 kHz`, mono, `LEI16`) if absent and stages `out/silero.gguf`.
-3. Builds Rust workspace (`cargo build -p chimein-macos`) and Swift bridge (`build.rs` → `out/libChimeInShell.dylib`).
+3. Builds the standalone macOS package (`cargo build --locked --release` in `apps/macos`) and Swift bridge (`build.rs` → `out/libChimeInShell.dylib`).
 4. Generates `ChimeIn.icns` from `assets/brand/chimein-icon-1024.png` via `sips` + `iconutil`, and renders crisp `36×36` (`18pt@2x`) monochrome **Balanced Arch Chime** template PNG (`menu-template@2x.png`) from `assets/brand/chimein-mark-mono.svg`.
 5. Assembles `out/ChimeIn.app` (`com.chimein.macos`) and nested `Contents/Resources/ChimeIn Inline.app` (`com.chimein.inputmethod.Inline`) with `en.lproj` and `zh-Hans.lproj` strings.
-6. Signs inner helper, `libChimeInShell.dylib`, and outer bundle using `CHIMEIN_SIGN_IDENTITY` (defaults to installed `Apple Development` identity when Keychain is unlocked, falling back cleanly to stable ad-hoc `-` signing in headless CI/unattended builds), then runs `codesign --verify --strict --deep`.
+6. Signs the helper, framework and app with an explicit identity or a locally available development or distribution certificate, falling back to ad-hoc signing. See the [release guide](release.md) for the forced ad-hoc rehearsal and the separate distribution gates.
 
 ---
 

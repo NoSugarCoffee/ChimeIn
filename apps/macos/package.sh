@@ -79,7 +79,7 @@ html,body{{margin:0;padding:0;width:36px;height:36px;background:transparent;over
 svg{{display:block;width:36px;height:36px;}}
 </style></head><body>{svg}</body></html>""")
     subprocess.run([
-        chrome, "--headless=new", "--disable-gpu", "--hide-scrollbars",
+        chrome, f"--user-data-dir={td}/chrome", "--headless=new", "--disable-gpu", "--hide-scrollbars",
         "--force-device-scale-factor=1", "--default-background-color=00000000",
         "--window-size=36,36", f"--screenshot={out_path.resolve()}", html.as_uri()
     ], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -91,10 +91,10 @@ fi
 # 6. Build Rust + Swift bridge (default release for full native UI & audio speed)
 BUILD_PROFILE="${CHIMEIN_PROFILE:-release}"
 if [[ "$BUILD_PROFILE" == "release" ]]; then
-  cargo build --release
+  cargo build --locked --release
   BIN_PATH="target/release/chimein"
 else
-  cargo build
+  cargo build --locked
   BIN_PATH="target/debug/chimein"
 fi
 
@@ -105,13 +105,16 @@ rm -rf "$BUNDLE"
 mkdir -p "$DEST"/{Resources,Frameworks,MacOS}
 cp Info.plist "$DEST/Info.plist"
 cp "$BIN_PATH" "$DEST/MacOS/chimein"
+if otool -l "$DEST/MacOS/chimein" | grep -F "path $PWD/out (offset " >/dev/null; then
+  install_name_tool -delete_rpath "$PWD/out" "$DEST/MacOS/chimein"
+fi
 cp out/libChimeInShell.dylib "$DEST/Frameworks/libChimeInShell.dylib"
 cp out/silero.gguf out/sample.wav out/ChimeIn.icns out/menu-template@2x.png "$DEST/Resources/"
 
 # 8. Assemble nested optional ChimeIn Inline.app IMK helper
 IME="$DEST/Resources/ChimeIn Inline.app"
 mkdir -p "$IME/Contents/"{MacOS,Resources,Resources/en.lproj,Resources/zh-Hans.lproj}
-cp swift/InlineInfo.plist "$IME/Contents/Info.plist"
+cp InlineInfo.plist "$IME/Contents/Info.plist"
 cp out/ChimeIn.icns "$IME/Contents/Resources/ChimeIn.icns"
 cp out/menu-template@2x.png "$IME/Contents/Resources/menu-template@2x.png"
 printf '"com.chimein.inputmethod.Inline.voice" = "ChimeIn Inline";\n' > "$IME/Contents/Resources/en.lproj/InfoPlist.strings"
