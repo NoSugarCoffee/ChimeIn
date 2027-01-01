@@ -794,19 +794,19 @@ fn surface() -> impl IntoElement {
                 }
                 Message::ConnectionSaved(profile) => {
                     test_failed.set(false);
+                    let had_consent = prefs.privacy_consent.any_cloud_enabled();
                     match conns.upsert(profile, &mut prefs.privacy_consent) {
                         Ok(()) => {
+                            let has_consent = prefs.privacy_consent.any_cloud_enabled();
                             if let Some(p) = &conns_path {
                                 let _ = conns.save_atomic(p);
                             }
                             if let Some(p) = &prefs_path {
                                 let _ = prefs.save_atomic(p);
                             }
-                            test_status.set(UiText::new(|s| s.pick(
-                                        "连接已保存（云端权限默认关闭，请前往「隐私」按需授权）",
-                                        "Connection saved (cloud consent remains off until enabled in Privacy)",
-                                    )
-                                    .into()));
+                            test_status.set(UiText::new(move |s| {
+                                connection_saved_notice(s, had_consent, has_consent).into()
+                            }));
                             sync_v11_ui(&prefs, &conns);
                         }
                         Err(e) => {
@@ -1730,14 +1730,6 @@ fn surface() -> impl IntoElement {
         transfer: download_state,
         failures,
     };
-    let writing_route = move |s| {
-        dictation::writing_summary(
-            s,
-            &writing.get(),
-            connections_sig.get().active(),
-            &consent_sig.get(),
-        )
-    };
     let make_dictation_view = move || {
         use settings::*;
         let (_, s) = ui.get();
@@ -1840,13 +1832,6 @@ fn surface() -> impl IntoElement {
                     || false,
                     || send(Message::ToggleAutoSpaceCjk),
                 ),
-            ))
-            .child(divider(pal))
-            .child(next(
-                pal,
-                s.pick("文字整理", "Writing tools"),
-                move || writing_route(s),
-                move || select_tab(NavTab::Writing),
             ));
         let original = move |generation| {
             action(
@@ -1914,9 +1899,13 @@ fn surface() -> impl IntoElement {
             .child(trial)
             .child(divider(pal))
             .child(row(
-                note(pal, move || {
-                    dictation::cross_app_hint(s, check.get().permissions.ax, shortcuts.bound())
-                }),
+                detail(
+                    pal,
+                    s.pick("跨应用输入", "Cross-app input"),
+                    move || {
+                        dictation::cross_app_hint(s, check.get().permissions.ax, shortcuts.bound())
+                    },
+                ),
                 action(pal, Secondary, s.cross_app_setup(), move || {
                     mac::dialogs::cross_app(s.is_zh())
                 }),
@@ -1929,7 +1918,7 @@ fn surface() -> impl IntoElement {
                             pal,
                             s.pick(
                                 "自带录音仅在本机识别，不开麦、不整理、不写入其他应用。",
-                                "Bundled audio runs locally. No mic, Writing or external insertion.",
+                                "Bundled audio runs locally. No mic, Smart Organization or external insertion.",
                             ),
                         ),
                         actions()
@@ -2003,8 +1992,8 @@ fn surface() -> impl IntoElement {
                         note(
                             pal,
                             s.pick(
-                                "写作服务失败，已回退到本机处理。",
-                                "Writing service failed. Used local processing.",
+                                "文字整理服务失败，已回退到本机处理。",
+                                "Text organization service failed. Used local processing.",
                             ),
                         )
                         .text_color(rgb(pal.status_recovery))
@@ -2055,15 +2044,19 @@ fn surface() -> impl IntoElement {
                         panel(pal).child(row(label(pal, body), original(generation))),
                     ))
                 }))
-                .child(group(pal, s.pick("输入", "Input"), input))
                 .child(group(
                     pal,
-                    s.pick("识别与整理", "Recognition and writing"),
+                    s.pick("快捷键与麦克风", "Shortcuts & Microphone"),
+                    input,
+                ))
+                .child(group(
+                    pal,
+                    s.pick("语音识别", "Speech Recognition"),
                     recognition,
                 ))
                 .child(group(
                     pal,
-                    s.pick("设置与帮助", "Setup and help"),
+                    s.pick("测试与跨应用", "Test & Cross-App"),
                     assistance,
                 )),
         )
@@ -2072,7 +2065,7 @@ fn surface() -> impl IntoElement {
     let make_writing_view = move || {
         use settings::*;
         let (_, s) = ui.get();
-        let language = s.pick("翻译语言", "Translate to");
+        let language = s.pick("目标语言", "Target language");
         let translations = [
             ("English", s.pick("英语", "English")),
             (
@@ -2100,13 +2093,116 @@ fn surface() -> impl IntoElement {
                 .map(|(id, name)| SelectItem::new(id, name))
                 .to_vec(),
         );
-        let organization = s.pick(
-            "去口癖、处理改口和列表。",
-            "Clean up fillers, corrections and lists.",
-        );
-        let tools = panel(pal)
+
+        let engine_panel = panel(pal).child(row(
+            detail(
+                pal,
+                move || dictation::text_engine_summary(s, connections_sig.get().active()).title,
+                move || dictation::text_engine_summary(s, connections_sig.get().active()).subtitle,
+            ),
+            action(
+                pal,
+                Secondary,
+                move || {
+                    dictation::text_engine_summary(s, connections_sig.get().active()).action_label
+                },
+                move || select_tab(NavTab::Models),
+            ),
+        ));
+
+        let allow_cloud_label = s.pick("允许发送文字到云端", "Allow sending text to cloud");
+        let inline_runtime = move |feature: ConsentFeature,
+                                   consent_ax: &'static str,
+                                   configure_ax: &'static str,
+                                   needs_model: bool,
+                                   feature_on: fn(&chimein_core::writing::WritingConfig) -> bool| {
+            dynamic(move || {
+                let conns_snap = connections_sig.get();
+                match conns_snap.active() {
+                    Some(c) if c.requires_cloud_consent() => {
+                        let c_hint = c.clone();
+                        let c_color = c.clone();
+                        let checked = move || {
+                            connections_sig.get().active().is_some_and(|active| {
+                                active.requires_cloud_consent()
+                                    && consent_sig.get().is_authorized(feature, active)
+                            })
+                        };
+                        sub_row(
+                            view()
+                                .gap(px(2.))
+                                .child(sub_label(pal, allow_cloud_label))
+                                .child(
+                                    note(pal, move || {
+                                        dictation::cloud_feature_hint(
+                                            s,
+                                            feature,
+                                            feature_on(&writing.get()),
+                                            &c_hint,
+                                            &consent_sig.get(),
+                                        )
+                                        .0
+                                    })
+                                    .text_color(move || {
+                                        let (_, warn) = dictation::cloud_feature_hint(
+                                            s,
+                                            feature,
+                                            feature_on(&writing.get()),
+                                            &c_color,
+                                            &consent_sig.get(),
+                                        );
+                                        rgb(if warn {
+                                            pal.status_recovery
+                                        } else {
+                                            pal.text_secondary
+                                        })
+                                    }),
+                                ),
+                            toggle(
+                                pal,
+                                consent_ax,
+                                checked,
+                                || false,
+                                move || send(Message::ToggleCloudConsent(feature)),
+                            ),
+                        )
+                    }
+                    Some(_) => view().py(px(2.)).child(note(
+                        pal,
+                        s.pick("本机模型处理 · 不联网", "Local model · Offline"),
+                    )),
+                    None if needs_model => sub_row(
+                        note(pal, s.pick("需配置文字模型", "Requires a text model")).text_color(
+                            move || {
+                                rgb(if feature_on(&writing.get()) {
+                                    pal.status_recovery
+                                } else {
+                                    pal.text_secondary
+                                })
+                            },
+                        ),
+                        action(pal, Link, s.pick("去配置", "Configure"), move || {
+                            select_tab(NavTab::Models)
+                        })
+                        .accessibility_label(configure_ax),
+                    ),
+                    None => view()
+                        .py(px(2.))
+                        .child(note(pal, s.pick("仅本机规则整理", "Local rules only"))),
+                }
+            })
+        };
+
+        let organize_block = view()
             .child(row(
-                detail(pal, s.smart_org_label(), organization),
+                detail(
+                    pal,
+                    s.smart_org_label(),
+                    s.pick(
+                        "去口癖、处理改口和列表。",
+                        "Clean up fillers, corrections and lists.",
+                    ),
+                ),
                 toggle(
                     pal,
                     s.smart_org_label(),
@@ -2115,14 +2211,22 @@ fn surface() -> impl IntoElement {
                     || send(Message::ToggleSmartOrg),
                 ),
             ))
-            .child(divider(pal))
+            .child(sub_group(pal).child(inline_runtime(
+                ConsentFeature::Organize,
+                s.pick("云端授权：智能整理", "Cloud consent: Smart Organization"),
+                "",
+                false,
+                |w| w.smart_organization,
+            )));
+
+        let proofread_block = view()
             .child(row(
                 detail(
                     pal,
                     s.proofread_en_label(),
                     s.pick(
-                        "轻度修正英文语法。",
-                        "Make light grammar corrections in English.",
+                        "轻度修正英文语法，保留中文原文。",
+                        "Make light English grammar corrections while keeping Chinese verbatim.",
                     ),
                 ),
                 toggle(
@@ -2133,7 +2237,21 @@ fn surface() -> impl IntoElement {
                     || send(Message::ToggleProofreadEn),
                 ),
             ))
-            .child(divider(pal))
+            .child(sub_group(pal).child(inline_runtime(
+                ConsentFeature::ProofreadEn,
+                s.pick(
+                    "云端授权：英文语法纠错",
+                    "Cloud consent: English Proofreading",
+                ),
+                s.pick(
+                    "为英文语法纠错配置文字模型",
+                    "Configure text model for English Proofreading",
+                ),
+                true,
+                |w| w.english_proofread,
+            )));
+
+        let translate_block = view()
             .child(row(
                 detail(
                     pal,
@@ -2151,18 +2269,67 @@ fn surface() -> impl IntoElement {
                     || send(Message::ToggleExplicitTranslate),
                 ),
             ))
+            .child(
+                sub_group(pal)
+                    .child(sub_row(sub_label(pal, language), target))
+                    .child(inline_runtime(
+                        ConsentFeature::Translate,
+                        s.pick(
+                            "云端授权：按口令翻译",
+                            "Cloud consent: Translate on request",
+                        ),
+                        s.pick(
+                            "为按口令翻译配置文字模型",
+                            "Configure text model for Translate on request",
+                        ),
+                        true,
+                        |w| w.explicit_translation,
+                    )),
+            );
+
+        let features_panel = panel(pal)
+            .child(organize_block)
             .child(divider(pal))
-            .child(row(label(pal, language), target));
+            .child(proofread_block)
+            .child(divider(pal))
+            .child(translate_block);
+
+        let privacy_note = s.pick(
+            "音频永远留在 Mac 本机。云端授权按功能默认关闭，切换服务商、地址或模型时自动重置。",
+            "Audio always stays on this Mac. Cloud consent defaults off per feature and resets automatically if you change provider, endpoint, or model.",
+        );
+
+        scroll().flex_1().child(
+            page(pal, s.writing_tab(), view())
+                .child(group(pal, s.pick("处理引擎", "Text Engine"), engine_panel))
+                .child(group(
+                    pal,
+                    s.pick("整理与翻译", "Formatting & Translation"),
+                    features_panel,
+                ))
+                .child(note(pal, privacy_note)),
+        )
+    };
+
+    let make_dictionary_view = move || dictionary.render(ui.get().1, pal);
+
+    let make_models_view = move || {
+        use settings::*;
+        let (_, s) = ui.get();
         let empty = s.pick(
-            "可添加云端连接或本地 Ollama。智能整理无需连接也能用本机规则运行。",
-            "Add a cloud connection or local Ollama. Smart Organization also works offline with local rules.",
+            "可添加本地 Ollama / LM Studio 或云端 BYOK（OpenAI 兼容 / Anthropic）。API Key 仅存钥匙串，保存或测试连接不会自动开启云端授权。",
+            "Add local Ollama / LM Studio or a cloud BYOK endpoint (OpenAI-compatible / Anthropic). API keys stay in Keychain; saving or testing never enables cloud consent.",
         );
         let connections = panel(pal)
             .child(when(
                 move || connections_sig.with(|c| c.connections.is_empty()),
                 move || {
                     row(
-                        detail(pal, s.pick("尚未添加连接", "No connections yet"), empty),
+                        detail(
+                            pal,
+                            s.pick("尚未添加文字模型连接", "No text model connections yet"),
+                            empty,
+                        ),
                         view(),
                     )
                 },
@@ -2182,16 +2349,16 @@ fn surface() -> impl IntoElement {
                         ))
                 },
             ));
-        scroll().flex_1().child(
-            page(
+        let text_models = view()
+            .gap_2()
+            .child(group_with_action(
                 pal,
-                s.writing_tab(),
+                s.pick("文字整理模型 · BYOK / Ollama", "Text Models · BYOK / Ollama"),
                 action(pal, Primary, s.add_connection_btn(), || {
                     send(Message::OpenConnectionEditor(None))
                 }),
-            )
-            .child(group(pal, s.pick("写作工具", "Writing tools"), tools))
-            .child(group(pal, s.connections_heading(), connections))
+                connections,
+            ))
             .child(when(
                 move || !test_status.get().render(s).is_empty(),
                 move || {
@@ -2205,96 +2372,27 @@ fn surface() -> impl IntoElement {
                             })
                         })
                 },
-            )),
-        )
-    };
+            ))
+            .child(note(
+                pal,
+                s.pick(
+                    "API Key 仅保存在本机钥匙串中，保存或测试连接不会自动开启云端授权；云端连接需在「智能整理」按功能开启授权后才会发送文字。",
+                    "API keys stay in macOS Keychain. Saving or testing never enables cloud consent; authorize cloud features individually in Smart Organization.",
+                ),
+            ));
 
-    let make_dictionary_view = move || dictionary.render(ui.get().1, pal);
-
-    let make_models_view = move || {
-        let (_, s) = ui.get();
         catalog.render(
             s,
             pal,
-            settings::value(pal, move || status.get().render(s).to_owned())
+            value(pal, move || status.get().render(s).to_owned())
                 .accessibility_live_region(|| nsh_core::LiveRegion::Polite),
+            text_models,
         )
     };
 
     let make_privacy_view = move || {
         use settings::*;
         let (_, s) = ui.get();
-        let consent = move |feature: ConsentFeature, title: &'static str| {
-            let enabled = move || {
-                connections_sig
-                    .get()
-                    .active()
-                    .is_some_and(|c| c.requires_cloud_consent())
-            };
-            let checked = move || {
-                connections_sig.get().active().is_some_and(|c| {
-                    c.requires_cloud_consent() && consent_sig.get().is_authorized(feature, c)
-                })
-            };
-            row(
-                label(pal, title),
-                toggle(
-                    pal,
-                    title,
-                    checked,
-                    move || !enabled(),
-                    move || send(Message::ToggleCloudConsent(feature)),
-                ),
-            )
-        };
-        let destination = move || match connections_sig.get().active() {
-            Some(c) if c.requires_cloud_consent() => {
-                format!("{} · {}\n{}", c.name, c.model, c.base_url)
-            }
-            Some(c) => format!(
-                "{} · {} · {}\n{}",
-                c.name,
-                c.model,
-                c.base_url,
-                s.pick(
-                    "当前连接使用本地回环，无需云端授权。",
-                    "This connection uses local loopback. Cloud consent does not apply."
-                )
-            ),
-            None => s
-                .pick(
-                    "请先在「写作」中选用云端连接，再开启授权。",
-                    "Select a cloud connection in Writing to enable these switches.",
-                )
-                .to_owned(),
-        };
-        let policy = s.pick(
-            "词典留在本机，样音不调用写作服务。按功能授权后，仅发送本次处理的文字，可能包含本机校正后的词语。翻译只发送口令前的内容。",
-            "Your dictionary stays local. Samples skip Writing. Authorized tools get only this text with local corrections. Translation gets only the part before the trigger.",
-        );
-        let processing = panel(pal).child(row(
-            detail(pal, s.audio_stays_local(), policy),
-            local(pal, s),
-        ));
-        let cloud = panel(pal)
-            .child(row(
-                note(pal, destination),
-                action(
-                    pal,
-                    Danger,
-                    s.pick("撤销全部授权", "Revoke All"),
-                    || send(Message::RevokeAllCloudConsent),
-                ),
-            ))
-            .child(divider(pal))
-            .child(consent(ConsentFeature::Organize, s.smart_org_label()))
-            .child(divider(pal))
-            .child(consent(ConsentFeature::ProofreadEn, s.proofread_en_label()))
-            .child(divider(pal))
-            .child(consent(
-                ConsentFeature::Translate,
-                s.explicit_translate_label(),
-            ));
         let access = panel(pal)
             .child(row(
                 label(pal, s.pick("麦克风权限", "Microphone Access")),
@@ -2363,26 +2461,119 @@ fn surface() -> impl IntoElement {
             s.pick("重新检查权限", "Recheck Permissions"),
             || send(Message::RecheckPermissions),
         );
+
+        let policy = s.pick(
+            "语音采集与识别始终在本机完成，音频永不上传；个人词典留在本机；云端文字处理默认全部关闭，仅按功能并绑定当前目标地址与模型后才发送本次听写文字。",
+            "Audio capture and speech recognition stay on this Mac. Your personal dictionary stays local. Cloud text processing is off by default and strictly bound per feature to the active provider, endpoint, and model.",
+        );
+        let processing = panel(pal).child(row(
+            detail(pal, s.audio_stays_local(), policy),
+            local(pal, s),
+        ));
+
+        let overview_title = move || match connections_sig.get().active() {
+            Some(c) if c.requires_cloud_consent() => format!("{} · {}", c.name, c.model),
+            Some(c) => format!(
+                "{} · {} · {}",
+                c.name,
+                c.model,
+                s.pick("本机回环", "Local loopback")
+            ),
+            None => s
+                .pick("未启用云端连接", "No cloud connection active")
+                .to_owned(),
+        };
+        let overview_detail = move || {
+            let conns_snap = connections_sig.get();
+            let consent_snap = consent_sig.get();
+            match conns_snap.active() {
+                Some(c) if c.requires_cloud_consent() => {
+                    let mut granted = Vec::new();
+                    if consent_snap.is_authorized(ConsentFeature::Organize, c) {
+                        granted.push(s.smart_org_label());
+                    }
+                    if consent_snap.is_authorized(ConsentFeature::ProofreadEn, c) {
+                        granted.push(s.proofread_en_label());
+                    }
+                    if consent_snap.is_authorized(ConsentFeature::Translate, c) {
+                        granted.push(s.explicit_translate_label());
+                    }
+                    let summary = if granted.is_empty() {
+                        s.pick(
+                            "已授权功能：无（全部关闭）",
+                            "Authorized features: None (all off)",
+                        )
+                        .to_owned()
+                    } else {
+                        format!(
+                            "{}{}",
+                            s.pick("已授权功能：", "Authorized features: "),
+                            granted.join(s.pick("、", ", "))
+                        )
+                    };
+                    format!("{summary}\n{}", c.base_url)
+                }
+                Some(c) => format!(
+                    "{}\n{}",
+                    s.pick(
+                        "本地回环连接不会发送数据到外部网络。",
+                        "Local loopback stays on this Mac and never sends data to external servers.",
+                    ),
+                    c.base_url
+                ),
+                None => s
+                    .pick(
+                        "当前没有文字离开这台 Mac。可在「模型」中添加连接并在「智能整理」中按功能授权。",
+                        "No text leaves this Mac. Add a connection in Models and authorize features in Smart Organization.",
+                    )
+                    .to_owned(),
+            }
+        };
+        let cloud_overview = panel(pal)
+            .child(row(
+                detail(pal, overview_title, overview_detail),
+                action(
+                    pal,
+                    Secondary,
+                    s.pick("前往智能整理", "Open Smart Organization"),
+                    move || select_tab(NavTab::Writing),
+                ),
+            ))
+            .child(divider(pal))
+            .child(row(
+                detail(
+                    pal,
+                    s.pick("一键撤销云端授权", "One-click cloud revocation"),
+                    s.pick(
+                        "立即关闭所有功能的云端文字授权并清除目标绑定，不影响本机识别与本地词典。",
+                        "Immediately turns off all cloud text authorizations and clears destination binding without affecting local dictation or your dictionary.",
+                    ),
+                ),
+                action(
+                    pal,
+                    Danger,
+                    s.pick("撤销全部云端授权", "Revoke All Cloud Authorizations"),
+                    || send(Message::RevokeAllCloudConsent),
+                ),
+            ));
+
         scroll().flex_1().child(
             page(pal, s.privacy_tab(), view())
-                .child(group(
-                    pal,
-                    s.pick("音频与词典", "Audio and dictionary"),
-                    processing,
-                ))
-                .child(group(
-                    pal,
-                    s.pick(
-                        "云端文字授权 · 默认关闭",
-                        "Cloud text consent · Off by default",
-                    ),
-                    cloud,
-                ))
                 .child(group_with_action(
                     pal,
                     s.pick("系统权限", "System permissions"),
                     recheck,
                     access,
+                ))
+                .child(group(
+                    pal,
+                    s.pick("本地优先边界", "Local-first boundary"),
+                    processing,
+                ))
+                .child(group(
+                    pal,
+                    s.pick("云端文字授权总览", "Cloud text authorization overview"),
+                    cloud_overview,
                 )),
         )
     };
@@ -2548,9 +2739,42 @@ fn connection_row(
     )
 }
 
+fn connection_saved_notice(s: Strings, had_consent: bool, has_consent: bool) -> &'static str {
+    match (had_consent, has_consent) {
+        (true, true) => s.pick(
+            "连接已保存（云端授权状态未改变，请前往「智能整理」按功能管理）",
+            "Connection saved (cloud consent unchanged; manage features in Smart Organization)",
+        ),
+        (true, false) => s.pick(
+            "连接已保存（目标已变更，原有云端授权已重置，请前往「智能整理」重新开启）",
+            "Connection saved (destination changed; prior cloud consent revoked — re-enable in Smart Organization)",
+        ),
+        (false, _) => s.pick(
+            "连接已保存（云端授权默认关闭，请前往「智能整理」按功能开启）",
+            "Connection saved (cloud consent remains off until enabled in Smart Organization)",
+        ),
+    }
+}
+
 #[cfg(test)]
 mod settings_tests {
     use super::*;
+
+    #[test]
+    fn connection_saved_notice_matches_consent_state_transitions() {
+        let en = Strings::new(Locale::En);
+        let zh = Strings::new(Locale::ZhHans);
+        let preserved_en = connection_saved_notice(en, true, true);
+        assert!(preserved_en.contains("unchanged"));
+        assert!(!preserved_en.contains("remains off"));
+        assert!(connection_saved_notice(zh, true, true).contains("状态未改变"));
+
+        assert!(connection_saved_notice(en, true, false).contains("revoked"));
+        assert!(connection_saved_notice(zh, true, false).contains("已重置"));
+
+        assert!(connection_saved_notice(en, false, false).contains("remains off"));
+        assert!(connection_saved_notice(zh, false, false).contains("默认关闭"));
+    }
 
     #[test]
     fn microphone_choices_keep_system_default_distinct_from_the_current_device() {

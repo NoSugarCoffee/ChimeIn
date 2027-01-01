@@ -75,7 +75,7 @@ impl Strings {
 
     pub fn model_missing(&self) -> &'static str {
         self.pick(
-            "本地模型未下载 · 请在「模型管理」下载",
+            "本地模型未下载 · 请在「模型」下载",
             "Local model missing · Download in Models",
         )
     }
@@ -214,17 +214,17 @@ impl Strings {
 
     pub fn text_model_v11_hint(&self) -> &'static str {
         self.pick(
-            "默认保留原文 · 可在「写作」中配置 BYOK 和智能整理",
-            "Raw transcript by default · Configure BYOK and Smart Organization in Writing",
+            "默认保留原文 · 可在「智能整理」与「模型」中配置",
+            "Raw transcript by default · Configure in Smart Organization and Models",
         )
     }
 
     pub fn dictation_tab(&self) -> &'static str {
-        self.pick("听写", "Dictation")
+        self.pick("语音输入", "Voice Input")
     }
 
     pub fn writing_tab(&self) -> &'static str {
-        self.pick("写作", "Writing")
+        self.pick("智能整理", "Smart Organization")
     }
 
     pub fn dictionary_tab(&self) -> &'static str {
@@ -236,7 +236,7 @@ impl Strings {
     }
 
     pub fn privacy_tab(&self) -> &'static str {
-        self.pick("隐私", "Privacy")
+        self.pick("权限与隐私", "Permissions & Privacy")
     }
 
     pub fn text_model_active_label(&self) -> &'static str {

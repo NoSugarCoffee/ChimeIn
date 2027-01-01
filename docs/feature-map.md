@@ -38,7 +38,7 @@ The [acceptance register](mac-acceptance-register.csv) owns repetitions and cand
 
 ## 2. Settings across the full product
 
-See [Design System — Settings & "Voice Orca" Architecture](../DESIGN.md#62-settings--voice-orca-architecture). Dictation is the home screen; Writing Tools, Personal Dictionary, Personalization & Sync, Privacy, and Connections live in dedicated sub-destinations. On Mac, the left rail keeps Dictation, Writing, Dictionary, Models and Privacy available while the right pane changes. [First-use verification](../apps/macos/tests/first_dictation.py) covers all five destinations, settings round trips and an offline sample with a clean profile.
+See [Design System — macOS settings](../DESIGN.md#62-macos-settings). Voice Input is the home screen; Smart Organization, Dictionary, Models (unified Speech Models and Text Models), and Permissions & Privacy live in dedicated sidebar destinations. On Mac, the left rail keeps Voice Input, Smart Organization, Dictionary, Models and Permissions & Privacy available while the right pane switches cleanly without flicker. [First-use verification](../apps/macos/tests/first_dictation.py) covers five-destination navigation, an offline sample with a clean profile, and that navigation leaves preferences unchanged.
 
 **A small home screen with a clear route to every important choice.** The three everyday controls stay together. Other capabilities have an entry point when they are useful. A feature can be automatic, an action, an optional setting or a safety rule. Only a lasting preference needs a control.
 
@@ -46,8 +46,8 @@ See [Design System — Settings & "Voice Orca" Architecture](../DESIGN.md#62-set
 
 | Entry | Default | What opens from here |
 |---|---|---|
-| Speech to text | One local speech model. | Open Models to download one explicitly, or switch installed models in the speech row. During setup or in Dictation Help, Play Sample shows a real local result without microphone access, writing services or external insertion. |
-| Optional writing | Off. Local dictionary corrections still apply. | Open Writing to compare the local rule example with cleanup on or off, then return to Dictation. Selecting a provider alone grants no consent. |
+| Speech to text | One local speech model. | Open Models to download one explicitly, or switch installed models in the speech row under **Voice Input**. During setup or in Dictation Help, Play Sample shows a real local result without microphone access, text-organization services or external insertion. |
+| Optional text organization | Off. Local dictionary corrections still apply. | Open **Smart Organization** to view the active **Text Engine**, toggle organization/proofreading/translation, and grant per-feature cloud consent inline when using a BYOK connection configured under **Models**. Selecting a provider alone grants no consent. |
 | Shortcuts | Use a button until a shortcut is chosen. Preserve an existing user choice. | Record, test, change or clear hold and hands-free bindings independently. Explain conflicts, unsupported keys and cancellation. On mobile, use the keyboard microphone. |
 | Microphone | Follow the system device. | Show its actual name, test input, choose another available device and restore the system default. On disconnect, stop safely and explain the change. |
 | Live Preview | Off. Prioritize the final transcript. | Explain the accuracy and download cost before activation. Show words at the caret when a verified client is ready, otherwise on the overlay. Turning it off keeps the downloaded files. |
@@ -68,7 +68,7 @@ For each cloud-capable feature, show whether text can leave the device, the reci
 
 Saving a key makes no request. Test Connection is an explicit action using a fixed sample. Never send a draft or clipboard content in a test. A successful test means the service is reachable. It grants no permission to process user text.
 
-**Example.** A user connects a provider and authorizes only translation in Privacy. Grammar correction still runs locally. Turning off cloud translation leaves the connection saved. Removing the connection disables all dependent cloud features.
+**Example.** A user connects a provider in **Models** and authorizes only translation inline in **Smart Organization**. Grammar correction stays off/local. Turning off cloud translation (or clicking **Revoke All Cloud Authorizations** in **Permissions & Privacy**) leaves the connection saved. Removing the connection disables all dependent cloud features.
 
 ### Optional capabilities
 
@@ -86,7 +86,7 @@ These are destinations within one settings design. Omit unavailable features. Ke
 | Need | Where it belongs | Expected behavior |
 |---|---|---|
 | Prepare or remove models | First use, the feature requesting a model and Manage Downloads | Show size, local availability, progress, verification, retry, cancellation and storage ownership. Keep the last working choice on failure. Remove only owned files with confirmation. |
-| Repair permissions | The affected feature and Privacy | Explain the missing permission, link to the right OS panel and recheck the running app. A grant never starts capture. |
+| Repair permissions | The affected feature and Permissions & Privacy | Explain the missing permission, link to the right OS panel and recheck the running app. A grant never starts capture. |
 | Retrieve recent text | Menu bar or keyboard recovery action | Keep failed and successful results distinct. Manual copy only. No forced cleanup, automatic retry or transcript inbox. |
 | Launch, update and troubleshoot | App menu and About on desktop | Expose launch at login, version, update checks, recovery guidance and deliberate diagnostic export when supported. Keep update and diagnostic actions out of the recording flow. |
 | Make speech readable | Automatic recognition and opt-in writing tools | Handle language detection, voice activity and list versus prose formatting in the appropriate processing step. Do not expose engine thresholds, decoding flags or separate formatting commands. |

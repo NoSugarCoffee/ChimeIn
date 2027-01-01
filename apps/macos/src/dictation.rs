@@ -87,79 +87,77 @@ pub fn model_name(id: &str) -> &str {
         .unwrap_or(id)
 }
 
-pub fn writing_summary(
-    s: Strings,
-    writing: &WritingConfig,
-    conn: Option<&ConnectionProfile>,
-    consent: &PrivacyConsent,
-) -> String {
-    let organize = writing.smart_organization;
-    let proofread = writing.english_proofread;
-    let translate = writing.explicit_translation;
-    if !organize && !proofread && !translate {
-        return s
-            .pick("关闭 · 仍会应用本机词典", "Off · Dictionary still applies")
-            .into();
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EngineSummary {
+    pub title: String,
+    pub subtitle: String,
+    pub action_label: &'static str,
+}
+
+pub fn text_engine_summary(s: Strings, conn: Option<&ConnectionProfile>) -> EngineSummary {
+    match conn {
+        Some(c) if c.requires_cloud_consent() => EngineSummary {
+            title: format!("{} · {}", c.name, c.model),
+            subtitle: format!("{} · {}", s.pick("云端 BYOK", "Cloud BYOK"), c.base_url),
+            action_label: s.pick("切换模型 →", "Switch Model →"),
+        },
+        Some(c) => EngineSummary {
+            title: format!("{} · {}", c.name, c.model),
+            subtitle: s.pick("本机模型 · 不联网", "Local model · Offline").to_owned(),
+            action_label: s.pick("切换模型 →", "Switch Model →"),
+        },
+        None => EngineSummary {
+            title: s.pick("仅本机规则", "Local rules only").to_owned(),
+            subtitle: s
+                .pick(
+                    "未配置文字模型，仅支持基础规则整理",
+                    "No text model configured; basic local rules only",
+                )
+                .to_owned(),
+            action_label: s.pick("添加文字模型 →", "Add Text Model →"),
+        },
     }
-    let allowed = |feature| conn.is_some_and(|c| consent.is_authorized(feature, c));
-    let edits = (!organize || allowed(ConsentFeature::Organize))
-        && (!proofread || allowed(ConsentFeature::ProofreadEn));
-    let mut local = false;
-    let mut connected = Vec::new();
-    let mut missing = Vec::new();
-    for (enabled, label, can_use, offline) in [
-        (organize, s.pick("整理", "Organize"), edits, true),
-        (proofread, s.pick("英文纠错", "Proofread"), edits, false),
-        (
-            translate,
-            s.pick("按口令翻译", "Translate on request"),
-            allowed(ConsentFeature::Translate),
+}
+
+pub fn cloud_feature_hint(
+    s: Strings,
+    feature: ConsentFeature,
+    feature_enabled: bool,
+    conn: &ConnectionProfile,
+    consent: &PrivacyConsent,
+) -> (String, bool) {
+    let authorized = consent.is_authorized(feature, conn);
+    if !feature_enabled {
+        let msg = if authorized {
+            s.pick("功能已关闭，暂不发送文字", "Feature off · Not sending text")
+        } else {
+            s.pick("默认关闭，开启后生效", "Off by default")
+        };
+        return (msg.to_owned(), false);
+    }
+    if authorized {
+        let msg = if s.is_zh() {
+            format!("将发送本次文字至 {}", conn.name)
+        } else {
+            format!("Will send current text to {}", conn.name)
+        };
+        return (msg, false);
+    }
+    match feature {
+        ConsentFeature::Organize => (
+            s.pick("当前仅用本机规则", "Using local rules only")
+                .to_owned(),
             false,
         ),
-    ] {
-        if enabled {
-            if can_use {
-                connected.push(label);
-            } else if offline {
-                local = true;
-            } else {
-                missing.push(label);
-            }
-        }
-    }
-    let mut lines = Vec::new();
-    if local {
-        lines.push(s.pick("本机规则整理", "Organize on this Mac").to_owned());
-    }
-    if let Some(c) = conn.filter(|_| !connected.is_empty()) {
-        let destination = if c.is_local_loopback() {
-            s.pick("本机", "Local")
-        } else {
-            s.pick("云端", "Cloud")
-        };
-        lines.push(format!(
-            "{} · {destination} · {} · {}",
-            connected.join(s.pick("、", ", ")),
-            c.name,
-            c.model
-        ));
-        lines.push(
+        ConsentFeature::ProofreadEn | ConsentFeature::Translate => (
             s.pick(
-                "仅发送本次校正后的文字，词典留在本机",
-                "Only current corrected text is shared. The dictionary stays local.",
+                "尚未授权云端发送，开启后生效",
+                "Cloud sending not authorized yet — turn on to activate",
             )
-            .into(),
-        );
+            .to_owned(),
+            true,
+        ),
     }
-    if !missing.is_empty() {
-        let action = if conn.is_none() {
-            s.pick("请在写作中选择连接", "Select a connection in Writing")
-        } else {
-            s.pick("请检查隐私授权", "Check consent in Privacy")
-        };
-        lines.push(format!("{} · {action}", missing.join(s.pick("、", ", "))));
-    }
-    lines.join("\n")
 }
 
 /// Never infer first use from missing shortcuts, permissions or models.
@@ -196,8 +194,8 @@ pub fn trial_hint(s: Strings, mic: MicAccess) -> &'static str {
             "Microphone restricted. Contact your administrator.",
         ),
         MicAccess::Unknown => s.pick(
-            "请在隐私页重新检查麦克风。",
-            "Recheck the microphone in Privacy.",
+            "请在「权限与隐私」重新检查麦克风。",
+            "Recheck the microphone in Permissions & Privacy.",
         ),
     }
 }
@@ -221,8 +219,8 @@ pub fn cross_app_hint(s: Strings, ax: Option<bool>, bound: bool) -> &'static str
             "Other apps need a shortcut and Accessibility access.",
         ),
         (None, _) => s.pick(
-            "请在隐私页重新检查辅助功能。",
-            "Recheck Accessibility in Privacy.",
+            "请在「权限与隐私」重新检查辅助功能。",
+            "Recheck Accessibility in Permissions & Privacy.",
         ),
     }
 }
@@ -389,31 +387,62 @@ mod tests {
     }
 
     #[test]
-    fn routing_explains_combined_edits_separate_translation_and_changed_destination() {
+    fn text_engine_and_inline_consent_hints_reflect_destination_and_grants() {
+        let en = Strings::new(Locale::En);
+        let zh = Strings::new(Locale::ZhHans);
         let mut conn = destination();
         let mut consent = PrivacyConsent::default();
-        let mut writing = WritingConfig::default();
-        let summary = |w: &WritingConfig, c: Option<&ConnectionProfile>, p: &PrivacyConsent| {
-            writing_summary(Strings::new(Locale::En), w, c, p)
-        };
-        assert!(summary(&writing, Some(&conn), &consent).starts_with("Off"));
-        writing.smart_organization = true;
-        writing.english_proofread = true;
-        writing.explicit_translation = true;
-        assert!(summary(&writing, None, &consent).contains("Select a connection"));
+
+        let none_en = text_engine_summary(en, None);
+        assert_eq!(none_en.title, "Local rules only");
+        assert_eq!(none_en.action_label, "Add Text Model →");
+
+        let cloud_zh = text_engine_summary(zh, Some(&conn));
+        assert_eq!(cloud_zh.title, "Example · editor");
+        assert!(cloud_zh.subtitle.contains("云端 BYOK"));
+        assert!(cloud_zh.subtitle.contains("https://example.invalid/v1"));
+        assert_eq!(cloud_zh.action_label, "切换模型 →");
+
+        let (org_off, warn_org) =
+            cloud_feature_hint(zh, ConsentFeature::Organize, true, &conn, &consent);
+        assert_eq!(org_off, "当前仅用本机规则");
+        assert!(!warn_org);
+
+        let (proof_warn, warn_proof) =
+            cloud_feature_hint(zh, ConsentFeature::ProofreadEn, true, &conn, &consent);
+        assert!(proof_warn.contains("尚未授权云端发送"));
+        assert!(warn_proof);
+
+        let (proof_idle, warn_idle) =
+            cloud_feature_hint(en, ConsentFeature::ProofreadEn, false, &conn, &consent);
+        assert_eq!(proof_idle, "Off by default");
+        assert!(!warn_idle);
+
         consent.set_feature_consent(ConsentFeature::Organize, true, &conn);
-        consent.set_feature_consent(ConsentFeature::Translate, true, &conn);
-        let mixed = summary(&writing, Some(&conn), &consent);
-        assert!(mixed.contains("dictionary stays local"));
-        assert!(mixed.contains("Organize on this Mac"));
-        assert!(mixed.contains("Proofread · Check consent"));
-        assert!(mixed.contains("Translate on request · Cloud · Example"));
-        consent.set_feature_consent(ConsentFeature::ProofreadEn, true, &conn);
-        assert!(summary(&writing, Some(&conn), &consent).contains("Organize, Proofread"));
+        let (org_on, warn_on) =
+            cloud_feature_hint(zh, ConsentFeature::Organize, true, &conn, &consent);
+        assert_eq!(org_on, "将发送本次文字至 Example");
+        assert!(!warn_on);
+
+        let (org_disabled_zh, warn_dis_zh) =
+            cloud_feature_hint(zh, ConsentFeature::Organize, false, &conn, &consent);
+        assert_eq!(org_disabled_zh, "功能已关闭，暂不发送文字");
+        assert!(!warn_dis_zh);
+        let (org_disabled_en, warn_dis_en) =
+            cloud_feature_hint(en, ConsentFeature::Organize, false, &conn, &consent);
+        assert_eq!(org_disabled_en, "Feature off · Not sending text");
+        assert!(!org_disabled_en.contains("Will send"));
+        assert!(!warn_dis_en);
+
         conn.model = "changed".into();
-        assert!(!summary(&writing, Some(&conn), &consent).contains("Cloud"));
+        let (revoked, _) = cloud_feature_hint(en, ConsentFeature::Organize, true, &conn, &consent);
+        assert_eq!(revoked, "Using local rules only");
+
+        conn.kind = ProviderKind::LocalOllama;
         conn.base_url = "http://127.0.0.1:11434/v1".into();
-        assert!(summary(&writing, Some(&conn), &consent).contains("Local · Example"));
+        let local_zh = text_engine_summary(zh, Some(&conn));
+        assert_eq!(local_zh.subtitle, "本机模型 · 不联网");
+        assert_eq!(local_zh.action_label, "切换模型 →");
     }
 
     #[test]
@@ -468,7 +497,7 @@ mod tests {
         assert!(trial_hint(en, MicAccess::NotAsked).contains("Start"));
         assert!(trial_hint(zh, MicAccess::Denied).contains("系统设置"));
         assert!(trial_hint(en, MicAccess::Restricted).contains("administrator"));
-        assert!(trial_hint(en, MicAccess::Unknown).contains("Privacy"));
+        assert!(trial_hint(en, MicAccess::Unknown).contains("Permissions & Privacy"));
         assert_eq!(
             cross_app_hint(zh, Some(true), false),
             "设置快捷键后即可在其他应用输入。"

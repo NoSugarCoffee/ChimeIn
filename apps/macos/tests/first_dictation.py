@@ -65,12 +65,13 @@ def main():
         assert home.count(f'AXStaticText = "v{version}"') == 1
         assert "Privacy and Cloud Consent" not in home
         assert "Milestone" not in home
-        assert "AXButton (Writing tools Off" in home and "Sample transcript" not in home
+        assert "Writing tools" not in home and "Smart Organization Off" not in home and "Sample transcript" not in home
+        assert "Shortcuts & Microphone" in home and "Speech Recognition" in home and "Test & Cross-App" in home
         assert home.index("Hold to speak:") < home.index("Toggle dictation:") < home.index("(Microphone)")
-        assert home.index("(Microphone)") < home.index("(Speech model)") < home.index("AXButton (Writing tools")
+        assert home.index("(Microphone)") < home.index("(Speech model)") < home.index("AXCheckBox (Live Preview)")
         assert "AXCheckBox (Live Preview)" in home
         assert "AXButton (Start Dictation)" not in home
-        assert home.index("AXButton (Writing tools") < home.index("Setup and help") < home.index("Try dictation")
+        assert home.index("AXCheckBox (Live Preview)") < home.index("Test & Cross-App") < home.index("Try dictation")
         assert home.index("Try dictation") < home.index("AXButton (Start)") < home.index("AXButton (Cross-App Setup)")
         assert home.index("AXButton (Start)") < home.index("AXButton (Play Sample)")
         assert "AXButton (Practice)" in home and "AXButton (Finish Setup)" in home
@@ -79,14 +80,26 @@ def main():
         assert initial["onboarding_in_progress"] and not initial["onboarding_completed"]
         assert not any(initial["privacy_consent"].values())
         assert not any(v for v in initial["writing"].values() if isinstance(v, bool))
-        press("Writing tools")
-        writing = wait_for("Smart Organization")["tree_markdown"]
+        press("Smart Organization)")
+        writing = wait_for("Text Engine")["tree_markdown"]
         assert "Local example" not in writing and "Dictionary still applies" not in writing
-        press("Dictation)")
-        wait_for("Play Sample")
-        press("Models)")
-        models_tree = wait_for("On this Mac")["tree_markdown"]
-        assert "Available to download" in models_tree
+        assert "Local rules only" in writing and "AXButton (Add Text Model →)" in writing
+        assert "Formatting & Translation" in writing
+        assert "AXCheckBox (Smart Organization)" in writing
+        assert "AXCheckBox (English Proofreading)" in writing
+        assert "AXCheckBox (Translate on request)" in writing
+        assert 'AXComboBox = "English" (Target language)' in writing
+        assert "AXButton (Configure text model for English Proofreading)" in writing
+        assert "AXButton (Configure text model for Translate on request)" in writing
+        assert "Cloud text consent · Off by default" not in writing
+        assert "AXCheckBox (Cloud consent:" not in writing
+        assert "Audio always stays on this Mac." in writing
+        assert "AXButton (Add Connection)" not in writing
+        press("Add Text Model →)")
+        models_tree = wait_for("Speech Models · On this Mac")["tree_markdown"]
+        assert "Speech Models · Available to download" in models_tree
+        assert "Text Models · BYOK / Ollama" in models_tree
+        assert "AXButton (Add Connection)" in models_tree
         for needle in (
             "Qwen3-ASR 0.6B",
             "Qwen3-ASR 1.7B",
@@ -104,15 +117,20 @@ def main():
         ):
             assert needle in models_tree, f"Missing {needle!r} in Models tab:\n{models_tree}"
         assert "No Live Preview" not in models_tree
-        press("Dictation)")
+        press("Voice Input)")
         wait_for("Play Sample")
         press("Dictionary)")
         wait_for("Add Term")
-        press("Privacy)")
+        press("Permissions & Privacy)")
         privacy = wait_for("Recheck Permissions")["tree_markdown"]
         assert privacy.index("System permissions") < privacy.index("Recheck Permissions")
+        assert "Local-first boundary" in privacy and "Audio stays on this Mac" in privacy
+        assert "Your personal dictionary stays local" in privacy
+        assert "Cloud text authorization overview" in privacy
+        assert "AXButton (Open Smart Organization)" in privacy
+        assert "AXButton (Revoke All Cloud Authorizations)" in privacy
         assert "Temporary content" not in privacy and "Clear Drafts" not in privacy
-        press("Dictation)")
+        press("Voice Input)")
         press("Play Sample)")
         result = wait_for("Sample transcript (60 s)", 30)["tree_markdown"]
         assert "Lisa" in result and "API" in result
