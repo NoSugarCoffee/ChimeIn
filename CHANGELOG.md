@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.13.0
+
+- feat(macos): support importing custom local Rime dictionaries with safe fallback
+- feat(ios): complete 26-key librime Pinyin keyboard UI and voice loop
+- feat(macos): add opt-in live preview streaming for Qwen3-ASR
+
 ## 0.12.0
 
 - feat(ios): add lightweight host model downloads and unified IME bridge foundation
