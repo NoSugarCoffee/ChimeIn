@@ -1,3 +1,7 @@
+// Imported from cjpais/Handy: src-tauri/src/audio_toolkit/audio/utils.rs
+// Copyright (c) 2025 CJ Pais
+// SPDX-License-Identifier: MIT
+
 use anyhow::Result;
 use hound::{WavReader, WavSpec, WavWriter};
 use log::debug;

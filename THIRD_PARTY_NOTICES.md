@@ -7,6 +7,7 @@ ChimeIn incorporates or builds upon the following open-source projects:
 ## Handy (`cjpais/Handy`)
 
 - **Website:** https://github.com/cjpais/Handy
+- **Revision:** `cbde284ecdd9c157a9fea81ee7459b4967f9d840`
 - **License:** MIT License
 - **Copyright:** Copyright (c) 2025 CJ Pais
 - **Used in:** `apps/macos/src/engine_supervisor/`, `apps/macos/src/audio_toolkit/`, `apps/macos/src/memory.rs`, and pinned model catalog metadata in `crates/chimein-core/src/registry.rs`.
@@ -41,4 +42,17 @@ SOFTWARE.
 
 - **Website:** https://github.com/longbridge/nsh
 - **Pinned Version:** `v0.12.0` (`7b4d3a743925613d6b709ed111032741c7f49383`)
-- **Used in:** Native macOS UI & overlay rendering (`apps/macos/vendor/nsh`).
+- **License:** Apache-2.0. Copyright 2026 Longbridge.
+- **Used in:** Native macOS and iOS interfaces.
+
+## macOS resources and dependencies
+
+The bundled `silero.gguf` is Silero VAD v6.2 F32. Its MIT license
+(https://github.com/snakers4/silero-vad/blob/v6.2/LICENSE) is reproduced in
+the Silero VAD section of the transcribe.cpp notices. The sample is synthesized
+with Apple's Tingting voice; open-source licenses do not cover the system voice.
+Speech recognition weights are downloaded separately on macOS.
+
+`Contents/Resources/Notices.txt` includes this notice, the transcribe.cpp
+notices for ggml, miniz and Silero, and license texts for the locked Rust
+dependencies of the app and Inline helper. Identical texts are grouped.

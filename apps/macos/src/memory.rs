@@ -1,3 +1,7 @@
+// Imported from cjpais/Handy: src-tauri/src/memory.rs
+// Copyright (c) 2025 CJ Pais
+// SPDX-License-Identifier: MIT
+
 //! glibc allocator tuning (Linux only).
 //!
 //! Each dictation allocates multi-megabyte transient buffers — the captured

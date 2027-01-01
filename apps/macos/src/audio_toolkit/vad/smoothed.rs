@@ -1,3 +1,7 @@
+// Imported from cjpais/Handy: src-tauri/src/audio_toolkit/vad/smoothed.rs
+// Copyright (c) 2025 CJ Pais
+// SPDX-License-Identifier: MIT
+
 use super::{VadFrame, VadTailReport, VoiceActivityDetector};
 use anyhow::Result;
 use std::collections::VecDeque;

@@ -25,9 +25,9 @@ The [model catalog](crates/chimein-core/src/registry.rs) pins GGUF files from [h
 
 ## Packaging and licenses · 打包与许可
 
-The [macOS build](apps/macos/package.sh) bundles Silero VAD weights and a sample synthesized with Apple’s Tingting voice. It loads speech recognition weights from a local cache or a separate download. The [iPhone development build](apps/ios/package.sh) bundles Qwen weights and assembles `Notices.txt` from the recognition engine and NSH license files.
+The [macOS build](apps/macos/package.sh) bundles Silero VAD weights and a sample synthesized with Apple’s Tingting voice. It loads speech recognition weights from a local cache or a separate download. To read the licenses offline, choose **Show Package Contents** on `ChimeIn.app` and open `Contents/Resources/Notices.txt`. The [iPhone development build](apps/ios/package.sh) includes Qwen weights and their Apache-2.0 terms alongside the library licenses in `Notices.txt`.
 
-macOS 应用包内含 Silero 人声检测权重和用系统语音 Tingting 合成的样音。语音识别模型从本地缓存读取或另行下载。iPhone 开发版内含千问权重，打包脚本会把识别引擎和 NSH 的许可文件汇入 `Notices.txt`。
+macOS 应用包内含 Silero 人声检测权重和用系统语音 Tingting 合成的样音。语音识别模型从本地缓存读取或另行下载。右键点击 `ChimeIn.app`，选择「显示包内容」，打开 `Contents/Resources/Notices.txt` 即可离线查看许可。iPhone 开发版内含千问权重，`Notices.txt` 收录了权重的 Apache-2.0 许可和依赖库的许可。
 
 ChimeIn’s [MIT license](LICENSE) covers its own work. Third-party code and weights retain their respective terms. Before redistributing a build, review its actual contents and include the applicable licenses, copyright notices and attributions. See the [third-party notices](THIRD_PARTY_NOTICES.md) and the [macOS](apps/macos/Cargo.lock) and [iOS](apps/ios/Cargo.lock) dependency versions. Names and marks belong to their respective owners. These credits imply no endorsement and grant no trademark rights.
 

@@ -1,3 +1,7 @@
+// Adapted from cjpais/Handy: src-tauri/src/audio_toolkit/audio/sink/tests.rs
+// Copyright (c) 2025 CJ Pais
+// SPDX-License-Identifier: MIT
+
 use super::{AudioFrameCallback, CaptureSink, CaptureVad, LevelCallback, VadPolicy};
 use crate::audio_toolkit::vad::{VadFrame, VoiceActivityDetector};
 use handy_recorder::{AudioChunk, Sink};

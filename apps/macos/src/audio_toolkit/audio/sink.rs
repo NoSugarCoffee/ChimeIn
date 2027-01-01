@@ -1,3 +1,7 @@
+// Adapted from cjpais/Handy: src-tauri/src/audio_toolkit/audio/sink.rs
+// Copyright (c) 2025 CJ Pais
+// SPDX-License-Identifier: MIT
+
 use std::sync::Arc;
 
 use handy_recorder::{AudioChunk, Sink};

@@ -1,3 +1,7 @@
+// Imported from cjpais/Handy: src-tauri/src/audio_toolkit/audio/visualizer.rs
+// Copyright (c) 2025 CJ Pais
+// SPDX-License-Identifier: MIT
+
 use rustfft::{num_complex::Complex32, Fft, FftPlanner};
 use std::sync::Arc;
 

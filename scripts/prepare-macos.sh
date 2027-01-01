@@ -44,6 +44,8 @@ app="$work/unpacked/ChimeIn.app"
 helper="$app/Contents/Resources/ChimeIn Inline.app"
 release bundle "$app"
 verify_vad "$app/Contents/Resources/silero.gguf"
+cmp apps/macos/out/ChimeIn.app/Contents/Resources/Notices.txt "$app/Contents/Resources/Notices.txt"
+python3 scripts/bundle-notices.py aarch64-apple-darwin "$app/Contents/Resources/Notices.txt" --check
 for item in "$helper" "$app"/Contents/Frameworks/*.dylib "$app"; do
   [[ -e "$item" ]] || continue
   codesign --verify --strict --deep "$item"

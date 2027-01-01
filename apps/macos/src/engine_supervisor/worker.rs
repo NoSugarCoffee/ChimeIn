@@ -1,3 +1,7 @@
+// Imported from cjpais/Handy: src-tauri/src/engine_supervisor/worker.rs
+// Copyright (c) 2025 CJ Pais
+// SPDX-License-Identifier: MIT
+
 //! The worker process: the only place transcribe.cpp native code runs. Owns
 //! the model, session and stream, and serves [`Request`]s until the parent
 //! closes its stdin.

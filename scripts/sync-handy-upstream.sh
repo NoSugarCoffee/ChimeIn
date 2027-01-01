@@ -26,29 +26,53 @@ trap cleanup EXIT
 
 if [[ -d "$SRC/src-tauri/src/engine_supervisor" ]]; then
   HANDY="$SRC"
-  COMMIT="$(git -C "$HANDY" rev-parse HEAD 2>/dev/null || echo "unknown")"
+  COMMIT="local sources"
+  if [[ -e "$HANDY/.git" ]]; then
+    COMMIT="$(git -C "$HANDY" rev-parse HEAD)"
+  fi
 else
   TMP_DIR="$(mktemp -d)"
   git clone --depth 1 https://github.com/cjpais/Handy.git "$TMP_DIR/Handy"
-  git -C "$TMP_DIR/Handy" fetch --depth 1 origin "$SRC" || true
-  git -C "$TMP_DIR/Handy" checkout "$SRC"
+  git -C "$TMP_DIR/Handy" fetch --depth 1 origin "$SRC"
+  git -C "$TMP_DIR/Handy" checkout --detach FETCH_HEAD
   HANDY="$TMP_DIR/Handy"
   COMMIT="$(git -C "$HANDY" rev-parse HEAD)"
 fi
 
 DEST="$ROOT/apps/macos/src"
-mkdir -p "$DEST/engine_supervisor" "$DEST/audio_toolkit/audio" "$DEST/audio_toolkit/vad"
+imports=(
+  memory.rs engine_supervisor/{mod,protocol,worker}.rs
+  audio_toolkit/{constants,cpu_engine}.rs
+  audio_toolkit/vad/{mod,earshot,smoothed}.rs
+  audio_toolkit/audio/{utils,visualizer}.rs
+)
+adaptations=(
+  engine_supervisor/supervisor.rs audio_toolkit/vad/silero.rs
+  audio_toolkit/audio/{sink.rs,sink/tests.rs}
+)
+header() {
+  printf '// %s from cjpais/Handy: src-tauri/src/%s\n' "$1" "$2"
+  printf '// Copyright (c) 2025 CJ Pais\n// SPDX-License-Identifier: MIT\n\n'
+}
 
-cp "$HANDY/src-tauri/src/memory.rs" "$DEST/memory.rs"
-cp "$HANDY/src-tauri/src/engine_supervisor/"*.rs "$DEST/engine_supervisor/"
-cp "$HANDY/src-tauri/src/audio_toolkit/constants.rs" "$DEST/audio_toolkit/"
-cp "$HANDY/src-tauri/src/audio_toolkit/cpu_engine.rs" "$DEST/audio_toolkit/"
-cp "$HANDY/src-tauri/src/audio_toolkit/vad/"*.rs "$DEST/audio_toolkit/vad/"
-cp "$HANDY/src-tauri/src/audio_toolkit/audio/sink.rs" "$DEST/audio_toolkit/audio/"
-cp "$HANDY/src-tauri/src/audio_toolkit/audio/visualizer.rs" "$DEST/audio_toolkit/audio/"
-cp "$HANDY/src-tauri/src/audio_toolkit/audio/utils.rs" "$DEST/audio_toolkit/audio/"
-rm -rf "$DEST/audio_toolkit/audio/sink"
-cp -R "$HANDY/src-tauri/src/audio_toolkit/audio/sink" "$DEST/audio_toolkit/audio/"
+if ! cmp "$HANDY/LICENSE" <(awk '/^```text$/ {copy=1; next} /^```$/ && copy {exit} copy' "$ROOT/THIRD_PARTY_NOTICES.md"); then
+  echo "Handy license differs; review THIRD_PARTY_NOTICES.md before syncing." >&2
+  exit 1
+fi
+for file in "${imports[@]}" "${adaptations[@]}"; do
+  test -s "$HANDY/src-tauri/src/$file"
+done
+# Changes to these modules need a manual port, including the sink's tests.
+for file in "${adaptations[@]}"; do
+  cmp <(header Adapted "$file") <(head -n 4 "$DEST/$file") || {
+    echo "Missing attribution in $file; restore it before syncing." >&2
+    exit 1
+  }
+  echo "Review manually: $file"
+done
+for file in "${imports[@]}"; do
+  { header Imported "$file"; cat "$HANDY/src-tauri/src/$file"; } > "$DEST/$file"
+done
 
 echo "Synced Handy core modules from commit: $COMMIT"
 echo "Remember to update docs/upstream/HANDY_LEDGER.md and run: cargo test --workspace"

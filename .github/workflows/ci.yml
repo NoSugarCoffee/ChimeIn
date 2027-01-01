@@ -87,7 +87,9 @@ jobs:
         run: |
           bash -n scripts/ci-macos-dmg.sh
           bash -n scripts/macos-vad.sh
+          bash -n scripts/prepare-macos.sh
           bash -n apps/macos/package.sh
+          bash -n apps/ios/package.sh
           bash -n apps/macos/test-native.sh
           bash -n apps/macos/toolchain.sh
           bash -n scripts/sync-handy-upstream.sh
@@ -97,6 +99,7 @@ jobs:
         run: |
           python3 scripts/check-verify-skill.py
           python3 -B scripts/test-verify-skill.py -v
+          python3 -B scripts/test-notices.py -v
 
   macos-native:
     name: macOS Native Rust & IMK Helper

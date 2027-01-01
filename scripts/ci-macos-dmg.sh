@@ -56,6 +56,7 @@ verify_image() {
   res="$app/Contents/Resources"
   helper="$res/ChimeIn Inline.app"
   verify_vad "$res/silero.gguf"
+  python3 scripts/bundle-notices.py aarch64-apple-darwin "$res/Notices.txt" --check
   afinfo "$res/sample.wav"
   iconutil -c iconset "$res/ChimeIn.icns" -o "$work/icon.iconset"
   test -s "$work/icon.iconset/icon_512x512@2x.png"
