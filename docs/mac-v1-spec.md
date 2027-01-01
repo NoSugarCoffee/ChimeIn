@@ -67,7 +67,7 @@ ChimeIn ships with complete **Simplified Chinese (`zh-Hans`)** and **English (`e
 
 ### First Use (`F1`)
 
-1. **Resolve local model:** Verify any existing managed `Qwen3-ASR 0.6B` weights locally. If valid, proceed straight to practice; otherwise show exact decimal size, destination path, and a single Download action. Never fetch the optional streaming model implicitly.
+1. **Resolve local model:** Verify existing local weights before prompting for a download. With a ready model, offer practice in Dictation. Otherwise, open Models to choose an installed model or review sizes and start a download. Never fetch the optional streaming model implicitly.
 2. **Practice before permissions:** A bundled sample button exercises local recognition without microphone access. Request microphone permission only on the first live dictation attempt.
 3. **Optional shortcut setup:** Keep Start Dictation available without a binding. Never bind a global shortcut silently or require a specific key layout.
 4. **Explain Accessibility:** Show why Accessibility is required before opening System Settings, and display live recheck status. Denying Accessibility leaves local practice and explicit copy usable.
@@ -78,31 +78,33 @@ ChimeIn ships with complete **Simplified Chinese (`zh-Hans`)** and **English (`e
 | Surface | Visible Behavior | Deliberately Absent |
 |---|---|---|
 | **Menu Bar** | Monochrome **G-M3 B** template icon with status, Start/Stop, available recovery actions, Settings, Language and Quit. | Practice, transcript snippets in the menu bar title, unread counters and repeated success banners. |
-| **Practice Window** | Local scratch editor, bundled sample button, live microphone meter, active shortcut pill, and Settings link. | Automatic delivery to previously focused external apps. |
-| **Recovery** | Explicitly opened from the menu bar, showing separate entries for `latest_failed` (5 min) and `latest_succeeded` (60 s), each with independent Copy and Dismiss actions. | Blocking modal dialogs, auto-reinsertion, disk history, or silent clipboard takeover. |
+| **Practice Window** | Open Practice from setup or Dictation Help for a local scratch editor, shortcut guidance, Try Sample, Finish and Cancel. | Automatic delivery to previously focused external apps. |
+| **Recovery** | Dictation and the menu bar offer separate Copy and Dismiss actions for `latest_failed` (5 min) and `latest_succeeded` (60 s). | Blocking modal dialogs, auto-reinsertion, disk history, or silent clipboard takeover. |
 | **Floating Capsule** | Single non-activating Material 3 Expressive pill (Light or Dark adaptive). Never duplicates text when inline caret preview is active. | Provider marketing, token counts, persistent checkmarks, or "Done" popups. |
 
 <a id="settings"></a>
 
 ### Settings Architecture (Aligned with `DESIGN.md` §6.2)
 
-First dictation works immediately without opening Settings. When opened, the **Dictation** home page pairs ChimeIn's model-agnostic identity with calm everyday simplicity:
+The sidebar keeps all five pages available. Each page has a title and grouped rows. The footer shows only the app version.
 
-| Section | Milestone 1 Default State | Behavior When Opened |
-|---|---|---|
-| **Speech and writing** | Current local model and effective writing route in separate rows, with shortcuts and microphone above them. | Switch installed speech models directly or open Models for an explicit download. Optional Writing opens Writing with Smart Organization first. Return to Dictation to see the updated route. |
-| **Shortcuts** | Unbound (`Set shortcut…`) | Select a keycap or Set toggle shortcut… to record and preview a gesture inline. Release to save or use the adjacent clear action. |
-| **Microphone** | System default (resolved device name) | Select an input device, check live RMS level on demand, or return to System default; surfaces disconnected devices clearly. |
-| **Live Preview** | Off | Explains the streaming accuracy trade-off and exact download size (`~751 MB`) before enabling. Hidden in builds compiled without streaming support. |
+| Page | Controls and behavior |
+|---|---|
+| **Dictation** | Start or finish dictation from the header. Show available drafts, results and original text above the settings. **Input** has separate Hold to speak and Toggle dictation keycaps, both initially unbound (`Set shortcut…`). The Microphone menu lists available devices and initially follows System default. **Recognition and writing** shows the Speech model menu, Live Preview switch and Writing tools row. **Setup and help** offers Cross-App Setup and Dictation Help. |
+| **Writing** | Smart Organization, English Proofreading and Translate on request have independent switches. Choose the target language under Translate to. Add a connection or use its Manage… menu to select, stop using, edit, test or delete it. A check marks the active connection. |
+| **Dictionary** | Toggle Developer terms under Built-in terms. Add or remove personal terms, review aliases and preview imports before adding new terms. |
+| **Models** | Each panel starts with the model name, purpose, size, license, Live Preview support and mixed-language test result. Use Model selects an installed model; a check marks the active one. The lower row shows installation status and download controls. Only managed copies can be removed. |
+| **Privacy** | **Audio and dictionary** explains what stays on the Mac and which text authorized tools receive. **Cloud text consent** defaults off for each feature and applies only to the active destination. Without a cloud connection, the switches are disabled and the page explains why. **System permissions** shows Microphone and Accessibility status, links to macOS settings and a Recheck Permissions action beside the heading. |
 
-A persistent read-only trust line states **"Audio stays on this Mac"** next to an always-reachable **Privacy** destination showing live OS permission status, local processing verification, temporary retention rules, and one-click draft purge.
+The Speech model menu lists installed models followed by **Compare and Download Models…**, which opens Models without starting a download. Live Preview defaults off. Its description explains Nemotron’s accuracy trade-off; if the model is missing, the switch opens Models for an explicit download. The Writing tools row shows the effective processing route and opens Writing.
 
 <a id="shortcuts"></a>
 
 ### Shortcut Setup & Editing
 
+- **Editing:** Select either keycap to record a shortcut inline. Use Clear beside a saved shortcut to remove that binding.
 - **Hold to speak:** Accepts a side-specific solo modifier (`250 ms` initial arming delay so normal typing/Shift-capitalization and chords cancel cleanly), an OS-exposed function key, or modifier + non-modifier chord.
-- **Hands-free toggle:** Independent optional binding; press once to start, press again to stop (key repeat ignored). Cannot duplicate the hold binding.
+- **Toggle dictation:** Independent optional hands-free binding; press once to start, press again to stop (key repeat ignored). Cannot duplicate the hold binding.
 - **Cancel (`Esc`):** Always cancels active capture, pending transcription, or shortcut recording (without altering saved bindings).
 - **Validation & Safety:** Rejects unmodified text keys, Return, Esc, internal duplicates, and known reserved system shortcuts. The recorder also rejects Shift-only text chords. Select a keycap again to check the gesture without audio. Press previews it, release saves it atomically while idle, and Esc or focus loss cancels. Inline feedback explains that other apps may use the same shortcut. Failed saves retain both active bindings. On hardware without Fn events, choose another key.
 
@@ -250,8 +252,8 @@ Rewriting Nemotron previews with Qwen finals altered confirmed prefixes in `15 /
 
 Milestone 1 defines the interfaces for these capabilities. Milestone 1.1 adds text processing and personalization.
 
-- **Local-First & Opt-In BYOK (`#local-first`):** Audio never leaves the device. In Milestone 1.1, `TextProcessor` unlocks a local LLM adapter plus user-configured BYOK providers (OpenAI-compatible / Anthropic) stored in Keychain. Supplying or testing a key in `Connections` (`#connections`) never enables transmission; `Privacy` enforces independent, default-off per-feature consent tokens. Local failures fall back to raw transcript—never silently escalate to cloud.
-- **Smart Organization & Explicit Translation (`#smart-organization`):** Smart Organization cleans filler, honors mid-sentence self-corrections, and formats genuine enumerations without turning name lists into bullets or altering negation. Explicit translation activates only on an unambiguous trigger (candidate: trailing `"翻译一下"`) using the raw transcript directly, never inferred from mixed speech. Always preserves original text for recovery.
+- **Local-First & Opt-In BYOK (`#local-first`):** Audio never leaves the device. In Milestone 1.1, `TextProcessor` supports local LLMs and user-configured BYOK providers (OpenAI-compatible / Anthropic). Keys live in Keychain. Adding or testing a connection under **Writing → Connections** does not authorize sending dictated text; **Privacy** enforces independent, default-off per-feature consent tokens. Local failures fall back to raw transcript—never silently escalate to cloud.
+- **Smart Organization & Explicit Translation (`#smart-organization`):** Smart Organization cleans filler, honors mid-sentence self-corrections, and formats genuine enumerations without turning name lists into bullets or altering negation. **Translate on request** requires an unambiguous “翻译一下” or “translate this” at the end of the utterance. It uses the raw transcript, never infers a request from mixed speech and preserves the original for recovery.
 - **Personal Dictionary (Milestone 1.1):** Apply personal spellings and optional developer terms locally to final transcripts. Recognition and live previews remain unchanged. Preview UTF-8 imports before committing new terms. Authorized writing requests may contain corrected text and never attach the vocabulary.
 - **Mobile Input (`F9`, Later):** Native iOS Keyboard Extension + Companion App and Android `InputMethodService` validating "type → dictate → edit" on physical hardware before extracting shared code ([ADR-0004](adr/0004-contracts-first-no-premature-cross-platform-sdk.md)).
 
@@ -274,7 +276,7 @@ Milestone 1 defines the interfaces for these capabilities. Milestone 1.1 adds te
 | Mobile handoff & sync isolation | **F9** | `M120` | Later |
 
 ### `F1` · First Use & Model Acquisition
-Verify managed or compatible local Qwen weights before prompting for download; never silently fetch Nemotron. Provide bundled-audio practice before asking for microphone or Accessibility permissions. Display transferred bytes, total decimal size, progress, Cancel, and Retry; atomic rename after digest verification ensures canceled or corrupt downloads never break an existing working model. On stale macOS Accessibility toggles, display the running bundle path, Recheck action, and System Settings shortcut.
+Verify managed or compatible local Qwen weights before prompting for download; never silently fetch Nemotron. Provide bundled-audio practice before asking for microphone or Accessibility permissions. Display transferred and total decimal MB, progress, Cancel, and Retry Download; atomic rename after digest verification ensures canceled or corrupt downloads never break an existing working model. If Accessibility status appears stale, use Open Accessibility and Recheck Permissions in Privacy.
 
 ### `F2` · Activation & Shortcut Ownership
 Suspend live triggers while the shortcut recorder is open. Record side-specific solo modifiers (`250 ms` arming delay), OS function keys, or chords; verify press/release visually without opening the microphone. Save atomically; `Esc` or blur preserves prior bindings. Capture target snapshot at arming and recheck at audio start; ignore stale releases and allow a new hold to interrupt a closing capsule immediately.
@@ -286,7 +288,7 @@ One active session owns the floating capsule on the display containing the activ
 Show menu bar copy guidance only when the final did not reach the host. When a write may have landed, ask the user to check the original field before pasting. The original transcript of a processed result shares its slot's generation and deadline. Lock or Quit purges both slots and pending results without altering the system clipboard.
 
 ### `F5` · Daily Surfaces, Settings & Privacy
-Menu bar click opens a lightweight menu without forcing the main window open. Closing Settings or Practice hides the window while keeping hotkeys and recovery active; explicit Quit tears down capture and worker processes. Settings shows shortcuts, microphone, local recognition, Live Preview and writing as rows, plus a persistent Privacy link. Practice belongs to setup and Dictation Help. Disconnecting a microphone mid-session stops safely and surfaces the fallback device before the next recording.
+Menu bar click opens a lightweight menu without forcing the main window open. Closing Settings or Practice hides the window while keeping hotkeys and recovery active; explicit Quit tears down capture and worker processes. Privacy is available from the Settings sidebar on every page. Practice belongs to setup and Dictation Help. Disconnecting a microphone mid-session stops safely and surfaces the fallback device before the next recording.
 
 ### `F6` · Material 3 Expressive Presentation & Accessibility
 Follow [DESIGN.md](../DESIGN.md) semantic Light & Dark tokens, WCAG AA contrast (`≥4.5:1` body, `≥3:1` controls), `zh-Hans`/`en` system-locale switching, full keyboard tab order, and VoiceOver announcements (announce session start, failure, completion, or recovery once—never per-frame or per-token chatter). Honor OS Reduce Motion and dynamic text scaling across long device names, shortcut labels, and permission guidance.

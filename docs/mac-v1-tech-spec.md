@@ -40,7 +40,11 @@ ChimeIn/
             ├── bin/inline.rs            # InputMethodKit server and input controller
             ├── text.rs                  # AppKit text adapter
             ├── wire.rs                  # Unix socket framing and peer checks
-            ├── main.rs                  # Worker entrypoint, CLI probes, NSH App Shell (M3 Dictation/Models/Privacy)
+            ├── main.rs                  # Worker entrypoint, CLI probes, NSH settings window and navigation
+            ├── settings.rs              # Shared page, group, row and control components
+            ├── shortcut_ui.rs           # Hold and toggle shortcut recorders
+            ├── dictionary_ui.rs         # Built-in terms, personal terms and import preview
+            ├── models.rs                # Installed speech model picker and model catalog
             ├── hud.rs                   # Material 3 Expressive Light/Dark Floating Capsule + unit tests
             ├── theme.rs                 # DESIGN.md Light/Dark semantic color tokens
             ├── capture.rs               # TranscribeCppBatch/Stream adapters, Silero VAD, 5s silence, 50s/60s cap
@@ -169,11 +173,14 @@ Strictly implements [DESIGN.md](../DESIGN.md) with zero `NSGlassEffectView` / Li
   - Finishing holds compact width for `160 ms` (`DELAY = 0.16`), then spring-morphs (`~240 ms`) to `154 × 34 pt` with cobalt/sky spinner and localized label (`正在转写…` / `Transcribing…`).
   - Quiet `~350 ms` exit with zero success checkmark; `Reduce Motion` disables travel/expansion and uses crisp static updates.
   - Non-blocking notices use amber tint (`#b45309` / `#fbbf24`) for `DraftOnly` / `CheckTarget` / `DurationLimit`.
-- **Main Window Navigation (`main.rs`):**
-  - Top bar with **ChimeIn** title + segmented switcher (**Dictation**, **Models**, **Privacy**).
-  - **Dictation:** A scrollable list presents shortcuts, microphone, local speech, Live Preview and writing. Show available recovery actions above these rows. Only new profiles with no preferences, dictionary or connections start the inline guide. Persist `onboarding_in_progress` only while pending, including across incidental model saves. Finish Setup atomically saves `onboarding_completed: true` and removes the pending marker. Legacy profiles with no marker stay in daily mode regardless of their old completion bit. Dictation Help expands for this visit only.
-  - **Models:** Pinned Milestone 1 catalog cards with MB size, license, local origin (`Managed` / `Shared Cache` / `Not installed`), active badge, async Download with live progress + Cancel + SHA-256 verification, and Delete (managed files only).
-  - **Privacy:** `"Audio stays on this Mac"` trust badge, live Microphone & Accessibility status + Recheck + System Settings links, retention policy, and one-click Purge Drafts.
+- **Settings window (`main.rs`, `settings.rs`):** A persistent sidebar selects one of five scrollable pages. Each uses a title, at most one primary action and groups of rows in flat panels. The footer shows only the version.
+  - **Dictation:** Show Start Dictation or Finish in the header and available recovery actions above the settings. Give each shortcut its own keycap row. Refresh input devices when the Microphone menu opens. List installed speech models followed by Compare and Download Models…, which opens Models without starting a transfer. Follow with Live Preview and a Writing tools row showing the effective route.
+  - **Writing:** Bind separate switches to Smart Organization, English Proofreading and Translate on request. Place the Translate to menu below translation. Mark the active connection with a check and put Use or Stop Using, Edit…, Test and Delete in each connection’s Manage… menu. Render key status from cached state, not a Keychain query.
+  - **Dictionary:** Separate the Developer terms switch from personal entries. Show aliases or casing-only status and Remove for each entry. Preview import rows by status and commit only new terms.
+  - **Models:** Use one panel per pinned model. The first row shows the name, purpose, decimal MB, license, Live Preview support, mixed-language result and active check or activation action. The second shows installation or transfer status and file actions. Support progress, cancellation, SHA-256 verification and retry. Offer Remove only for managed copies.
+  - **Privacy:** Explain local audio and dictionary processing. Bind each cloud text consent switch to its feature and active destination, defaulting to off. Disable the switches and explain why for missing or loopback destinations. Offer Revoke All. In System permissions, show Microphone and Accessibility status with links to their macOS settings. Recheck Permissions beside the group heading refreshes both and displays feedback.
+
+**Dictation setup:** Only new profiles with no preferences, dictionary or connections start the inline guide. Persist `onboarding_in_progress` only while pending, including across incidental model saves. Finish Setup atomically saves `onboarding_completed: true` and removes the pending marker. Legacy profiles with no marker stay in daily mode regardless of their old completion bit. Dictation Help expands for this visit only. Setup and Help offer Try Sample and Practice when a model is ready.
 
 ---
 
