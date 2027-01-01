@@ -157,8 +157,8 @@ Maintain two independent in-memory slots—zero disk transcript history—each c
 |---|---|---|
 | New hold, `Esc` cancel, silence, mic error | Prior `latest_failed` and its timer remain intact; recording starts immediately. | Never blocks with a modal or "clear draft first" prompt. |
 | Verified write (`Verified`) | Updates `latest_succeeded` (60 s); leaves any prior `latest_failed` untouched. | Quiet capsule exit. |
-| Unwritten final (`TargetLost`) | Replaces `latest_failed` immediately with a fresh 5-minute timer. | Non-blocking `"Not inserted · Draft saved"` notice + menu bar slot. |
-| Unconfirmed write (`Uncertain`) | Replaces `latest_failed` and flags as uncertain. | `"Check original field"`—never retries through a second route. |
+| Unwritten final (`TargetLost`) | Replaces `latest_failed` immediately with a fresh 5-minute timer. | `Not inserted · Copy draft from menu bar (5 min)`. Dictation and the menu bar show the rejection reason. |
+| Unconfirmed write (`Uncertain`) | Replaces `latest_failed` and flags as uncertain. | `Unconfirmed · Check original field before pasting`. Never retry through a second route. |
 | Explicit Copy / Dismiss | Copies only the chosen slot; failed copy retains the slot. Dismiss clears only that slot. | `"Copied"` only after verified clipboard write. |
 | Expiry, Screen Lock, or Quit | Expiry checks matching generation only; Lock and Quit immediately purge both slots and cancel work. | Never mutates host text or clears the user's system clipboard. |
 
@@ -280,7 +280,7 @@ Suspend live triggers while the shortcut recorder is open. Record side-specific 
 One active session owns the floating capsule on the display containing the active editor (fallback: pointer display) above the safe bottom inset, without stealing keyboard focus. Never animate wave bars before audio frames arrive (`4 s` readiness error if audio fails to start). Exit silently after `5 s` of initial silence; warn at `50 s`; stop to draft-only at `60 s`. Hold compact width for `160 ms` post-release before expanding to Finishing; show cancellable explanation at `3 s`; expire write permit at `5 s`.
 
 ### `F4` · Recovery & Failure Ownership
-Select user copy strictly from `DeliveryReceipt`: `"Not inserted · Draft saved"` for `TargetLost` (no host write occurred) vs. `"Check original field"` for `Uncertain` (write may have landed—never offer automatic retry). Keep `latest_failed` (5 min) and `latest_succeeded` (60 s) generation-scoped and completely non-blocking. Lock or Quit immediately purges both slots and scratch state without altering the system clipboard.
+Show menu bar copy guidance only when the final did not reach the host. When a write may have landed, ask the user to check the original field before pasting. The original transcript of a processed result shares its slot's generation and deadline. Lock or Quit purges both slots and pending results without altering the system clipboard.
 
 ### `F5` · Daily Surfaces, Settings & Privacy
 Menu bar click opens a lightweight menu without forcing the main window open. Closing Settings or Practice hides the window while keeping hotkeys and recovery active; explicit Quit tears down capture and worker processes. Settings exposes top Model Routing Cards (`Speech (ASR)` active + `Text (LLM)` passthrough notice), Shortcuts, Microphone, optional Live Preview, and the permanent Privacy link. Disconnecting a microphone mid-session stops safely and surfaces the fallback device before the next recording.

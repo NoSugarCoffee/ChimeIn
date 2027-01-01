@@ -142,7 +142,11 @@ pub fn blocked() -> bool {
         || (trusted()
             && front()
                 .and_then(|p| element(&application(p.processIdentifier()), "AXFocusedUIElement"))
-                .is_some_and(|e| protected(&e) == Ok(true)))
+                .is_some_and(|e| {
+                    protected(&e) == Ok(true)
+                        || string(&e, "AXRole").ok().flatten().as_deref()
+                            == Some("AXSecureTextField")
+                }))
 }
 
 fn web(field: &AXUIElement) -> bool {

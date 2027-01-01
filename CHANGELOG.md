@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## 0.5.0
+
+- feat(ios): insert short-lived dictation candidates with a custom keyboard
+- fix(macos): show the app version in settings
+- feat(macos): record dictation shortcuts inline on release
+- fix(macos): enable live preview only after a streaming model loads
+- feat(ios): add offline iphone dictation with editable transcripts
+- fix(macos): preserve delivery during verified hold shortcut repeats
+
 ## 0.4.0
 
 - feat(dictionary): add local developer terms and reviewed imports without sharing vocabulary

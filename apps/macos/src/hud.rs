@@ -52,6 +52,7 @@ pub enum Phase {
     Done,
     Cancelled,
     Failed,
+    TimedOut,
     SilentExit,
     Copied,
     CopyFailed,
@@ -71,8 +72,9 @@ impl Phase {
             Self::CopyFailed => s.copy_failed(),
             Self::Protected => s.protected_input(),
             Self::NeedsAccess => s.needs_accessibility(),
-            Self::CheckTarget => s.check_original_field(),
-            Self::DraftOnly => s.not_inserted_draft(),
+            Self::CheckTarget => s.check_before_pasting(),
+            Self::DraftOnly => s.copy_draft_hint(),
+            Self::TimedOut => s.timeout_no_final(),
             Self::DurationWarning => s.warning_10s(),
             Self::DurationCapped => s.duration_cap_draft(),
             Self::SilentExit => s.no_speech(),
@@ -94,6 +96,7 @@ impl Phase {
             Self::Done => (if has_caption { HOLD } else { 0.0 }, SHRINK),
             Self::Copied => (1.25, 0.30),
             Self::SilentExit => (1.10, 0.28),
+            Self::CheckTarget | Self::DraftOnly => (3.5, 0.34),
             _ => (2.10, 0.34),
         }
     }
@@ -862,12 +865,46 @@ mod tests {
                 texts(&b.paint(0.5).finish()),
                 [Phase::DraftOnly.notice(locale).unwrap()]
             );
-            assert!(b.expired(3.0));
+            assert!(!b.expired(3.0));
+            assert!(b.expired(4.0));
         }
 
         let mut rm = Band::new(true, false, Locale::ZhHans, Some(Overlay::Live));
         rm.revise(0.2, caption(&"字".repeat(56), "API"));
         assert_eq!(rm.scroll(0.2), rm.caption.offset);
+    }
+
+    #[test]
+    fn recovery_notices_point_to_copy_only_when_nothing_was_written() {
+        for (locale, copy, check, timeout) in [
+            (
+                Locale::En,
+                "Copy draft from menu bar (5 min)",
+                "Check original field before pasting",
+                "Timed out",
+            ),
+            (
+                Locale::ZhHans,
+                "5 分钟内从菜单栏复制草稿",
+                "粘贴前请先核对原输入框",
+                "处理超时",
+            ),
+        ] {
+            for (phase, hint) in [
+                (Phase::DraftOnly, copy),
+                (Phase::CheckTarget, check),
+                (Phase::TimedOut, timeout),
+            ] {
+                let mut band = Band::new(false, false, locale, Some(Overlay::Wave));
+                band.transition(0., phase);
+                let frame = band.paint(0.5).finish();
+                let labels = texts(&frame);
+                assert_eq!(labels.len(), 1);
+                assert!(labels[0].contains(hint));
+                assert_eq!(labels[0].contains(copy), phase == Phase::DraftOnly);
+                assert_ne!(labels[0], Strings::new(locale).mic_unavailable());
+            }
+        }
     }
 
     #[test]
