@@ -68,6 +68,15 @@ pub struct ImeActions {
     pub mode_changed: Option<TypingMode>,
     /// Set when a keydown interrupted an active voice lease; caller must cancel the lease.
     pub cancel_voice: bool,
+    /// Candidate commit that may count toward a local typing habit.
+    pub habit: Option<CommitHabit>,
+}
+
+/// Aggregate Inline selection. The shell stores counts only when the field is not secure.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CommitHabit {
+    pub spelling: String,
+    pub displaced: String,
 }
 
 /// Single-owner coordinator over a [`TypingEngine`] and voice dictation leases.
@@ -187,8 +196,10 @@ impl<E: TypingEngine> InlineSession<E> {
             return ImeActions::default();
         };
 
+        let before = self.composing.clone();
         let outcome = self.engine.process_key(key);
-        self.outcome_to_actions(outcome, true)
+        let actions = self.outcome_to_actions(outcome, true);
+        Self::with_habit(actions, before.as_ref())
     }
 
     /// Fallback handler for IMK clients invoking `inputText:client:` directly.
@@ -227,8 +238,10 @@ impl<E: TypingEngine> InlineSession<E> {
         let Some(key) = key else {
             return ImeActions::default();
         };
+        let before = self.composing.clone();
         let outcome = self.engine.process_key(key);
-        self.outcome_to_actions(outcome, true)
+        let actions = self.outcome_to_actions(outcome, true);
+        Self::with_habit(actions, before.as_ref())
     }
 
     /// Selects a candidate on the current page (e.g. via mouse click on the candidate panel).
@@ -236,8 +249,10 @@ impl<E: TypingEngine> InlineSession<E> {
         if self.voice_active || self.composing.is_none() {
             return ImeActions::default();
         }
+        let before = self.composing.clone();
         let outcome = self.engine.select_candidate(index);
-        self.outcome_to_actions(outcome, true)
+        let actions = self.outcome_to_actions(outcome, true);
+        Self::with_habit(actions, before.as_ref())
     }
 
     /// Flips candidate page forward (`next = true`) or backward (`next = false`).
@@ -315,6 +330,25 @@ impl<E: TypingEngine> InlineSession<E> {
         } else {
             ImeActions::default()
         }
+    }
+
+    fn with_habit(mut actions: ImeActions, before: Option<&CompositionState>) -> ImeActions {
+        let Some(spelling) = actions.commit_text.as_deref() else {
+            return actions;
+        };
+        let Some(state) = before else {
+            return actions;
+        };
+        let Some(first) = state.candidates.first() else {
+            return actions;
+        };
+        if spelling != first.text {
+            actions.habit = Some(CommitHabit {
+                spelling: spelling.to_owned(),
+                displaced: first.text.clone(),
+            });
+        }
+        actions
     }
 
     fn outcome_to_actions(&mut self, outcome: TypingOutcome, consume_handled: bool) -> ImeActions {

@@ -698,6 +698,18 @@ fn apply_actions(mtm: MainThreadMarker, client: Option<&AnyObject>, actions: Ime
             client_insert_text(client, text);
         }
     }
+    if let Some(habit) = actions.habit.as_ref() {
+        let secure = secure_input();
+        if !chimein_core::typing_habit::ignore_secure_commit(secure) {
+            let _ = chimein_core::typing_habit::record_inline_commit(
+                &chimein_core::typing_habit::InlineCommit {
+                    spelling: habit.spelling.clone(),
+                    displaced: habit.displaced.clone(),
+                    secure,
+                },
+            );
+        }
+    }
 
     match actions.marked {
         Some(MarkedUpdate::Clear) => {

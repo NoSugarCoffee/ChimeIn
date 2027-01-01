@@ -748,6 +748,17 @@ fn surface() -> impl IntoElement {
                 Message::SelectTab(t) => {
                     if t == NavTab::Dictionary {
                         dictionary.refresh_rime_status();
+                        if let Some(path) = learn_path.as_deref() {
+                            if let Ok(next) = EditLearningStore::load(path) {
+                                learn = next;
+                                dictionary.reload_suggestions(&learn);
+                            }
+                        }
+                        if let Some(path) = dict_path.as_deref() {
+                            if let Ok(next) = PersonalDictionary::load(path) {
+                                dict = next;
+                            }
+                        }
                     }
                     select_tab(t);
                 }

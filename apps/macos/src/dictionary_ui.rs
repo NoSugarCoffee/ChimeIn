@@ -531,7 +531,7 @@ impl Panel {
             let learn_title = s.pick("听写后自动学习改字", "Learn from post-dictation edits");
             let learn_hint = s.pick(
                 "仅在本机内存中短时比对刚插入的文字。自动跳过密码框，绝不上传。确认前不会写入词典。",
-                "Compares only the recent insertion in local memory. Password fields are skipped and nothing is uploaded. Nothing enters the dictionary until you add it.",
+                "Compares only the recent insertion in local memory. Repeated ChimeIn Inline choices can join the same list. Password fields are skipped and nothing is uploaded. Nothing enters the dictionary until you add it.",
             );
             content = content.child(group(
                 pal,
@@ -564,10 +564,12 @@ impl Panel {
                 ),
             ));
             for e in entries.into_iter().skip(index * PAGE).take(PAGE) {
-                let aliases = if e.aliases.is_empty() {
+                let mut forms = e.aliases.clone();
+                forms.extend(e.voice_aliases.iter().cloned());
+                let aliases = if forms.is_empty() {
                     s.pick("仅校正大小写", "Casing only").to_owned()
                 } else {
-                    format!("{} {}", s.pick("别名：", "Aliases:"), e.aliases.join(", "))
+                    format!("{} {}", s.pick("别名：", "Aliases:"), forms.join(", "))
                 };
                 let id = e.id;
                 rows = rows.child(divider(pal)).child(row(

@@ -13,6 +13,7 @@ pub mod settings;
 pub mod spacing;
 pub mod streaming;
 pub mod typing;
+pub mod typing_habit;
 pub mod writing;
 
 use anyhow::{Context, Result};

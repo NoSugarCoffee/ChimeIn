@@ -3,6 +3,32 @@ use chimein_core::session::SessionEngine;
 use std::sync::atomic::Ordering;
 
 #[test]
+fn accepted_habit_keeps_the_corrected_spelling_in_organization() {
+    let mut dict = PersonalDictionary::default();
+    dict.learn_voice_alias(
+        "ChimeIn",
+        "吃没",
+        chimein_core::dictionary::EntrySource::TypingHabit,
+        3,
+    )
+    .unwrap();
+    let writing = WritingConfig {
+        smart_organization: true,
+        ..Default::default()
+    };
+    let result = run_v11_pipeline(
+        "吃没",
+        &writing,
+        false,
+        &dict,
+        None,
+        &PrivacyConsent::default(),
+        |_| panic!("unexpected key request"),
+    );
+    assert_eq!(result.final_text, "ChimeIn");
+}
+
+#[test]
 fn switching_the_pack_changes_only_the_final_submission() {
     let mut dict = PersonalDictionary::default();
     let raw = "用克劳德代码和claudecode，保留 Google Cloud Code。";

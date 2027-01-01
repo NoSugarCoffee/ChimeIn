@@ -18,42 +18,73 @@ pub const MAX_ALIASES: usize = 16;
 pub const MAX_CHARS: usize = 128;
 pub const DEVELOPER_TSV: &str = include_str!("dictionary/developer.tsv");
 
+/// Where a personal term came from. Older `dictionary.json` files omit the field.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EntrySource {
+    #[default]
+    Manual,
+    VoiceEdit,
+    TypingHabit,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DictionaryEntry {
     pub id: String,
     pub preferred: String,
+    /// Shared spellings used by dictation replacement and pinyin ranking.
     pub aliases: Vec<String>,
+    #[serde(default)]
+    pub source: EntrySource,
+    #[serde(default)]
+    pub use_count: u32,
+    /// Mishearing forms. Dictation may replace them. Pinyin ranking ignores them.
+    #[serde(default)]
+    pub voice_aliases: Vec<String>,
 }
 
 impl DictionaryEntry {
     fn forms(&self) -> impl Iterator<Item = &str> {
+        std::iter::once(self.preferred.as_str())
+            .chain(self.aliases.iter().map(String::as_str))
+            .chain(self.voice_aliases.iter().map(String::as_str))
+    }
+
+    /// Forms that may boost or inject a pinyin candidate.
+    pub fn ranking_forms(&self) -> impl Iterator<Item = &str> {
         std::iter::once(self.preferred.as_str()).chain(self.aliases.iter().map(String::as_str))
     }
 
     fn checked(id: String, preferred: String, aliases: Vec<String>) -> Result<Self> {
+        Self::checked_with(id, preferred, aliases, Vec::new(), EntrySource::Manual, 0)
+    }
+
+    fn checked_with(
+        id: String,
+        preferred: String,
+        aliases: Vec<String>,
+        voice_aliases: Vec<String>,
+        source: EntrySource,
+        use_count: u32,
+    ) -> Result<Self> {
         let preferred = preferred.trim().to_owned();
         ensure!(!preferred.is_empty() && !id.is_empty(), "Empty term or ID");
         let mut seen = HashSet::new();
-        let mut clean = Vec::new();
-        for a in &aliases {
-            let a = a.trim();
-            if a.is_empty() || a == preferred {
-                continue;
-            }
-            ensure!(seen.insert(a.to_lowercase()), "Duplicate alias");
-            ensure!(
-                !preferred.eq_ignore_ascii_case("Claude Code")
-                    || !matches!(a.to_ascii_lowercase().as_str(), "cloud code" | "cloudcode"),
-                "Ambiguous cloud product"
-            );
-            clean.push(a.to_owned());
-        }
+        let clean = clean_aliases(&preferred, &aliases, &mut seen)?;
+        let voice = clean_aliases(&preferred, &voice_aliases, &mut seen)?;
         let entry = Self {
             id,
             preferred,
             aliases: clean,
+            source,
+            use_count,
+            voice_aliases: voice,
         };
         ensure!(entry.aliases.len() <= MAX_ALIASES, "Too many aliases");
+        ensure!(
+            entry.voice_aliases.len() <= MAX_ALIASES,
+            "Too many voice aliases"
+        );
         ensure!(
             entry
                 .forms()
@@ -62,6 +93,28 @@ impl DictionaryEntry {
         );
         Ok(entry)
     }
+}
+
+fn clean_aliases(
+    preferred: &str,
+    aliases: &[String],
+    seen: &mut HashSet<String>,
+) -> Result<Vec<String>> {
+    let mut clean = Vec::new();
+    for a in aliases {
+        let a = a.trim();
+        if a.is_empty() || a == preferred {
+            continue;
+        }
+        ensure!(seen.insert(a.to_lowercase()), "Duplicate alias");
+        ensure!(
+            !preferred.eq_ignore_ascii_case("Claude Code")
+                || !matches!(a.to_ascii_lowercase().as_str(), "cloud code" | "cloudcode"),
+            "Ambiguous cloud product"
+        );
+        clean.push(a.to_owned());
+    }
+    Ok(clean)
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -89,6 +142,10 @@ impl PersonalDictionary {
             ensure!(
                 !e.id.is_empty() && ids.insert(&e.id) && !e.preferred.trim().is_empty(),
                 "Invalid entry"
+            );
+            ensure!(
+                e.aliases.len() <= MAX_ALIASES && e.voice_aliases.len() <= MAX_ALIASES,
+                "Too many aliases"
             );
             let keys: HashSet<_> = e.forms().map(str::to_lowercase).collect();
             ensure!(
@@ -136,11 +193,128 @@ impl PersonalDictionary {
             }
         }
         if let Some(pos) = self.entries.iter().position(|e| e.id == entry.id) {
-            self.entries[pos] = entry;
+            let previous = &self.entries[pos];
+            let mut entry = entry;
+            entry.source = previous.source;
+            entry.use_count = previous.use_count;
+            entry.voice_aliases = previous.voice_aliases.clone();
+            let rebuilt = DictionaryEntry::checked_with(
+                entry.id,
+                entry.preferred,
+                entry.aliases,
+                entry.voice_aliases,
+                entry.source,
+                entry.use_count,
+            )?;
+            self.entries[pos] = rebuilt;
         } else {
             ensure!(self.entries.len() < MAX_ENTRIES, "Dictionary full");
             self.entries.push(entry);
         }
+        Ok(())
+    }
+
+    /// Record one local use of a preferred spelling. Missing terms are ignored.
+    pub fn record_use(&mut self, preferred: &str) -> bool {
+        let Some(entry) = self
+            .entries
+            .iter_mut()
+            .find(|entry| entry.preferred.eq_ignore_ascii_case(preferred))
+        else {
+            return false;
+        };
+        entry.use_count = entry.use_count.saturating_add(1);
+        true
+    }
+
+    /// Add a dictation-only mishearing alias and raise the local use count.
+    pub fn learn_voice_alias(
+        &mut self,
+        preferred: &str,
+        voice_alias: &str,
+        source: EntrySource,
+        use_count: u32,
+    ) -> Result<()> {
+        let preferred = preferred.trim();
+        let voice_alias = voice_alias.trim();
+        ensure!(!preferred.is_empty(), "Empty term");
+        if let Some(entry) = self.entries.iter().find(|entry| {
+            entry.preferred.eq_ignore_ascii_case(preferred)
+                || entry
+                    .aliases
+                    .iter()
+                    .chain(entry.voice_aliases.iter())
+                    .any(|alias| alias.eq_ignore_ascii_case(preferred))
+        }) {
+            let id = entry.id.clone();
+            let kept_preferred = entry.preferred.clone();
+            let aliases = entry.aliases.clone();
+            let mut voice_aliases = entry.voice_aliases.clone();
+            let kept_source = entry.source;
+            let kept_count = entry.use_count.max(use_count);
+            if !voice_alias.is_empty()
+                && !kept_preferred.eq_ignore_ascii_case(voice_alias)
+                && !aliases
+                    .iter()
+                    .chain(voice_aliases.iter())
+                    .any(|alias| alias.eq_ignore_ascii_case(voice_alias))
+            {
+                voice_aliases.push(voice_alias.to_owned());
+            }
+            let rebuilt = DictionaryEntry::checked_with(
+                id.clone(),
+                kept_preferred,
+                aliases,
+                voice_aliases,
+                kept_source,
+                kept_count,
+            )?;
+            let keys: HashSet<_> = rebuilt.forms().map(str::to_lowercase).collect();
+            for existing in self.entries.iter().filter(|entry| entry.id != id) {
+                if existing
+                    .forms()
+                    .any(|form| keys.contains(&form.to_lowercase()))
+                {
+                    bail!("Term or alias in use");
+                }
+            }
+            let pos = self
+                .entries
+                .iter()
+                .position(|entry| entry.id == id)
+                .expect("entry id");
+            self.entries[pos] = rebuilt;
+            return Ok(());
+        }
+        let id = (1..)
+            .map(|n| format!("personal-{n}"))
+            .find(|id| !self.entries.iter().any(|entry| &entry.id == id))
+            .unwrap();
+        let voice_aliases = if voice_alias.is_empty() || voice_alias.eq_ignore_ascii_case(preferred)
+        {
+            Vec::new()
+        } else {
+            vec![voice_alias.to_owned()]
+        };
+        let entry = DictionaryEntry::checked_with(
+            id,
+            preferred.to_owned(),
+            Vec::new(),
+            voice_aliases,
+            source,
+            use_count.max(1),
+        )?;
+        let keys: HashSet<_> = entry.forms().map(str::to_lowercase).collect();
+        for existing in &self.entries {
+            if existing
+                .forms()
+                .any(|form| keys.contains(&form.to_lowercase()))
+            {
+                bail!("Term or alias in use");
+            }
+        }
+        ensure!(self.entries.len() < MAX_ENTRIES, "Dictionary full");
+        self.entries.push(entry);
         Ok(())
     }
 
@@ -324,5 +498,35 @@ mod tests {
         dict.save_atomic(&path).unwrap();
         let loaded = PersonalDictionary::load(&path).unwrap();
         assert_eq!(loaded, dict);
+    }
+
+    #[test]
+    fn voice_alias_corrects_dictation_without_becoming_a_standard_alias() {
+        let mut dict = PersonalDictionary::default();
+        dict.learn_voice_alias("Cursor", "科瑟", EntrySource::VoiceEdit, 1)
+            .unwrap();
+        let entry = &dict.entries[0];
+        assert_eq!(entry.source, EntrySource::VoiceEdit);
+        assert_eq!(entry.use_count, 1);
+        assert!(entry.aliases.is_empty());
+        assert_eq!(dict.apply("科瑟"), "Cursor");
+        let raw = serde_json::to_value(&dict).unwrap();
+        assert_eq!(raw["entries"][0]["source"], "voice_edit");
+    }
+
+    #[test]
+    fn older_dictionary_json_loads_as_manual_entries() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("dictionary.json");
+        std::fs::write(
+            &path,
+            r#"{"entries":[{"id":"1","preferred":"Cursor","aliases":["科瑟"]}],"developer_enabled":false}"#,
+        )
+        .unwrap();
+        let dict = PersonalDictionary::load(&path).unwrap();
+        assert_eq!(dict.entries[0].source, EntrySource::Manual);
+        assert_eq!(dict.entries[0].use_count, 0);
+        assert!(dict.entries[0].voice_aliases.is_empty());
+        assert_eq!(dict.apply("科瑟"), "Cursor");
     }
 }

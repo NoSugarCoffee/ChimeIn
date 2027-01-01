@@ -3,7 +3,7 @@
 //! Callers pass only the original insertion and the later text of that same
 //! span. This module never stores surrounding field text.
 
-use crate::dictionary::PersonalDictionary;
+use crate::dictionary::{EntrySource, PersonalDictionary};
 use anyhow::{ensure, Result};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -22,12 +22,23 @@ pub const MAX_ENGLISH_WORDS: usize = 4;
 pub const MAX_COMPARE_CHARS: usize = 512;
 const ANCHOR_CHARS: usize = 16;
 
+/// Origin of a pending suggestion. Older queues omit the field and stay voice edits.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SuggestionKind {
+    #[default]
+    VoiceEdit,
+    TypingHabit,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EditSuggestion {
     pub wrong: String,
     pub right: String,
     pub seen_count: u32,
     pub updated_at: i64,
+    #[serde(default)]
+    pub source: SuggestionKind,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -100,6 +111,7 @@ impl EditLearningStore {
                 right,
                 seen_count: 1,
                 updated_at: now,
+                source: SuggestionKind::VoiceEdit,
             });
             changed = true;
         }
@@ -123,13 +135,19 @@ impl EditLearningStore {
         let wrong = wrong.trim();
         let right = right.trim();
         ensure!(!wrong.is_empty() && !right.is_empty(), "Empty correction");
-        ensure!(
-            self.pending
-                .iter()
-                .any(|item| item.wrong == wrong && item.right == right),
-            "Suggestion is not pending"
-        );
-        merge_into_dictionary(dictionary, wrong, right)?;
+        let Some(pending) = self
+            .pending
+            .iter()
+            .find(|item| item.wrong == wrong && item.right == right)
+        else {
+            anyhow::bail!("Suggestion is not pending");
+        };
+        let source = match pending.source {
+            SuggestionKind::VoiceEdit => EntrySource::VoiceEdit,
+            SuggestionKind::TypingHabit => EntrySource::TypingHabit,
+        };
+        let use_count = pending.seen_count;
+        merge_into_dictionary(dictionary, wrong, right, source, use_count)?;
         self.pending
             .retain(|item| !(item.wrong == wrong && item.right == right));
         Ok(())
@@ -169,6 +187,49 @@ impl EditLearningStore {
         self.dismissed
             .iter()
             .any(|item| item.wrong == wrong && item.right == right)
+    }
+
+    /// Queue a typing-habit pair on the same review list as post-dictation edits.
+    pub fn enqueue_habit(
+        &mut self,
+        wrong: &str,
+        right: &str,
+        seen_count: u32,
+        dictionary: &PersonalDictionary,
+    ) -> bool {
+        let wrong = wrong.trim();
+        let right = right.trim();
+        if !keep_pair(wrong, right)
+            || self.is_dismissed(wrong, right)
+            || already_effective(dictionary, wrong, right)
+        {
+            return false;
+        }
+        let now = now_secs();
+        if let Some(existing) = self
+            .pending
+            .iter_mut()
+            .find(|item| item.wrong == wrong && item.right == right)
+        {
+            existing.seen_count = existing.seen_count.max(seen_count);
+            existing.updated_at = now;
+            existing.source = SuggestionKind::TypingHabit;
+        } else {
+            self.pending.push(EditSuggestion {
+                wrong: wrong.to_owned(),
+                right: right.to_owned(),
+                seen_count,
+                updated_at: now,
+                source: SuggestionKind::TypingHabit,
+            });
+        }
+        self.pending.sort_by(|a, b| {
+            b.updated_at
+                .cmp(&a.updated_at)
+                .then(b.seen_count.cmp(&a.seen_count))
+        });
+        self.bound();
+        true
     }
 
     fn bound(&mut self) {
@@ -308,37 +369,10 @@ fn merge_into_dictionary(
     dictionary: &mut PersonalDictionary,
     wrong: &str,
     right: &str,
+    source: EntrySource,
+    use_count: u32,
 ) -> Result<()> {
-    if let Some(entry) = dictionary.entries.iter().find(|entry| {
-        entry.preferred.eq_ignore_ascii_case(right)
-            || entry
-                .aliases
-                .iter()
-                .any(|alias| alias.eq_ignore_ascii_case(right))
-    }) {
-        let id = entry.id.clone();
-        let preferred = entry.preferred.clone();
-        let mut aliases = entry.aliases.clone();
-        if !preferred.eq_ignore_ascii_case(wrong)
-            && !aliases
-                .iter()
-                .any(|alias| alias.eq_ignore_ascii_case(wrong))
-        {
-            aliases.push(wrong.to_owned());
-        }
-        dictionary.upsert(id, preferred, aliases)?;
-        return Ok(());
-    }
-    let id = (1..)
-        .map(|n| format!("personal-{n}"))
-        .find(|id| !dictionary.entries.iter().any(|entry| &entry.id == id))
-        .unwrap();
-    let aliases = if wrong.eq_ignore_ascii_case(right) {
-        Vec::new()
-    } else {
-        vec![wrong.to_owned()]
-    };
-    dictionary.upsert(id, right.to_owned(), aliases)
+    dictionary.learn_voice_alias(right, wrong, source, use_count)
 }
 
 fn is_continuation(original: &str, edited: &str) -> bool {
@@ -796,7 +830,8 @@ mod tests {
             .iter()
             .find(|entry| entry.preferred == "ChimeIn")
             .unwrap();
-        assert!(entry.aliases.iter().any(|alias| alias == "查米"));
+        assert!(entry.voice_aliases.iter().any(|alias| alias == "查米"));
+        assert!(!entry.aliases.iter().any(|alias| alias == "查米"));
     }
 
     #[test]
