@@ -8,6 +8,7 @@ mod llm;
 mod mac;
 #[allow(dead_code)]
 mod memory;
+mod permissions;
 mod theme;
 
 use capture::{Action, Event, Input, LoadedEngine};
@@ -34,6 +35,7 @@ use nsh_core::{
     element::desktop::{main_window, window as app_window},
     prelude::*,
 };
+use permissions::{MicAccess, PermissionCheck, Permissions};
 use std::{
     collections::{HashMap, HashSet},
     process::{Command, Stdio},
@@ -162,6 +164,7 @@ enum Message {
     DownloadFinished(String, Result<(), String>),
     DeleteManagedModel(String),
     RecheckPermissions,
+    ExpirePermissionCheck(u64),
     PurgeAllDrafts,
     SelectTab(NavTab),
     ShowMainWindow,
@@ -499,8 +502,7 @@ fn surface() -> impl IntoElement {
     let success_text = signal(Option::<(u64, String)>::None);
     let original_raw_text = signal(Option::<String>::None);
     let download_state = signal(Option::<(String, u64, u64)>::None);
-    let ax_ok = signal(mac::ax::trusted());
-    let mic_ok = signal(mac::mic_permission(false));
+    let check = signal(PermissionCheck::new(Permissions::read()));
 
     let (tx, mut rx) = unbounded_channel();
     UI.set(tx).ok();
@@ -578,8 +580,16 @@ fn surface() -> impl IntoElement {
                     mic_label.set(resolve_mic_label(&prefs, &mics, is_zh));
                 }
                 Message::RecheckPermissions => {
-                    ax_ok.set(mac::ax::trusted());
-                    mic_ok.set(mac::mic_permission(false));
+                    let mut next = check.get_untracked();
+                    let generation = next.recheck(Permissions::read);
+                    check.set(next);
+                    schedule(
+                        Duration::from_secs(6),
+                        Message::ExpirePermissionCheck(generation),
+                    );
+                }
+                Message::ExpirePermissionCheck(generation) => {
+                    check.update(|state| state.expire(generation));
                 }
                 Message::PurgeAllDrafts => {
                     recovery.purge_all();
@@ -1030,12 +1040,12 @@ fn surface() -> impl IntoElement {
                     status.set(s.protected_input().into());
                 }
                 Message::Key(Key::NeedsAccess) if !running => {
-                    ax_ok.set(false);
+                    check.update(|state| state.set_ax(false));
                     hud.phase(Phase::NeedsAccess, dark_now);
                     status.set(s.needs_accessibility().into());
                 }
                 Message::Key(Key::MicGranted) => {
-                    mic_ok.set(1);
+                    check.update(|state| state.set_mic(MicAccess::Granted));
                     status.set(
                         s.pick(
                             "已获得麦克风权限，请再次触发听写",
@@ -1045,7 +1055,7 @@ fn surface() -> impl IntoElement {
                     );
                 }
                 Message::Key(Key::MicDenied) => {
-                    mic_ok.set(-1);
+                    check.update(|state| state.set_mic(MicAccess::Denied));
                     status.set(s.mic_unavailable().into());
                 }
                 Message::ExpireSlot(kind, gen) => {
@@ -1250,24 +1260,22 @@ fn surface() -> impl IntoElement {
                     let practice_sample = matches!(msg, Message::PracticeSample);
                     demo = practice_sample || matches!(msg, Message::Demo);
                     if !demo {
-                        match mac::mic_permission(true) {
-                            0 => {
-                                mic_ok.set(0);
+                        let access = mac::mic_permission(true);
+                        check.update(|state| state.set_mic(access));
+                        match access {
+                            MicAccess::NotAsked => {
                                 status.set(
                                     s.pick("等待麦克风授权…", "Waiting for microphone permission…")
                                         .into(),
                                 );
                                 continue;
                             }
-                            -1 => {
-                                mic_ok.set(-1);
+                            MicAccess::Denied | MicAccess::Restricted | MicAccess::Unknown => {
                                 status.set(s.mic_unavailable().into());
                                 hud.phase(Phase::Failed, dark_now);
                                 continue;
                             }
-                            _ => {
-                                mic_ok.set(1);
-                            }
+                            MicAccess::Granted => {}
                         }
                     }
                     let Some(new_id) = session.begin() else {
@@ -2938,14 +2946,51 @@ fn surface() -> impl IntoElement {
                             view()
                                 .flex_row()
                                 .items_center()
+                                .gap_3()
+                                .child(
+                                    text(s.pick("系统权限", "System Permissions"))
+                                        .text_size(px(13.5))
+                                        .font_weight(FontWeight::BOLD)
+                                        .text_color(rgb(pal.text_primary)),
+                                )
+                                .child(
+                                    text(move || check.get().notice(s))
+                                        .flex_1()
+                                        .accessibility_live_region(|| nsh_core::LiveRegion::Polite)
+                                        .text_size(px(12.0))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(move || rgb(if check.get().permissions.granted() {
+                                            pal.accent_primary
+                                        } else {
+                                            pal.status_recovery
+                                        })),
+                                )
+                                .child(
+                                    button()
+                                        .on_press(|| send(Message::RecheckPermissions))
+                                        .px_3()
+                                        .py_1()
+                                        .rounded_full()
+                                        .border_1()
+                                        .border_color(rgb(pal.border_card))
+                                        .bg(rgb(pal.surface_card_elevated))
+                                        .active(|style| style.bg(rgb(pal.accent_tonal)))
+                                        .focus_visible(|style| style.border_color(rgb(pal.accent_primary)))
+                                        .child(
+                                            text(s.pick("重新检查", "Recheck"))
+                                                .text_size(px(12.0))
+                                                .text_color(rgb(pal.text_primary)),
+                                        ),
+                                ),
+                        )
+                        .child(
+                            view()
+                                .flex_row()
+                                .items_center()
                                 .justify_between()
                                 .child(
                                     text(move || {
-                                        let st = match mic_ok.get() {
-                                            1 => s.pick("已授权", "Granted"),
-                                            0 => s.pick("未询问", "Not asked"),
-                                            _ => s.pick("未授权", "Denied"),
-                                        };
+                                        let st = check.get().permissions.mic.label(s);
                                         format!("{}: {st}", s.pick("麦克风权限", "Microphone Access"))
                                     })
                                     .text_size(px(13.0))
@@ -2972,10 +3017,10 @@ fn surface() -> impl IntoElement {
                                 .justify_between()
                                 .child(
                                     text(move || {
-                                        let st = if ax_ok.get() {
-                                            s.pick("已开启", "Granted")
-                                        } else {
-                                            s.pick("未开启", "Not granted")
+                                        let st = match check.get().permissions.ax {
+                                            Some(true) => s.pick("已开启", "Granted"),
+                                            Some(false) => s.pick("未开启", "Not granted"),
+                                            None => s.pick("未知", "Unknown"),
                                         };
                                         format!("{}: {st}", s.pick("辅助功能权限", "Accessibility Access"))
                                     })
@@ -2983,34 +3028,16 @@ fn surface() -> impl IntoElement {
                                     .text_color(rgb(pal.text_primary)),
                                 )
                                 .child(
-                                    view()
-                                        .flex_row()
-                                        .gap_2()
+                                    button()
+                                        .on_press(|| mac::settings(mac::Pane::Accessibility))
+                                        .px_3()
+                                        .py_1()
+                                        .rounded_full()
+                                        .bg(rgb(pal.accent_tonal))
                                         .child(
-                                            button()
-                                                .on_press(|| send(Message::RecheckPermissions))
-                                                .px_3()
-                                                .py_1()
-                                                .rounded_full()
-                                                .bg(rgb(pal.surface_card_elevated))
-                                                .child(
-                                                    text(s.pick("重新检查", "Recheck"))
-                                                        .text_size(px(12.0))
-                                                        .text_color(rgb(pal.text_primary)),
-                                                ),
-                                        )
-                                        .child(
-                                            button()
-                                                .on_press(|| mac::settings(mac::Pane::Accessibility))
-                                                .px_3()
-                                                .py_1()
-                                                .rounded_full()
-                                                .bg(rgb(pal.accent_tonal))
-                                                .child(
-                                                    text(s.pick("打开辅助功能", "Open Accessibility"))
-                                                        .text_size(px(12.0))
-                                                        .text_color(rgb(pal.accent_on_tonal)),
-                                                ),
+                                            text(s.pick("打开辅助功能", "Open Accessibility"))
+                                                .text_size(px(12.0))
+                                                .text_color(rgb(pal.accent_on_tonal)),
                                         ),
                                 ),
                         )
