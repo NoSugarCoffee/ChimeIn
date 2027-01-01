@@ -6,6 +6,7 @@ publish = false
 
 [package.metadata.chimein]
 build = 2
+through = "434f6c8f030839f6792756e9bede692364aced8e"
 
 [[bin]]
 name = "chimein"
