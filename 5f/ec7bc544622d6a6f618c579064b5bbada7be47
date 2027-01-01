@@ -1,0 +1,19 @@
+apps/ios/README.md
+  s_e28630477ae525::t_ebeb2e3e6593c6 24,26-28,34,64-65,103
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "5fec7bc544622d6a6f618c579064b5bbada7be47",
+  "prompts": {},
+  "sessions": {
+    "s_e28630477ae525": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2cfc7-9a0f-7da0-9cee-bfbfcc5a1fb1",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "NoSugarCoffee <25247325+NoSugarCoffee@users.noreply.github.com>"
+    }
+  }
+}
