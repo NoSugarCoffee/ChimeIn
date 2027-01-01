@@ -470,6 +470,44 @@ fn symlinked_managed_overlay_falls_back_to_bundled_dictionary() {
     assert_eq!(state.candidates[0].text, "你好");
 }
 
+#[cfg(unix)]
+#[test]
+fn rollback_does_not_follow_a_symlinked_overlay_parent() {
+    use std::os::unix::fs::symlink;
+
+    let tmp = TempDir::new().unwrap();
+    let shared = resolve_shared_data_dir(None).unwrap();
+    let config = UserDictionaryConfig::for_app_data_dir(shared, tmp.path());
+    let source = tmp.path().join("user_custom.dict.yaml");
+    fs::write(&source, custom_dict()).unwrap();
+    import_user_dictionary(&config, &source).unwrap();
+
+    let nested_dict =
+        "---\nname: nested_payload\nversion: \"0.1\"\nsort: by_weight\n...\n你好\tni hao\t1000\n";
+    let outside = tmp.path().join("outside-nested");
+    fs::create_dir(&outside).unwrap();
+    fs::write(outside.join("payload.dict.yaml"), nested_dict).unwrap();
+    fs::create_dir_all(&config.user_data_dir).unwrap();
+    symlink(&outside, config.user_data_dir.join("nested")).unwrap();
+
+    let pack = tmp.path().join("pack");
+    fs::create_dir(&pack).unwrap();
+    fs::create_dir(pack.join("nested")).unwrap();
+    fs::write(pack.join("nested").join("payload.dict.yaml"), nested_dict).unwrap();
+
+    assert!(import_user_dictionary(&config, &pack).is_err());
+    assert_eq!(
+        fs::read_to_string(outside.join("payload.dict.yaml")).unwrap(),
+        nested_dict
+    );
+    assert_eq!(
+        current_status(&config),
+        PinyinDictionaryStatus::Custom {
+            display_name: "user_custom".into()
+        }
+    );
+}
+
 #[test]
 fn valid_replacement_repairs_a_corrupt_prior_manifest() {
     let tmp = TempDir::new().unwrap();

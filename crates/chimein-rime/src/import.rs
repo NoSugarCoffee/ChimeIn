@@ -207,10 +207,21 @@ fn copy_file(source: &Path, dest: &Path) -> Result<()> {
     let mut output = options
         .open(dest)
         .with_context(|| format!("failed to copy {} -> {}", source.display(), dest.display()))?;
-    output
-        .write_all(&bytes)
-        .with_context(|| format!("failed to copy {} -> {}", source.display(), dest.display()))?;
+    if let Err(err) = output.write_all(&bytes) {
+        drop(output);
+        discard_partial_overlay(dest);
+        return Err(err)
+            .with_context(|| format!("failed to copy {} -> {}", source.display(), dest.display()));
+    }
     Ok(())
+}
+
+fn discard_partial_overlay(dest: &Path) {
+    if let Ok(meta) = fs::symlink_metadata(dest) {
+        if meta.is_file() && !meta.file_type().is_symlink() {
+            let _ = fs::remove_file(dest);
+        }
+    }
 }
 
 fn remove_dir_if_exists(path: &Path) -> Result<()> {
@@ -385,7 +396,11 @@ fn remove_failed_import_overlays(
         if !is_safe_relative_path(Path::new(relative)) {
             bail!("import manifest contains an unsafe overlay path");
         }
-        let dest = config.user_data_dir.join(relative);
+        let dest = match overlay_path_for_removal(&config.user_data_dir, Path::new(relative)) {
+            Ok(dest) => dest,
+            // A symlinked ancestor would make stat/remove follow outside user_data_dir.
+            Err(_) => continue,
+        };
         match fs::symlink_metadata(&dest) {
             // A symlink or directory blocked activation before this import wrote
             // the overlay. Leave that pre-existing path alone and keep rolling back.
@@ -956,6 +971,15 @@ mod tests {
             err.contains("过大") || err.contains("too large") || err.contains("File too large"),
             "unexpected error: {err}"
         );
+        assert!(!dest.exists());
+    }
+
+    #[test]
+    fn discard_partial_overlay_removes_a_truncated_regular_file() {
+        let tmp = TempDir::new().unwrap();
+        let dest = tmp.path().join("partial.dict.yaml");
+        fs::write(&dest, "truncated").unwrap();
+        discard_partial_overlay(&dest);
         assert!(!dest.exists());
     }
 }
