@@ -2207,7 +2207,7 @@ fn surface() -> impl IntoElement {
                                 ),
                         ),
                 )
-                .child(models::browse(s, pal))
+                .child(when(move || ready.get(), move || models::browse(s, pal)))
                 .child(
                     view()
                         .flex_row()

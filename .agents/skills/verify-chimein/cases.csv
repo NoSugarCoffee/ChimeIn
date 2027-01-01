@@ -29,7 +29,7 @@ U027,dictation-record,M68,Ready,Start Try Sample and press Finish after three se
 U028,dictation-record,M68,Ready,Press Cancel during Try Sample with a prior result,"Cancelled, no new result, prior entry intact and next sample starts"
 U029,dictation-record,M110,Delayed,Click Cancel on the main panel during Transcribing before submission,"Cancelled, delayed callback creates no result or write"
 U030,dictation-record,M110,Delayed,Click Cancel after host dispatch and before receipt,"Verifying or pending receipt, no rollback claim and no second attempt"
-U031,dictation-record,M54,Missing,Inspect Start and press Download Speech Model before any installation,"Start disabled, no Try Sample, Models opens with no transfer or permission prompt"
+U031,dictation-record,M54,Missing,Inspect Start and press Download Speech Model before any installation,"Start disabled, no Try Sample or Compare & Download More Models link, Models opens with no transfer or permission prompt"
 U032,dictation-record,M68,Delayed,Press Finish again during finalization,"Transcribing control disabled, one final at most"
 U033,dictation-record,M88,Playing,"Attempt Practice during playback, repeat in Missing fixture",Disabled each time and no practice window
 U034,dictation-record,M88,Playing,Press Speech while playing,"Disabled, unchanged model and no new load"

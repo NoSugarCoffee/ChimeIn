@@ -11,7 +11,7 @@ Models lets a user inspect the pinned local speech models (`Qwen3-ASR 0.6B` and 
 
 ## How to get to it (user POV)
 
-- Choose `Models` in the left navigation rail or `Compare & Download More Models →` below the speech row in Dictation. Neither starts a transfer.
+- Choose `Models` in the left navigation rail. In Dictation, use `Download Speech Model` before the first installation or `Compare & Download More Models →` below the speech row once a model is ready. These open the catalog without starting a transfer.
 - Choose `Use Model` on a non-active model card to switch engines, or `Download` / `Redownload` to manage copies. Only managed copies offer `Remove`.
 - Run `ChimeIn --check-catalog` in a terminal to verify exact SHA-256 digests.
 
