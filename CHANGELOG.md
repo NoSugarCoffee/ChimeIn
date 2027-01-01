@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 0.11.0
+
+- feat(core): expand built-in IT and developer terminology dictionary
+- feat(macos): reorganize settings navigation with inline consent
+- feat(core): add local auto-spacing between Chinese, English, and numbers
+- feat(core): add TypingEngine contract and librime Apache-2.0 backend
+- feat(macos): support key-combination dictation shortcuts
+
 ## 0.10.0
 
 - fix(macos): eliminate flicker when switching settings tabs
