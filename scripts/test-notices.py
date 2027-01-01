@@ -183,7 +183,15 @@ class Notices(unittest.TestCase):
             "6245ecd81789d113a600fa0e4f5f503e6d1b4f425860f6047dc945560dfcf13c",
         )
         dict_notices = dict(NOTICES["DICTIONARY_NOTICES"])
-        self.assertIn(lic, dict_notices.values())
+        approved = {
+            "@cspell/dict-software-terms 5.4.16 (MIT, commit 00bbcc0b9370bfca6fbacf899ab7e8bc4ab18e9f)": lic,
+        }
+        self.assertEqual(dict_notices, approved)
+        self.assertEqual(set(dict_notices.values()), {lic})
+        license_text = lic.read_text(encoding="utf-8")
+        self.assertIn("The MIT License (MIT)", license_text)
+        for forbidden in ("GPL", "LGPL", "CC-BY-NC", "NonCommercial"):
+            self.assertNotIn(forbidden, license_text)
 
         notices = (ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
         self.assertIn("Copyright (c) 2017-2025 Street Side Software", notices)

@@ -346,8 +346,8 @@ D008,dict-import,M117,Dictionary,Repeat D007 and press Cancel inside the preview
 D009,dict-import,M117,Dictionary,Repeat D007 then confirm Import new terms and restart,"Only One with alias First added, no invalid or conflicting row, pack state unchanged"
 D010,dict-import,M117,Dictionary,After D009 reimport the same file,"No new terms and disabled confirmation button, Cancel leaves file unchanged"
 D011,dict-import,M117,Dictionary,Select UTF-8 terms.txt containing Cedar and Pine on separate lines and confirm,Two independent new spellings with no aliases
-D012,dict-import,M117,Dictionary,"Preview bundled developer.tsv on a clean profile, use Next through last page then Previous","281 new terms, page boundaries correct and no duplicates or disk changes"
-D013,dict-import,M117,Dictionary,"Confirm the forty-term preview, use Next and Previous on personal list and remove a second-page entry","Only selected ID disappears after restart, pagination remains valid"
+D012,dict-import,M117,Dictionary,"Preview bundled developer.tsv on a clean profile, use Next through last page then Previous","277 new terms, page boundaries correct and no duplicates or disk changes"
+D013,dict-import,M117,Dictionary,"Confirm the 277-term preview, use Next and Previous on personal list and remove a second-page entry","Only selected ID disappears after restart, pagination remains valid"
 D014,dict-import,M117,Dictionary,"Choose invalid UTF-8, a file above 1 MiB and 2001 lines separately","Each rejected with feedback, saved dictionary unchanged"
 D015,dict-import,M117,Guest,Change guest dictionary after preview and confirm import,"No overwrite of newer contents, conflict reported"
 D016,dict-import,M118,Remote,"Import CanaryTerm with CanaryAlias from CanaryFile.txt, enable pack and translation, revoke all then authorize only translation and dictate unrelated explicit source","Only authorized corrected source in request, no aliases, glossary or file path. Stub shows canary false"

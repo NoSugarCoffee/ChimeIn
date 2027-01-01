@@ -20,7 +20,7 @@ Milestone 1.1 activates ChimeIn's `TextProcessor` seam ([architecture.md §3.4](
 ## 2. Core Modules (`crates/chimein-core`)
 
 ### 2.1 `dictionary.rs` — `PersonalDictionary` (`M117`)
-In **Dictionary**, choose **Enable** under **Developer terms** to apply the bundled [281 spellings and 155 aliases](../crates/chimein-core/src/dictionary/developer.tsv). **Disable** leaves personal entries untouched. Both new and existing profiles start with the pack off. A personal spelling or alias that collides with a preset suppresses that preset. For example, `ClaudeCode` and `克劳德代码` become `Claude Code`, while `Google Cloud Code` stays intact. Review case-sensitive paths such as `/api` before using the pack for code.
+In **Dictionary**, choose **Enable** under **Developer terms** to apply the bundled [277 spellings and 155 aliases](../crates/chimein-core/src/dictionary/developer.tsv). **Disable** leaves personal entries untouched. Both new and existing profiles start with the pack off. A personal spelling or alias that collides with a preset suppresses that preset. For example, `ClaudeCode` and `克劳德代码` become `Claude Code`, while `Google Cloud Code` stays intact. Review case-sensitive paths such as `/api` before using the pack for code.
 
 **Import…** accepts UTF-8 text with one term per line or two tab-separated columns, preferred spelling and optional comma-separated aliases. Both comma styles work. The `preferred` and `aliases` header is optional. The preview marks every nonblank row. An identical spelling with no new aliases is a duplicate. Existing personal forms and earlier valid rows win conflicts. Invalid rows, duplicates and conflicts are skipped. **Import new terms** commits all new rows together. **Cancel** discards the preview.
 

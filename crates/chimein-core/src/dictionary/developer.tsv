@@ -42,7 +42,6 @@ LangSmith
 LlamaIndex	Llama Index
 LM Studio	LMStudio
 Dify
-Metal
 GGUF
 MLX
 ONNX
@@ -69,7 +68,6 @@ Tokio
 Axum
 Serde
 Tauri
-Swift
 SwiftUI	Swift UI
 Objective-C	Objective C, ObjC
 TypeScript	Type Script, 泰普斯克里普特
@@ -77,9 +75,7 @@ JavaScript	Java Script
 Python
 Golang	Go Lang
 Kotlin
-Java
 C++
-React
 React.js	ReactJS, React JS
 React Native	ReactNative
 Next.js	NextJS, Next JS
