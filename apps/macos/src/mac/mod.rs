@@ -1,6 +1,7 @@
 pub mod ax;
 pub mod delivery;
 pub mod dialogs;
+pub mod edit_learn;
 pub mod keychain;
 pub mod menu;
 pub mod practice;
@@ -135,7 +136,7 @@ pub fn dark() -> bool {
 }
 fn refresh(m: MainThreadMarker) {
     let app = NSApplication::sharedApplication(m);
-    if let Some(forced) = std::env::var("CHIMEIN_APPEARANCE").ok() {
+    if let Ok(forced) = std::env::var("CHIMEIN_APPEARANCE") {
         let name = match forced.as_str() {
             "dark" => Some(unsafe { NSAppearanceNameDarkAqua }),
             "light" => Some(unsafe { NSAppearanceNameAqua }),
@@ -174,7 +175,10 @@ pub fn setup(icon: PathBuf, strings: crate::Strings, choice: Option<crate::Local
                 Observer::new(
                     workspace,
                     NSWorkspaceDidActivateApplicationNotification,
-                    |_| shortcuts::on_focus_change(),
+                    |_| {
+                        shortcuts::on_focus_change();
+                        edit_learn::on_focus_change();
+                    },
                 ),
                 Observer::new(
                     local.clone(),

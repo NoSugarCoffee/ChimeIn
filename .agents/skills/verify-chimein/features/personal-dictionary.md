@@ -1,6 +1,6 @@
 # Personal dictionary
 
-Personal dictionary lets a user add preferred spellings (names, product terms, acronyms) with optional aliases so dictation output normalizes casing and replaces misheard aliases strictly on word boundaries without corrupting unrelated longer words. The same Dictionary page also lets the user import a local Rime Pinyin dictionary or restore the bundled Apache-2.0 slim dictionary.
+Personal dictionary lets a user add preferred spellings (names, product terms, acronyms) with optional aliases so dictation output normalizes casing and replaces misheard aliases strictly on word boundaries without corrupting unrelated longer words. The same Dictionary page also lets the user import a local Rime Pinyin dictionary or restore the bundled Apache-2.0 slim dictionary, and review corrections suggested from local post-dictation edits before they enter the dictionary.
 
 ## Sub-features
 
@@ -14,6 +14,10 @@ Personal dictionary lets a user add preferred spellings (names, product terms, a
 - `dict-rime-status` shows the active Pinyin typing dictionary and keeps `Restore default` disabled while the bundled Apache-2.0 slim dictionary is active.
 - `dict-rime-import` validates a local `.dict.yaml`, `.schema.yaml`, or Rime directory, stores it under `CHIMEIN_DATA_DIR/rime/user/`, and reports success or a bilingual failure without replacing the bundled dictionary files.
 - `dict-rime-restore` clears a successful user import and returns to the bundled Apache-2.0 slim dictionary.
+- `dict-edit-learn-switch` shows `Learn from post-dictation edits` on by default, persists the off state, and keeps older profiles that omit the key enabled.
+- `dict-edit-learn-review` shows `Suggested from edits` only when pending pairs exist, and hides that group when the queue is empty.
+- `dict-edit-learn-accept` adds a suggested pair to `dictionary.json` and removes it from `edit_suggestions.json`.
+- `dict-edit-learn-dismiss` dismisses one pair or clears the queue and suppresses those pairs while they remain in the retained dismissal history of 200 pairs.
 
 ## How to get to it (user POV)
 
@@ -23,6 +27,7 @@ Personal dictionary lets a user add preferred spellings (names, product terms, a
 - Toggle `AXCheckBox (Developer terms)` under `Built-in terms`.
 - Choose `Import…`, select UTF-8 text or TSV, review each page and choose `Cancel` or `Import new terms`.
 - At the bottom of the Dictionary page, read **Pinyin Typing Dictionary**, choose `Import Rime dictionary…` to pick a local `.dict.yaml` or `.schema.yaml` file or directory, or choose `Restore default` after a custom import.
+- Toggle `AXCheckBox (Learn from post-dictation edits)`. When suggestions exist, choose `Add`, `Dismiss`, or `Clear suggestions`.
 
 ## Driving it with verify-chimein & cua-driver
 
@@ -42,6 +47,8 @@ Preconditions:
 
 - **Import a local Rime dictionary.** Write a tiny dictionary to `"$RUN_DIR/user_custom.dict.yaml"` with header `name: user_custom` and entries `你好	ni hao` plus `赛博铁头	sai bo tie tou`. Choose `Import Rime dictionary…` and select that file. Expect a success notice, status `Custom Rime dictionary · user_custom`, enabled `Restore default`, files under `"$RUN_DIR/data/rime/user/"`, and no change to the bundled `pinyin_simp.dict.yaml`. Canceling the open panel leaves the bundled status unchanged. Selecting a corrupt `.dict.yaml` shows a failure notice and keeps the currently active dictionary. Separately import a `.schema.yaml` file and a directory that contains the dictionary files. After a successful import, corrupt the active files under `"$RUN_DIR/data/rime/user/"` and relaunch so the bundled dictionary becomes active.
 - **Restore the default dictionary.** After a successful import, choose `Restore default`. Status returns to `Built-in Apache-2.0 slim dictionary`, `Restore default` disables again, and `"$RUN_DIR/data/rime/user/"` is removed. Personal terms in `dictionary.json` stay unchanged.
+- **Edit-learning switch.** On a clean profile, open Dictionary and confirm `AXCheckBox (Learn from post-dictation edits)` is on and `preferences.json` either omits the key or has `learn_from_post_dictation_edits: true`. Turn it off, relaunch the same isolated profile, and confirm the switch stays off and the saved key is false. Confirm the page does not show `Suggested from edits` when `edit_suggestions.json` is absent.
+- **Review, add, and dismiss suggestions.** Preseed a valid pending fixture in `"$RUN_DIR/data/edit_suggestions.json"` before launching the app, or relaunch after writing it, for example `{"pending":[{"wrong":"科瑟","right":"Cursor","seen_count":1,"updated_at":0}],"dismissed":[]}`. A live edit in a disposable editor can produce the same queue. Expect `Suggested from edits` with the `wrong → right` row. Choose `Add` and confirm `dictionary.json` contains the preferred spelling and the suggestion file no longer lists that pair. For D028, first create two verified cross-app insertion and edit pairs so both suggestions are live, dismiss one pair and repeat that verified edit, then clear the remaining queue and repeat the other verified edit. After those checks, store 201 distinct dismissed pairs, relaunch, and repeat the oldest dismissed pair as a verified edit. Only the newest 200 dismissed pairs stay suppressed, so that oldest pair can be suggested again.
 - **Drive all case IDs.** Run `python3 "$VERIFY/scripts/cases.py" personal-dictionary` or select any ID above in the [case matrix](../cases.csv). Follow [fixture setup, evidence and teardown](../RUNBOOK.md) for **every** row of this feature, including failure paths.
 
 ## Gotchas
@@ -51,3 +58,5 @@ Preconditions:
 - `cua-driver` `type_text` on an `AXTextField` inside an `NSAlert` may require clicking or focusing the target `AXTextField` first so text goes into the intended field (`Preferred` vs `Aliases`).
 - `Import…` opens a file-only panel for personal terms. `Import Rime dictionary…` is a separate panel that can choose a `.dict.yaml` / `.schema.yaml` file or a directory. Do not use one button for the other import path.
 - A failed replacement import must leave the currently active dictionary unchanged; a corrupt active import must fall back to the bundled Apache-2.0 dictionary, and neither path may write into the packaged helper `Resources/rime/` directory.
+- Do not treat a suggestion as learned until `Add` persists it. An ASCII or Chinese numeral rewrite such as `12` to `13` or `十二` to `十三`, a recognized day-name rewrite such as `周二` to `周三`, a password field, or an unreadable host value must leave both `dictionary.json` and the suggestion queue unchanged. Dismissal suppresses a pair only while it remains in the latest 200 dismissed pairs.
+- Never copy a host field's full text into logs or proof files. Proof may quote only the suggested pair and the isolated `edit_suggestions.json` record.

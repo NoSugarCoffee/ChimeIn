@@ -595,6 +595,9 @@ pub struct Preferences {
     pub qwen_live_preview: bool,
     #[serde(default = "default_true")]
     pub auto_space_cjk: bool,
+    /// Learn correction suggestions from local post-dictation edits. Default on.
+    #[serde(default = "default_true")]
+    pub learn_from_post_dictation_edits: bool,
     pub hold_shortcut: Option<ShortcutBinding>,
     pub hands_free_shortcut: Option<ShortcutBinding>,
     /// `None` follows macOS System default input device.
@@ -631,6 +634,7 @@ impl Default for Preferences {
             live_preview: false,
             qwen_live_preview: false,
             auto_space_cjk: true,
+            learn_from_post_dictation_edits: true,
             hold_shortcut: None,
             hands_free_shortcut: None,
             microphone_id: None,
@@ -692,6 +696,18 @@ impl Preferences {
         Ok(())
     }
 
+    pub fn save_learn_from_post_dictation_edits(
+        &mut self,
+        path: &Path,
+        enabled: bool,
+    ) -> Result<()> {
+        let mut next = self.clone();
+        next.learn_from_post_dictation_edits = enabled;
+        next.save_atomic(path)?;
+        *self = next;
+        Ok(())
+    }
+
     pub fn save_live_preview(
         &mut self,
         path: &Path,
@@ -745,6 +761,7 @@ mod tests {
         assert!(!p.live_preview);
         assert!(!p.qwen_live_preview);
         assert!(p.auto_space_cjk);
+        assert!(p.learn_from_post_dictation_edits);
         assert!(p.hold_shortcut.is_none());
         assert!(p.hands_free_shortcut.is_none());
     }
@@ -821,6 +838,17 @@ mod tests {
         legacy.as_object_mut().unwrap().remove("auto_space_cjk");
         let loaded: Preferences = serde_json::from_value(legacy).unwrap();
         assert!(loaded.auto_space_cjk);
+    }
+
+    #[test]
+    fn legacy_preferences_without_learn_from_edits_default_to_true() {
+        let mut legacy = serde_json::to_value(Preferences::default()).unwrap();
+        legacy
+            .as_object_mut()
+            .unwrap()
+            .remove("learn_from_post_dictation_edits");
+        let loaded: Preferences = serde_json::from_value(legacy).unwrap();
+        assert!(loaded.learn_from_post_dictation_edits);
     }
 
     #[test]

@@ -2,7 +2,9 @@ use crate::settings::*;
 use crate::{mac, send, Message, Palette, Strings, UiText};
 use chimein_core::{
     dictionary::{DictionaryEntry, ImportPreview, PersonalDictionary, RowStatus, MAX_FILE_BYTES},
+    edit_learning::{EditLearningStore, EditSuggestion},
     rime_dict::{DictionaryMessage, PinyinDictionaryStatus},
+    settings::Preferences,
     typing::UserDictionaryConfig,
 };
 use chimein_rime::{
@@ -20,6 +22,15 @@ use std::{
 
 const PAGE: usize = 12;
 
+pub struct LearningCtx<'a> {
+    pub dict: &'a mut PersonalDictionary,
+    pub dict_path: Option<&'a Path>,
+    pub learn: &'a mut EditLearningStore,
+    pub learn_path: Option<&'a Path>,
+    pub prefs: &'a mut Preferences,
+    pub prefs_path: Option<&'a Path>,
+}
+
 pub enum Action {
     Add {
         preferred: String,
@@ -33,6 +44,16 @@ pub enum Action {
     ImportRime(PathBuf),
     ImportRimeFinished(Result<PinyinDictionaryStatus, DictionaryMessage>),
     RestoreRime,
+    ToggleLearn,
+    AcceptSuggestion {
+        wrong: String,
+        right: String,
+    },
+    DismissSuggestion {
+        wrong: String,
+        right: String,
+    },
+    ClearSuggestions,
 }
 
 fn read_preview(dict: &PersonalDictionary, path: &Path) -> anyhow::Result<ImportPreview> {
@@ -96,10 +117,16 @@ pub struct Panel {
     page: Signal<usize>,
     rime_status: Signal<PinyinDictionaryStatus>,
     rime_importing: Signal<bool>,
+    learn_enabled: Signal<bool>,
+    suggestions: Signal<Vec<EditSuggestion>>,
 }
 
 impl Panel {
-    pub fn new(dict: Option<PersonalDictionary>) -> Self {
+    pub fn new(
+        dict: Option<PersonalDictionary>,
+        learn: EditLearningStore,
+        learn_enabled: bool,
+    ) -> Self {
         let notice = if dict.is_some() {
             UiText::default()
         } else {
@@ -121,11 +148,140 @@ impl Panel {
             page: signal(0),
             rime_status: signal(load_rime_status()),
             rime_importing: signal(false),
+            learn_enabled: signal(learn_enabled),
+            suggestions: signal(learn.pending),
         }
+    }
+
+    pub fn reload_suggestions(self, learn: &EditLearningStore) {
+        self.suggestions.set(learn.pending.clone());
     }
 
     pub fn refresh_rime_status(self) {
         self.rime_status.set(load_rime_status());
+    }
+
+    pub fn handle_learning(self, action: &Action, ctx: LearningCtx<'_>) -> bool {
+        let LearningCtx {
+            dict,
+            dict_path,
+            learn,
+            learn_path,
+            prefs,
+            prefs_path,
+        } = ctx;
+        if !matches!(
+            action,
+            Action::ToggleLearn
+                | Action::AcceptSuggestion { .. }
+                | Action::DismissSuggestion { .. }
+                | Action::ClearSuggestions
+        ) {
+            return false;
+        }
+        self.notice.set(UiText::default());
+        self.notice_ok.set(false);
+        if matches!(action, Action::ToggleLearn) {
+            let next = !prefs.learn_from_post_dictation_edits;
+            if prefs_path.is_some_and(|path| {
+                prefs
+                    .save_learn_from_post_dictation_edits(path, next)
+                    .is_ok()
+            }) {
+                self.learn_enabled
+                    .set(prefs.learn_from_post_dictation_edits);
+                if !prefs.learn_from_post_dictation_edits {
+                    mac::edit_learn::cancel();
+                }
+            } else {
+                self.notice.set(UiText::new(|s| {
+                    s.pick(
+                        "未能保存听写后改字学习开关。",
+                        "Could not save the post-dictation learning switch.",
+                    )
+                    .into()
+                }));
+            }
+            return true;
+        }
+        if let Action::DismissSuggestion { wrong, right } = action {
+            let mut next = learn.clone();
+            if next.dismiss_suggestion(wrong, right)
+                && learn_path.is_some_and(|path| next.save_atomic(path).is_ok())
+            {
+                *learn = next;
+                self.suggestions.set(learn.pending.clone());
+            } else {
+                self.notice.set(UiText::new(|s| {
+                    s.pick(
+                        "未能忽略该建议。请检查文件后重试。",
+                        "Could not dismiss that suggestion. Check the file and try again.",
+                    )
+                    .into()
+                }));
+            }
+            return true;
+        }
+        if matches!(action, Action::ClearSuggestions) {
+            let mut next = learn.clone();
+            next.clear_pending();
+            if learn_path.is_some_and(|path| next.save_atomic(path).is_ok()) {
+                *learn = next;
+                self.suggestions.set(Vec::new());
+            } else {
+                self.notice.set(UiText::new(|s| {
+                    s.pick(
+                        "未能清空建议。请检查文件后重试。",
+                        "Could not clear suggestions. Check the file and try again.",
+                    )
+                    .into()
+                }));
+            }
+            return true;
+        }
+        if let Action::AcceptSuggestion { wrong, right } = action {
+            let previous = dict.clone();
+            let mut next_dict = dict.clone();
+            let mut next_learn = learn.clone();
+            if next_learn
+                .accept_suggestion(wrong, right, &mut next_dict)
+                .is_err()
+            {
+                self.notice.set(UiText::new(|s| {
+                    s.pick(
+                        "未能加入词典。请检查冲突、别名上限或词条上限。",
+                        "Could not add that correction. Check conflicts and dictionary limits.",
+                    )
+                    .into()
+                }));
+                return true;
+            }
+            let dict_saved = dict_path.is_some_and(|path| dict.commit(path, next_dict).is_ok());
+            let learn_saved =
+                dict_saved && learn_path.is_some_and(|path| next_learn.save_atomic(path).is_ok());
+            if learn_saved {
+                *learn = next_learn;
+                self.entries.set(dict.entries.clone());
+                self.suggestions.set(learn.pending.clone());
+            } else {
+                if dict_saved {
+                    if let Some(path) = dict_path {
+                        let _ = dict.commit(path, previous);
+                    }
+                }
+                self.entries.set(dict.entries.clone());
+                self.suggestions.set(learn.pending.clone());
+                self.notice.set(UiText::new(|s| {
+                    s.pick(
+                        "未保存。请检查文件是否受损、已变更或不可写，再重新打开应用。",
+                        "Changes were not saved. Check for a damaged, changed or read-only file and reopen the app.",
+                    )
+                    .into()
+                }));
+            }
+            return true;
+        }
+        false
     }
 
     pub fn handle(self, action: Action, dict: &mut PersonalDictionary, path: Option<&Path>) {
@@ -229,7 +385,13 @@ impl Panel {
                     return;
                 }
             }
-            Action::ImportRime(_) | Action::ImportRimeFinished(_) | Action::RestoreRime => return,
+            Action::ImportRime(_)
+            | Action::ImportRimeFinished(_)
+            | Action::RestoreRime
+            | Action::ToggleLearn
+            | Action::AcceptSuggestion { .. }
+            | Action::DismissSuggestion { .. }
+            | Action::ClearSuggestions => return,
             Action::Add { preferred, aliases } => {
                 let id = (1..)
                     .map(|n| format!("personal-{n}"))
@@ -269,6 +431,8 @@ impl Panel {
         let notice_ok = self.notice_ok.get();
         let rime_status = self.rime_status.get();
         let rime_importing = self.rime_importing.get();
+        let suggestions = self.suggestions.get();
+        let reviewing_import = pending.is_some();
         let add = if let Some(preview) = &pending {
             action(
                 pal,
@@ -361,6 +525,25 @@ impl Panel {
                         move || self.developer_enabled.get(),
                         || false,
                         || send(Message::Dictionary(Action::Toggle)),
+                    ),
+                )),
+            ));
+            let learn_title = s.pick("听写后自动学习改字", "Learn from post-dictation edits");
+            let learn_hint = s.pick(
+                "仅在本机内存中短时比对刚插入的文字。自动跳过密码框，绝不上传。确认前不会写入词典。",
+                "Compares only the recent insertion in local memory. Password fields are skipped and nothing is uploaded. Nothing enters the dictionary until you add it.",
+            );
+            content = content.child(group(
+                pal,
+                learn_title,
+                panel(pal).child(row(
+                    detail(pal, learn_title, learn_hint),
+                    toggle(
+                        pal,
+                        learn_title,
+                        move || self.learn_enabled.get(),
+                        || false,
+                        || send(Message::Dictionary(Action::ToggleLearn)),
                     ),
                 )),
             ));
@@ -460,6 +643,69 @@ impl Panel {
             ))
             .child(divider(pal))
             .child(row(note(pal, rime_hint), view()));
+        if !reviewing_import && !suggestions.is_empty() {
+            let mut suggestion_rows = panel(pal);
+            for (index, item) in suggestions.iter().enumerate() {
+                let label_text = if item.seen_count > 1 {
+                    format!("{} → {} · {}", item.wrong, item.right, item.seen_count)
+                } else {
+                    format!("{} → {}", item.wrong, item.right)
+                };
+                let wrong = item.wrong.clone();
+                let right = item.right.clone();
+                let dismiss_wrong = item.wrong.clone();
+                let dismiss_right = item.right.clone();
+                if index > 0 {
+                    suggestion_rows = suggestion_rows.child(divider(pal));
+                }
+                suggestion_rows = suggestion_rows.child(row(
+                    label(pal, label_text),
+                    actions()
+                        .child(action(
+                            pal,
+                            Primary,
+                            s.pick("加入词典", "Add"),
+                            move || {
+                                send(Message::Dictionary(Action::AcceptSuggestion {
+                                    wrong: wrong.clone(),
+                                    right: right.clone(),
+                                }))
+                            },
+                        ))
+                        .child(action(
+                            pal,
+                            Secondary,
+                            s.pick("忽略", "Dismiss"),
+                            move || {
+                                send(Message::Dictionary(Action::DismissSuggestion {
+                                    wrong: dismiss_wrong.clone(),
+                                    right: dismiss_right.clone(),
+                                }))
+                            },
+                        )),
+                ));
+            }
+            suggestion_rows = suggestion_rows.child(divider(pal)).child(row(
+                note(
+                    pal,
+                    s.pick(
+                        "忽略后不再提示同一组改字。",
+                        "Dismissed pairs are not suggested again.",
+                    ),
+                ),
+                action(
+                    pal,
+                    Secondary,
+                    s.pick("清空建议", "Clear suggestions"),
+                    || send(Message::Dictionary(Action::ClearSuggestions)),
+                ),
+            ));
+            content = content.child(group(
+                pal,
+                s.pick("改字学习建议", "Suggested from edits"),
+                suggestion_rows,
+            ));
+        }
         scroll().flex_1().child(
             content
                 .child(group(pal, section, rows))
