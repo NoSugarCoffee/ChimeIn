@@ -1,0 +1,56 @@
+apps/macos/src/mac/ax.rs
+  s_7e5109ef9bc158::t_9a12cb8d866a1b 145-148
+apps/macos/src/mac/menu.rs
+  s_7e5109ef9bc158::t_0281adf57dbe05 87,89
+apps/macos/src/mac/delivery.rs
+  s_7e5109ef9bc158::t_fd856f6050e5d5 24,30-39,48-55,265,298-300,337,554,556
+  s_7e5109ef9bc158::t_1160e19d441d28 40-47,315,360
+  s_7e5109ef9bc158::t_e7c438c39ed718 56,294-295,301-303,305-306,308,524-533
+  s_7e5109ef9bc158::t_a4e6d1e0e4bbce 283
+  s_7e5109ef9bc158::t_4e926e43bbdb46 296-297,311,464-465,470-471
+  s_7e5109ef9bc158::t_a9c198ae42c7b2 489,492-523,534-535,557-560
+apps/macos/src/mac/target/tests.rs
+  s_7e5109ef9bc158::t_977af8b10ae4dd 14-15,50-53,216-232,237,247-251,253,255,257-262,264-279,400-401,406,409
+  s_7e5109ef9bc158::t_8e2cdb379a75d6 233-236,239-244
+  s_7e5109ef9bc158::t_cdab73479ddea5 238,245-246,252,254,256,263
+apps/macos/src/mac/shortcuts.rs
+  s_7e5109ef9bc158::t_00ac3476a623c3 581-601
+apps/macos/src/mac/target.rs
+  s_7e5109ef9bc158::t_5606722fd63c24 19-25
+apps/macos/src/main.rs
+  s_7e5109ef9bc158::t_1934dab98c623d 31,137,1188,1195
+  s_7e5109ef9bc158::t_10aa8f095a92ce 106-117
+  s_7e5109ef9bc158::t_0ac5681f45b623 135-136,138-139,1013,1101,1103,1116
+  s_7e5109ef9bc158::t_d87ce87c2a786a 182,488,517,540-542,630,1026,1079-1081,1085,1210-1212,1352,1365-1367,1982-1985,1998
+  s_7e5109ef9bc158::t_97f39a6d68ca1c 1115,1117,1417,1803
+  s_7e5109ef9bc158::t_86759dad338da6 1797
+crates/chimein-core/src/input.rs
+  s_7e5109ef9bc158::t_72b001e2d2c915 184-185,302-303
+  s_7e5109ef9bc158::t_405346d61ce602 186-188,191
+  s_7e5109ef9bc158::t_ead5b19fbdaec5 304-309
+crates/chimein-core/src/session.rs
+  s_7e5109ef9bc158::t_211eabff1556f0 152-158,212-224
+crates/chimein-core/src/i18n.rs
+  s_7e5109ef9bc158::t_4aa70f0ac62738 134-138,142-156,161-162,181-182
+crates/chimein-core/src/recovery.rs
+  s_7e5109ef9bc158::t_6bf1cccebd69bf 48,64,78,91-111,150-152,180,188-208
+apps/macos/src/hud.rs
+  s_7e5109ef9bc158::t_6418008bfa54a9 55,75-77,99,868-869
+  s_7e5109ef9bc158::t_f6882c26b213b8 878-899
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "07c52fd550f693351ba05687847fd6f1403aac34",
+  "prompts": {},
+  "sessions": {
+    "s_7e5109ef9bc158": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2cffb-7022-7a91-b867-491b57f54b34",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "NoSugarCoffee <25247325+NoSugarCoffee@users.noreply.github.com>"
+    }
+  }
+}
