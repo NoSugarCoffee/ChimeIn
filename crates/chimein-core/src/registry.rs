@@ -40,6 +40,8 @@ pub struct ModelBenchmark {
     pub quality_tier: u8,
     /// Relative speed tier (1..=4) derived from local Apple Silicon median latency.
     pub speed_tier: u8,
+    /// Local measured accuracy in tenths of a percent (`1000 - error_rate_tenths`, e.g. `924` = 92.4%).
+    pub accuracy_tenths: u16,
     /// Median post-release inference wait in milliseconds (Apple M5 Metal, Q8_0).
     pub median_latency_ms: u32,
     pub quality_note_zh: &'static str,
@@ -48,12 +50,37 @@ pub struct ModelBenchmark {
     pub detail_en: &'static str,
 }
 
+impl ModelBenchmark {
+    /// Proportional bar fill (`0.10..=1.0`) on `[70%, 100%]` measured accuracy.
+    pub fn quality_bar_ratio(&self) -> f32 {
+        ((self.accuracy_tenths as f32 - 700.0) / 300.0).clamp(0.10, 1.0)
+    }
+
+    /// Proportional log-speed bar fill (`0.15..=1.0`) from `30 ms` (fastest) to `1000 ms`.
+    pub fn speed_bar_ratio(&self) -> f32 {
+        let ln_min = 30.0_f32.ln();
+        let ln_max = 1000.0_f32.ln();
+        let ms = (self.median_latency_ms.max(1)) as f32;
+        (1.0 - (ms.ln() - ln_min) / (ln_max - ln_min)).clamp(0.15, 1.0)
+    }
+
+    pub fn formatted_accuracy(&self) -> String {
+        format!(
+            "{}.{}%",
+            self.accuracy_tenths / 10,
+            self.accuracy_tenths % 10
+        )
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ModelDescriptor {
     pub id: &'static str,
     pub short_name: &'static str,
     pub display_name_en: &'static str,
     pub display_name_zh: &'static str,
+    pub role_badge_en: Option<&'static str>,
+    pub role_badge_zh: Option<&'static str>,
     pub tagline_en: &'static str,
     pub tagline_zh: &'static str,
     pub summary_en: &'static str,
@@ -102,6 +129,8 @@ pub const V1_CATALOG: &[ModelDescriptor] = &[
         short_name: "Qwen3-ASR 0.6B",
         display_name_en: "Qwen3-ASR 0.6B",
         display_name_zh: "Qwen3-ASR 0.6B",
+        role_badge_en: Some("Default"),
+        role_badge_zh: Some("默认"),
         tagline_en: "Default · Balanced ZH–EN",
         tagline_zh: "默认 · 中英混说均衡",
         summary_en: "Default choice balancing mixed Chinese–English accuracy, speed and size.",
@@ -119,9 +148,10 @@ pub const V1_CATALOG: &[ModelDescriptor] = &[
             revision: "e4e16599b900eb0cb36e524514756bb92eb092b7",
             quality_tier: 3,
             speed_tier: 3,
+            accuracy_tenths: 924,
             median_latency_ms: 170,
-            quality_note_zh: "错误率 7.6%",
-            quality_note_en: "7.6% error",
+            quality_note_zh: "92.4%",
+            quality_note_en: "92.4%",
             detail_zh: "英文词 33/39",
             detail_en: "33/39 English words",
         },
@@ -131,6 +161,8 @@ pub const V1_CATALOG: &[ModelDescriptor] = &[
         short_name: "Qwen3-ASR 1.7B",
         display_name_en: "Qwen3-ASR 1.7B",
         display_name_zh: "Qwen3-ASR 1.7B",
+        role_badge_en: Some("High accuracy"),
+        role_badge_zh: Some("高准度"),
         tagline_en: "High accuracy · Mixed ZH–EN",
         tagline_zh: "高准度 · 中英混说",
         summary_en: "Highest accuracy for mixed speech and technical terms, with larger size and slower finish.",
@@ -148,9 +180,10 @@ pub const V1_CATALOG: &[ModelDescriptor] = &[
             revision: "92282af1610a2db19d66f2bef1e260f5deca782d",
             quality_tier: 4,
             speed_tier: 2,
+            accuracy_tenths: 939,
             median_latency_ms: 497,
-            quality_note_zh: "错误率 6.1%",
-            quality_note_en: "6.1% error",
+            quality_note_zh: "93.9%",
+            quality_note_en: "93.9%",
             detail_zh: "英文词 33/39 · 技术句 14/14",
             detail_en: "33/39 English · 14/14 tech",
         },
@@ -160,6 +193,8 @@ pub const V1_CATALOG: &[ModelDescriptor] = &[
         short_name: "SenseVoice Small",
         display_name_en: "SenseVoice Small",
         display_name_zh: "SenseVoice Small",
+        role_badge_en: Some("Ultra-fast"),
+        role_badge_zh: Some("超轻极速"),
         tagline_en: "Ultra-light & fast · Mainly Chinese",
         tagline_zh: "超轻极速 · 偏纯中文",
         summary_en: "Smallest and fastest with Simplified Chinese punctuation; weaker on mixed English words.",
@@ -177,9 +212,10 @@ pub const V1_CATALOG: &[ModelDescriptor] = &[
             revision: "4a08b8e900b38a977e32eb08d5d0697d6e72ba04",
             quality_tier: 2,
             speed_tier: 4,
+            accuracy_tenths: 862,
             median_latency_ms: 37,
-            quality_note_zh: "错误率 13.8%",
-            quality_note_en: "13.8% error",
+            quality_note_zh: "86.2%",
+            quality_note_en: "86.2%",
             detail_zh: "全简体标点 · 英文词 21/39（偏弱）",
             detail_en: "Simplified ZH · 21/39 English (weaker)",
         },
@@ -189,6 +225,8 @@ pub const V1_CATALOG: &[ModelDescriptor] = &[
         short_name: "Parakeet TDT 0.6B v2",
         display_name_en: "Parakeet TDT 0.6B v2",
         display_name_zh: "Parakeet TDT 0.6B v2",
+        role_badge_en: Some("Best EN"),
+        role_badge_zh: Some("英文推荐"),
         tagline_en: "Best for English · English only",
         tagline_zh: "纯英文推荐 · 仅英文",
         summary_en: "Best for English-only dictation with full punctuation, casing and numbers.",
@@ -206,9 +244,10 @@ pub const V1_CATALOG: &[ModelDescriptor] = &[
             revision: "07cee0616125a08ef619729bb47f40ef747e4bc4",
             quality_tier: 4,
             speed_tier: 4,
+            accuracy_tenths: 983,
             median_latency_ms: 57,
-            quality_note_zh: "英文 WER 1.7%",
-            quality_note_en: "1.7% EN WER",
+            quality_note_zh: "98.3%",
+            quality_note_en: "98.3%",
             detail_zh: "术语 19/20 · 标点大小写数字全齐",
             detail_en: "19/20 terms · Punctuation, casing & numbers",
         },
@@ -218,6 +257,8 @@ pub const V1_CATALOG: &[ModelDescriptor] = &[
         short_name: "Nemotron 3.5 Streaming",
         display_name_en: "Nemotron 3.5 Streaming 0.6B",
         display_name_zh: "Nemotron 3.5 流式 0.6B",
+        role_badge_en: None,
+        role_badge_zh: None,
         tagline_en: "Supports Live Preview",
         tagline_zh: "支持实时预览",
         summary_en: "Shows words as you speak via Live Preview; higher mixed error rate and fewer English words.",
@@ -235,9 +276,10 @@ pub const V1_CATALOG: &[ModelDescriptor] = &[
             revision: "6d44e540bc31b0de1dbe174a3cea87f53a7f22fb",
             quality_tier: 1,
             speed_tier: 3,
+            accuracy_tenths: 761,
             median_latency_ms: 92,
-            quality_note_zh: "错误率 23.9%",
-            quality_note_en: "23.9% error",
+            quality_note_zh: "76.1%",
+            quality_note_en: "76.1%",
             detail_zh: "英文词 14/39",
             detail_en: "14/39 English words",
         },
@@ -499,6 +541,8 @@ mod tests {
                 short_name: "Test Model",
                 display_name_en: "Test Model",
                 display_name_zh: "测试模型",
+                role_badge_en: None,
+                role_badge_zh: None,
                 tagline_en: "Test",
                 tagline_zh: "测试",
                 summary_en: "Test",
@@ -516,9 +560,10 @@ mod tests {
                     revision: "rev123",
                     quality_tier: 3,
                     speed_tier: 3,
+                    accuracy_tenths: 920,
                     median_latency_ms: 100,
-                    quality_note_zh: "测试",
-                    quality_note_en: "Test",
+                    quality_note_zh: "92.0%",
+                    quality_note_en: "92.0%",
                     detail_zh: "测试",
                     detail_en: "Test",
                 },
@@ -560,6 +605,9 @@ mod tests {
             );
             assert!((1..=4).contains(&m.benchmark.quality_tier));
             assert!((1..=4).contains(&m.benchmark.speed_tier));
+            assert!((700..=1000).contains(&m.benchmark.accuracy_tenths));
+            assert!((0.10..=1.0).contains(&m.benchmark.quality_bar_ratio()));
+            assert!((0.15..=1.0).contains(&m.benchmark.speed_bar_ratio()));
             assert!(m.benchmark.median_latency_ms > 0);
             assert_eq!(m.streaming, m.id == NEMOTRON_MODEL_ID);
             assert_eq!(

@@ -100,9 +100,10 @@ def main():
             "751 MB",
             "Quality",
             "Speed",
-            "Size",
+            "Live Preview",
         ):
             assert needle in models_tree, f"Missing {needle!r} in Models tab:\n{models_tree}"
+        assert "No Live Preview" not in models_tree
         press("Dictation)")
         wait_for("Play Sample")
         press("Dictionary)")

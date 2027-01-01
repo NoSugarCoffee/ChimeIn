@@ -2,10 +2,18 @@
 //! outside the reactive view, which reads only snapshots from the event loop.
 use crate::{dictation, settings::*};
 use crate::{send, Availability, Message, NavTab, Palette, Strings};
-use chimein_core::registry::{ModelDescriptor, V1_CATALOG};
+use chimein_core::registry::{LanguageScope, ModelDescriptor, V1_CATALOG};
 use nsh_base::SelectItem;
 use nsh_core::prelude::*;
 use std::collections::HashMap;
+
+const BAR_WIDTH: f32 = 80.0;
+const BAR_HEIGHT: f32 = 7.0;
+const ICON_QUALITY: &str = "M7 1.5a5.5 5.5 0 1 1 0 11 5.5 5.5 0 0 1 0-11 M4.6 7.2l1.6 1.6 3.2-3.3";
+const ICON_SPEED: &str = "M8 1.5L3.2 7.5h3.5L6 12.5l4.8-6H7.3z";
+const ICON_SIZE: &str =
+    "M2 4.5h10a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1H2a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1z M9.5 7h1";
+const ICON_LIVE: &str = "M2 4.2v3.6 M6 1.8v8.4 M10 3.2v5.6";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Failure {
@@ -80,52 +88,127 @@ fn partition_catalog(
     (installed, downloadable)
 }
 
-fn level_bars(pal: Palette, filled: u8) -> View {
-    let mut bars = view().flex_row().items_center().gap(px(2.));
-    for i in 0..4 {
-        let color = if i < filled {
-            pal.text_secondary
-        } else {
-            pal.border_card
-        };
-        bars = bars.child(view().w(px(7.)).h(px(4.)).rounded_full().bg(rgb(color)));
-    }
-    bars
+fn mini_icon(color: u32, path: &'static str, size_pt: f32) -> CanvasView {
+    canvas(move || {
+        Painter::new()
+            .line_width(1.35)
+            .line_cap(nsh_core::canvas::LineCap::Round)
+            .stroke_color(rgb(color))
+            .stroke_svg(path)
+    })
+    .w(px(size_pt))
+    .h(px(size_pt))
 }
 
-fn metrics_strip(model: &'static ModelDescriptor, s: Strings, pal: Palette) -> View {
+fn language_tag(scope: LanguageScope, s: Strings) -> &'static str {
+    match scope {
+        LanguageScope::MixedZhEn => s.pick("中英", "ZH · EN"),
+        LanguageScope::PrimarilyZh => s.pick("偏中文", "Mainly ZH"),
+        LanguageScope::EnglishOnly => s.pick("仅英文", "EN only"),
+    }
+}
+
+fn pill(pal: Palette, caption: &'static str, tonal: bool) -> View {
+    let (bg_hex, border_hex, ink_hex) = if tonal {
+        (pal.accent_tonal, pal.accent_tonal, pal.accent_on_tonal)
+    } else {
+        (
+            pal.surface_card_elevated,
+            pal.border_card,
+            pal.text_secondary,
+        )
+    };
+    view()
+        .flex_row()
+        .items_center()
+        .px(px(7.))
+        .py(px(1.))
+        .rounded_full()
+        .border_1()
+        .border_color(rgb(border_hex))
+        .bg(rgb(bg_hex))
+        .child(
+            text(caption)
+                .text_size(px(12.))
+                .when(tonal, |t| t.font_weight(FontWeight::SEMIBOLD))
+                .text_color(rgb(ink_hex)),
+        )
+}
+
+fn live_preview_pill(pal: Palette, s: Strings) -> View {
+    view()
+        .flex_row()
+        .items_center()
+        .gap(px(4.))
+        .px(px(7.))
+        .py(px(1.))
+        .rounded_full()
+        .border_1()
+        .border_color(rgb(pal.accent_tonal))
+        .bg(rgb(pal.accent_tonal))
+        .child(mini_icon(pal.accent_on_tonal, ICON_LIVE, 12.0))
+        .child(
+            text(s.pick("实时预览", "Live Preview"))
+                .text_size(px(12.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(rgb(pal.accent_on_tonal)),
+        )
+}
+
+fn metric_bar(pal: Palette, ratio: f32) -> View {
+    let fill_w = (BAR_WIDTH * ratio.clamp(0.10, 1.0)).round();
+    view()
+        .w(px(BAR_WIDTH))
+        .h(px(BAR_HEIGHT))
+        .rounded_full()
+        .bg(rgb(pal.border_card))
+        .child(
+            view()
+                .w(px(fill_w))
+                .h(px(BAR_HEIGHT))
+                .rounded_full()
+                .bg(rgb(pal.accent_primary)),
+        )
+}
+
+fn metrics_chart(model: &'static ModelDescriptor, s: Strings, pal: Palette) -> View {
     let mut strip = view().flex_row().flex_wrap().items_center().gap_3();
     if model.benchmark_matches_revision() {
+        let label_w = if s.is_zh() { 26.0 } else { 42.0 };
         strip = strip
             .child(
                 view()
                     .flex_row()
                     .items_center()
                     .gap(px(5.))
-                    .child(note(pal, s.pick("质量", "Quality")))
-                    .child(level_bars(pal, model.benchmark.quality_tier))
-                    .child(note(
-                        pal,
-                        s.pick(
-                            model.benchmark.quality_note_zh,
-                            model.benchmark.quality_note_en,
-                        ),
-                    )),
+                    .child(mini_icon(pal.text_secondary, ICON_QUALITY, 14.0))
+                    .child(note(pal, s.pick("质量", "Quality")).w(px(label_w)))
+                    .child(metric_bar(pal, model.benchmark.quality_bar_ratio()))
+                    .child(note(pal, model.benchmark.formatted_accuracy()).w(px(40.))),
             )
             .child(
                 view()
                     .flex_row()
                     .items_center()
                     .gap(px(5.))
-                    .child(note(pal, s.pick("速度", "Speed")))
-                    .child(level_bars(pal, model.benchmark.speed_tier))
-                    .child(note(pal, format!("{} ms", model.benchmark.median_latency_ms))),
+                    .child(mini_icon(pal.text_secondary, ICON_SPEED, 14.0))
+                    .child(note(pal, s.pick("速度", "Speed")).w(px(label_w)))
+                    .child(metric_bar(pal, model.benchmark.speed_bar_ratio()))
+                    .child(
+                        note(pal, format!("{} ms", model.benchmark.median_latency_ms)).w(px(46.)),
+                    ),
             );
+    } else {
+        strip = strip.child(note(pal, comparison(model, s)));
     }
-    strip.child(note(
-        pal,
-        format!("{} {}", s.pick("大小", "Size"), model.formatted_size()),
-    ))
+    strip.child(
+        view()
+            .flex_row()
+            .items_center()
+            .gap(px(4.))
+            .child(mini_icon(pal.text_secondary, ICON_SIZE, 14.0))
+            .child(note(pal, model.formatted_size())),
+    )
 }
 
 fn progress_bar(
@@ -138,12 +221,12 @@ fn progress_bar(
         move || {
             view()
                 .w(px(WIDTH))
-                .h(px(3.))
+                .h(px(4.))
                 .rounded_full()
                 .bg(rgb(pal.border_card))
                 .child(
                     view()
-                        .h(px(3.))
+                        .h(px(4.))
                         .rounded_full()
                         .bg(rgb(pal.accent_primary))
                         .w(move || {
@@ -215,8 +298,8 @@ impl Panel {
 
     pub fn render(self, s: Strings, pal: Palette, status: impl IntoElement) -> impl IntoElement {
         let methodology = s.pick(
-            "只需一个模型即可使用。以上质量与速度为本机 Apple Silicon（Metal，Q8_0）实测：中英模型测 20 句真人混说 + 6 句技术句，Parakeet 测 12 句纯英文，中位等待受系统负载影响仅供参考。",
-            "One model is enough. Quality and speed are measured locally on Apple Silicon (Metal, Q8_0): 20 mixed Chinese–English and 6 technical sentences for multilingual models, and 12 English sentences for Parakeet. Median wait varies with system load.",
+            "质量与速度条基于本机 Apple Silicon（Metal，Q8_0）实测：准确度 = 100% − 错误率（中英模型测 20 句混说 + 6 句技术句，Parakeet 测 12 句纯英文）。",
+            "Quality and speed bars reflect local Apple Silicon (Metal, Q8_0) tests: accuracy = 100% − error rate (20 mixed + 6 tech sentences, or 12 English sentences for Parakeet).",
         );
         let sections = dynamic(move || {
             let (installed, downloadable) = self.availability.with(partition_catalog);
@@ -273,29 +356,40 @@ impl Panel {
         )
     }
 
-    fn model_summary(self, model: &'static ModelDescriptor, s: Strings, pal: Palette) -> View {
-        let preview = if model.streaming {
-            s.pick("支持实时预览", "Live Preview available")
-        } else {
-            s.pick("不支持实时预览", "No Live Preview")
-        };
+    fn header_badges(
+        self,
+        model: &'static ModelDescriptor,
+        s: Strings,
+        pal: Palette,
+        show_license: bool,
+    ) -> View {
         let title = s.pick(model.display_name_zh, model.display_name_en);
-        let tagline = s.pick(model.tagline_zh, model.tagline_en);
-        let details = format!("{} · {} · {preview}", comparison(model, s), model.license);
+        let mut header = view()
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .gap(px(6.))
+            .child(row_title(pal, title))
+            .child(pill(pal, language_tag(model.language_scope, s), false));
 
-        view()
-            .gap_1()
-            .child(
-                view()
-                    .flex_row()
-                    .flex_wrap()
-                    .items_center()
-                    .gap_2()
-                    .child(row_title(pal, title))
-                    .child(note(pal, tagline)),
-            )
-            .child(metrics_strip(model, s, pal))
-            .child(note(pal, details))
+        if let Some(role) = if s.is_zh() {
+            model.role_badge_zh
+        } else {
+            model.role_badge_en
+        } {
+            let is_default = model.id == chimein_core::registry::QWEN_MODEL_ID;
+            header = header.child(pill(pal, role, is_default));
+        }
+
+        if model.streaming {
+            header = header.child(live_preview_pill(pal, s));
+        }
+
+        if show_license {
+            header = header.child(note(pal, model.license));
+        }
+
+        header
     }
 
     fn installed_row(
@@ -305,6 +399,7 @@ impl Panel {
         pal: Palette,
     ) -> impl IntoElement {
         let id = model.id;
+        let license = model.license;
         let availability = move || {
             self.availability
                 .with(|m| m.get(id).copied().unwrap_or_default())
@@ -318,12 +413,13 @@ impl Panel {
                 return progress.label(s);
             }
             match failure() {
-                Some(Failure::Download) => s.pick("下载失败", "Download failed"),
-                Some(Failure::Load) => s.pick("载入失败", "Load failed"),
-                Some(Failure::Save) => s.pick("无法保存选择", "Could not save selection"),
-                None => availability().label(s),
+                Some(Failure::Download) => s.pick("下载失败", "Download failed").to_owned(),
+                Some(Failure::Load) => s.pick("载入失败", "Load failed").to_owned(),
+                Some(Failure::Save) => s
+                    .pick("无法保存选择", "Could not save selection")
+                    .to_owned(),
+                None => format!("{license} · {}", availability().label(s)),
             }
-            .to_owned()
         };
 
         let activation = view()
@@ -367,7 +463,7 @@ impl Panel {
             .child(
                 action(
                     pal,
-                    Secondary,
+                    Link,
                     move || {
                         if transfer().is_some() {
                             s.pick("取消下载", "Cancel")
@@ -393,22 +489,37 @@ impl Panel {
             );
 
         view()
-            .py_1()
-            .child(row(self.model_summary(model, s, pal), activation))
+            .gap(px(5.))
+            .pt(px(10.))
+            .pb(px(5.))
             .child(
                 view()
                     .flex_row()
                     .items_center()
                     .justify_between()
                     .gap_2()
-                    .pb_2()
+                    .child(
+                        view()
+                            .flex_1()
+                            .child(self.header_badges(model, s, pal, false)),
+                    )
+                    .child(activation),
+            )
+            .child(metrics_chart(model, s, pal))
+            .child(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
                     .child(
                         view()
                             .flex_1()
                             .gap_1()
                             .child(note(pal, status).text_color(move || {
                                 rgb(
-                                    if failure().is_some() || availability() == Availability::Corrupt
+                                    if failure().is_some()
+                                        || availability() == Availability::Corrupt
                                     {
                                         pal.status_error
                                     } else {
@@ -436,8 +547,9 @@ impl Panel {
         let transfer = move || self.transfer.get().filter(|t| t.id == id);
         let failure = move || self.failures.with(|m| m.get(id).copied());
 
-        let has_notice =
-            move || transfer().is_some() || failure().is_some() || availability() == Availability::Corrupt;
+        let has_notice = move || {
+            transfer().is_some() || failure().is_some() || availability() == Availability::Corrupt
+        };
 
         let status = move || {
             if let Some(progress) = transfer() {
@@ -480,12 +592,26 @@ impl Panel {
                 .is_some_and(|t| t.id != id || t.cancelling)
         });
 
-        let left = self.model_summary(model, s, pal).child(when(
-            has_notice,
-            move || {
+        view()
+            .gap(px(6.))
+            .py(px(10.))
+            .child(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        view()
+                            .flex_1()
+                            .child(self.header_badges(model, s, pal, true)),
+                    )
+                    .child(download_control),
+            )
+            .child(metrics_chart(model, s, pal))
+            .child(when(has_notice, move || {
                 view()
                     .gap_1()
-                    .pt_1()
                     .child(note(pal, status).text_color(move || {
                         rgb(
                             if failure().is_some() || availability() == Availability::Corrupt {
@@ -496,10 +622,7 @@ impl Panel {
                         )
                     }))
                     .child(progress_bar(pal, transfer))
-            },
-        ));
-
-        view().py_1().child(row(left, download_control))
+            }))
     }
 }
 
@@ -537,7 +660,12 @@ mod tests {
         available.insert(NEMOTRON_MODEL_ID.into(), Availability::Managed);
         assert_eq!(
             values(&available),
-            [QWEN_MODEL_ID, PARAKEET_EN_MODEL_ID, NEMOTRON_MODEL_ID, BROWSE]
+            [
+                QWEN_MODEL_ID,
+                PARAKEET_EN_MODEL_ID,
+                NEMOTRON_MODEL_ID,
+                BROWSE
+            ]
         );
     }
 
@@ -593,5 +721,25 @@ mod tests {
             transfer.cancelling = true;
             assert!(transfer.label(s).starts_with("Cancelling"));
         }
+    }
+
+    #[test]
+    fn bar_ratios_rank_measured_quality_and_speed_monotonically() {
+        let by_id = |id| V1_CATALOG.iter().find(|m| m.id == id).unwrap().benchmark;
+        let qwen06 = by_id(QWEN_MODEL_ID);
+        let qwen17 = by_id(QWEN_1_7B_MODEL_ID);
+        let sv = by_id(SENSEVOICE_SMALL_MODEL_ID);
+        let pk = by_id(PARAKEET_EN_MODEL_ID);
+        let nem = by_id(NEMOTRON_MODEL_ID);
+
+        assert!(pk.quality_bar_ratio() > qwen17.quality_bar_ratio());
+        assert!(qwen17.quality_bar_ratio() > qwen06.quality_bar_ratio());
+        assert!(qwen06.quality_bar_ratio() > sv.quality_bar_ratio());
+        assert!(sv.quality_bar_ratio() > nem.quality_bar_ratio());
+
+        assert!(sv.speed_bar_ratio() > pk.speed_bar_ratio());
+        assert!(pk.speed_bar_ratio() > nem.speed_bar_ratio());
+        assert!(nem.speed_bar_ratio() > qwen06.speed_bar_ratio());
+        assert!(qwen06.speed_bar_ratio() > qwen17.speed_bar_ratio());
     }
 }
