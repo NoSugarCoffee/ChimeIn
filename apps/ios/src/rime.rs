@@ -192,6 +192,12 @@ impl LinkedEngine {
         }
         unsafe {
             ffi::RimeSetLogHandler(Some(quiet_log), std::ptr::null_mut());
+            // librime keeps process-global directories from the first initialize.
+            // Finalize so a later open against a new App Group or test temp dir
+            // actually deploys and types against that tree.
+            if let Some(finalize) = api.finalize {
+                finalize();
+            }
             if let Some(setup) = api.setup {
                 setup(&mut traits);
             }
@@ -482,6 +488,12 @@ unsafe extern "C" fn quiet_log(
     _line: libc::c_int,
     _message: *const libc::c_char,
 ) {
+}
+
+#[cfg(test)]
+pub(crate) fn test_runtime_lock() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock().unwrap_or_else(|err| err.into_inner())
 }
 
 #[cfg(test)]

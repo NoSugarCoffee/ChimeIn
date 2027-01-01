@@ -32,8 +32,14 @@ use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
 
 use crate::recording;
 use objc2::runtime::AnyObject;
-use objc2_foundation::{ns_string, NSArray, NSDictionary, NSNumber, NSString};
-use objc2_ui_kit::{UIPasteboard, UIPasteboardOptionLocalOnly};
+use objc2_foundation::{ns_string, NSArray, NSDictionary, NSNumber, NSString, NSURL};
+use objc2_ui_kit::{
+    UIApplication, UIApplicationOpenSettingsURLString, UIPasteboard, UIPasteboardOptionLocalOnly,
+};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
 
 pub(super) fn fixture() -> bool {
     cfg!(target_env = "sim") && std::env::args().any(|s| s == "--fixture-input")
@@ -71,13 +77,118 @@ pub(super) enum Event {
     Audio(Vec<f32>),
     Transcript(String),
     OfferChanged,
+    DownloadProgress { received: u64, total: u64 },
     Tap,
 }
 
 enum Work {
     Load,
-    Download,
+    Download(String),
     Decode(Vec<f32>),
+}
+
+static DOWNLOAD_CANCEL: Mutex<Option<Arc<AtomicBool>>> = Mutex::new(None);
+static DOWNLOAD_PROGRESS: Mutex<(u64, u64)> = Mutex::new((0, 0));
+static SELECTED_MODEL: Mutex<String> = Mutex::new(String::new());
+
+fn selected_model() -> String {
+    let current = SELECTED_MODEL
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    if current.is_empty() {
+        crate::models::DEFAULT_MODEL_ID.to_owned()
+    } else {
+        current
+    }
+}
+
+fn set_selected_model(id: &str) {
+    *SELECTED_MODEL.lock().unwrap_or_else(|e| e.into_inner()) = id.to_owned();
+}
+
+fn download_progress() -> (u64, u64) {
+    *DOWNLOAD_PROGRESS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn cancel_download() {
+    if let Some(flag) = DOWNLOAD_CANCEL
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+    {
+        flag.store(true, Ordering::Relaxed);
+    }
+}
+
+fn publish_ready_voice_edit(text: &str) {
+    let Ok(root) = crate::group::shared_root() else {
+        return;
+    };
+    let Ok(bus) = crate::ipc::Bus::open(&root) else {
+        return;
+    };
+    let Some(current) = bus.read_voice().ok().flatten() else {
+        return;
+    };
+    if current.status == crate::ipc::VoiceStatus::Ready && crate::ipc::voice_text_allowed(text) {
+        let _ = bus.complete_voice(
+            current.id,
+            crate::ipc::VoiceStatus::Ready,
+            Some(text.to_owned()),
+        );
+    }
+}
+
+fn publish_pending_voice(text: &str) {
+    if !keyboard_voice_pending() {
+        return;
+    }
+    let Ok(root) = crate::group::shared_root() else {
+        return;
+    };
+    let Ok(bus) = crate::ipc::Bus::open(&root) else {
+        return;
+    };
+    let Some(current) = bus.read_voice().ok().flatten() else {
+        return;
+    };
+    let _ = bus.complete_voice(
+        current.id,
+        crate::ipc::VoiceStatus::Ready,
+        Some(text.to_owned()),
+    );
+}
+
+fn mark_missing_model_if_requested() {
+    if !keyboard_voice_pending() {
+        return;
+    }
+    let Ok(root) = crate::models::live_root() else {
+        return;
+    };
+    if crate::models::model_ready(&root) {
+        return;
+    }
+    let Ok(bus) = crate::ipc::Bus::open(&root) else {
+        return;
+    };
+    if let Ok(Some(current)) = bus.read_voice() {
+        let _ = bus.complete_voice(current.id, crate::ipc::VoiceStatus::MissingModel, None);
+    }
+}
+
+fn open_keyboard_settings() {
+    let Some(mtm) = objc2::MainThreadMarker::new() else {
+        return;
+    };
+    let app = UIApplication::sharedApplication(mtm);
+    if let Some(url) = NSURL::URLWithString(unsafe { UIApplicationOpenSettingsURLString }) {
+        #[allow(deprecated)]
+        {
+            let _ = app.openURL(&url);
+        }
+    }
 }
 
 static EVENTS: OnceLock<UnboundedSender<Event>> = OnceLock::new();
@@ -131,14 +242,28 @@ fn worker(rx: mpsc::Receiver<Work>) {
                     Phase::Missing
                 }));
             }
-            Work::Download => {
+            Work::Download(model_id) => {
                 send(Event::State(Phase::Downloading));
-                let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+                let cancel = Arc::new(AtomicBool::new(false));
+                *DOWNLOAD_CANCEL.lock().unwrap_or_else(|e| e.into_inner()) = Some(cancel.clone());
+                *DOWNLOAD_PROGRESS.lock().unwrap_or_else(|e| e.into_inner()) = (0, 0);
                 let downloaded = crate::models::live_root().and_then(|root| {
-                    crate::download::ensure_default_model(&root, &cancel, |_, _| {})
+                    crate::download::download_model(&root, &model_id, &cancel, |received, total| {
+                        *DOWNLOAD_PROGRESS.lock().unwrap_or_else(|e| e.into_inner()) =
+                            (received, total);
+                        send(Event::DownloadProgress { received, total });
+                    })
                 });
+                *DOWNLOAD_CANCEL.lock().unwrap_or_else(|e| e.into_inner()) = None;
                 if downloaded.is_err() {
-                    send(Event::State(Phase::Missing));
+                    let ready = crate::models::live_root()
+                        .ok()
+                        .is_some_and(|root| crate::models::model_ready(&root));
+                    send(Event::State(if ready {
+                        Phase::Ready
+                    } else {
+                        Phase::Missing
+                    }));
                     continue;
                 }
                 let ready = with_model(|_| Ok(())).is_ok();
@@ -219,8 +344,8 @@ fn status(phase: Phase) -> &'static str {
             "Downloading and verifying the local speech model…",
         ),
         Phase::Missing => tr(
-            "尚未安装本机语音模型。点按下载默认模型。离线打字仍可立即使用。",
-            "No local speech model yet. Tap to download the default model. Offline typing stays available.",
+            "尚未安装本机语音模型。可在下方选择轻量或高精度模型下载。离线打字仍可立即使用。",
+            "No local speech model yet. Download a light or high-accuracy model below. Offline typing stays available.",
         ),
         Phase::Ready => tr(
             "点按开始，允许麦克风后说话。说完点停止。",
@@ -275,6 +400,74 @@ fn status(phase: Phase) -> &'static str {
     }
 }
 
+fn model_status_text(index: usize) -> String {
+    let items = crate::models::catalog();
+    let Some(item) = items.get(index) else {
+        return String::new();
+    };
+    let name = if locale().language() == "zh" {
+        item.name_zh
+    } else {
+        item.name_en
+    };
+    let status = crate::models::live_root()
+        .ok()
+        .map(|root| crate::models::catalog_status(&root, false))
+        .and_then(|rows| rows.into_iter().nth(index));
+    let state = match status {
+        Some(row) if row.corrupted => tr("SHA-256 校验失败", "SHA-256 check failed"),
+        Some(row) if row.verified => tr("已下载 · SHA-256 已校验", "Downloaded · SHA-256 verified"),
+        Some(row) if row.installed => tr(
+            "已下载 · 加载时校验 SHA-256",
+            "Downloaded · SHA-256 checked at load",
+        ),
+        Some(_) | None => tr("可下载", "Available"),
+    };
+    format!("{name} · {} · {state}", item.size)
+}
+
+fn model_row(index: usize, jobs: mpsc::Sender<Work>, phase: Signal<Phase>) -> impl IntoElement {
+    let items = crate::models::catalog();
+    let id = items
+        .get(index)
+        .map(|item| item.id.to_owned())
+        .unwrap_or_else(|| crate::models::DEFAULT_MODEL_ID.to_owned());
+    view()
+        .gap_1()
+        .child(
+            text(move || model_status_text(index))
+                .text_color(muted)
+                .text_size(px(13.)),
+        )
+        .child(
+            button()
+                .h(px(36.))
+                .rounded_full()
+                .justify_center()
+                .bg(|| tone(0xd3e3fd, 0x12386b))
+                .disabled(move || phase.get().busy())
+                .disabled_style(|s| s.opacity(0.5))
+                .on_press(move || {
+                    set_selected_model(&id);
+                    phase.set(Phase::Downloading);
+                    let _ = jobs.send(Work::Download(id.clone()));
+                })
+                .child(
+                    text(|| tr("下载并校验", "Download and verify"))
+                        .text_color(blue)
+                        .font_weight(FontWeight::SEMIBOLD),
+                ),
+        )
+}
+
+fn download_progress_text() -> String {
+    let (received, total) = download_progress();
+    if total == 0 {
+        return String::new();
+    }
+    format!("{} {received}/{total}", tr("下载进度", "Download progress"))
+}
+
 fn label(phase: Phase, has_text: bool) -> &'static str {
     if deploy_error().is_some() && !phase.busy() {
         return tr("重试部署", "Retry setup");
@@ -321,11 +514,15 @@ fn Dictation() -> impl IntoElement {
                 shared.set(recording::remaining());
             }
             voice_request.set(keyboard_voice_pending());
+            if keyboard_voice_pending() {
+                mark_missing_model_if_requested();
+            }
         }
     });
     let (tx, mut rx) = unbounded_channel();
     let _ = EVENTS.set(tx);
     let (jobs, work) = mpsc::channel();
+    let download_jobs = jobs.clone();
     thread::spawn(move || worker(work));
     let _ = jobs.send(Work::Load);
     spawn(async move {
@@ -345,7 +542,7 @@ fn Dictation() -> impl IntoElement {
                         Action::Wait => (),
                         Action::Load => {
                             phase.set(Phase::Downloading);
-                            let _ = jobs.send(Work::Download);
+                            let _ = jobs.send(Work::Download(selected_model()));
                         }
                         Action::Start => {
                             revoke();
@@ -361,11 +558,16 @@ fn Dictation() -> impl IntoElement {
                 }
                 Event::State(next) => phase.set(next),
                 Event::OfferChanged => shared.set(recording::remaining()),
+                Event::DownloadProgress { received, total } => {
+                    let _ = (received, total);
+                    phase.set(Phase::Downloading);
+                }
                 Event::Audio(pcm) => {
                     phase.set(Phase::Processing);
                     let _ = jobs.send(Work::Decode(pcm));
                 }
                 Event::Transcript(text) => {
+                    publish_pending_voice(&text);
                     draft.set(text);
                     copied.set(false);
                     phase.set(Phase::Ready);
@@ -501,6 +703,7 @@ fn Dictation() -> impl IntoElement {
                             }
                             draft.set(value.to_owned());
                             copied.set(false);
+                            publish_ready_voice_edit(value);
                         }),
                 )
                 .child(
@@ -569,6 +772,75 @@ fn Dictation() -> impl IntoElement {
                 ),
         )
         .child(
+            view()
+                .rounded(px(18.))
+                .p_4()
+                .gap_2()
+                .bg(|| tone(0xffffff, 0x151d2b))
+                .child(
+                    text(|| tr("开启 ChimeIn 键盘", "Enable the ChimeIn keyboard"))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(ink),
+                )
+                .child(
+                    text(|| {
+                        tr(
+                            "打开「设置 → 通用 → 键盘 → 键盘 → 添加新键盘 → ChimeIn」，然后允许「完全访问」。完全访问只用于与本 App 的本机 App Group 通信。音频永不离开这台 iPhone，键盘扩展不发起任何网络请求。",
+                            "Open Settings → General → Keyboard → Keyboards → Add New Keyboard → ChimeIn, then allow Full Access. Full Access is only for local App Group IPC with this app. Audio never leaves this iPhone, and the keyboard extension makes no network requests.",
+                        )
+                    })
+                    .text_color(muted)
+                    .text_size(px(13.)),
+                )
+                .child(
+                    button()
+                        .h(px(44.))
+                        .rounded_full()
+                        .justify_center()
+                        .items_center()
+                        .bg(|| tone(0xd3e3fd, 0x12386b))
+                        .on_press(open_keyboard_settings)
+                        .child(
+                            text(|| tr("打开系统设置", "Open Settings"))
+                                .text_color(blue)
+                                .font_weight(FontWeight::SEMIBOLD),
+                        ),
+                ),
+        )
+        .child(
+            view()
+                .rounded(px(18.))
+                .p_4()
+                .gap_2()
+                .bg(|| tone(0xffffff, 0x151d2b))
+                .child(
+                    text(|| tr("本机语音模型", "On-device speech models"))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(ink),
+                )
+                .child(model_row(0, download_jobs.clone(), phase))
+                .child(model_row(1, download_jobs.clone(), phase))
+                .child(model_row(2, download_jobs.clone(), phase))
+                .child(model_row(3, download_jobs.clone(), phase))
+                .child(model_row(4, download_jobs.clone(), phase))
+                .child(when(
+                    move || phase.get() == Phase::Downloading,
+                    || {
+                        button()
+                            .h(px(40.))
+                            .rounded_full()
+                            .justify_center()
+                            .bg(|| tone(0xfefce8, 0x3a2e12))
+                            .on_press(cancel_download)
+                            .child(
+                                text(|| tr("取消下载", "Cancel download"))
+                                    .text_color(|| tone(0xb45309, 0xfbbf24))
+                                    .font_weight(FontWeight::SEMIBOLD),
+                            )
+                    },
+                )),
+        )
+        .child(
             text(|| {
                 tr(
                     "键盘完全访问仅用于与本机 App Group 通信。音频永不离开这台 iPhone，键盘扩展不发起网络请求。",
@@ -598,6 +870,17 @@ fn Dictation() -> impl IntoElement {
                     .map(|item| format!("{} · {}", item.name_en, item.size))
                     .collect::<Vec<_>>()
                     .join("\n")
+            })
+            .text_color(muted)
+            .text_size(px(13.)),
+        )
+        .child(
+            text(move || {
+                if phase.get() == Phase::Downloading {
+                    download_progress_text()
+                } else {
+                    String::new()
+                }
             })
             .text_color(muted)
             .text_size(px(13.)),

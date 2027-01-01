@@ -1,6 +1,6 @@
 //! Host-only model download. The keyboard extension never links this module.
 
-use crate::models::{self, DEFAULT_MODEL_ID};
+use crate::models;
 use anyhow::{bail, Context, Result};
 use chimein_core::registry::ModelStatus;
 #[cfg(test)]
@@ -15,20 +15,6 @@ use std::{
     },
 };
 
-pub fn ensure_default_model(
-    root: &Path,
-    cancel: &Arc<AtomicBool>,
-    on_progress: impl FnMut(u64, u64),
-) -> Result<PathBuf> {
-    let registry = models::registry_for(root);
-    match registry.status(DEFAULT_MODEL_ID, true)? {
-        ModelStatus::Ready { path, .. } => Ok(path),
-        ModelStatus::Corrupted { .. } | ModelStatus::NotInstalled { .. } => {
-            download_model(root, DEFAULT_MODEL_ID, cancel, on_progress)
-        }
-    }
-}
-
 pub fn download_model(
     root: &Path,
     model_id: &str,
@@ -42,7 +28,8 @@ pub fn download_model(
     let desc = registry
         .descriptor(model_id)
         .with_context(|| format!("unknown model id: {model_id}"))?;
-    let staged = fetch_to_temp(&desc.download_url(), cancel)?;
+    let mut on_progress = on_progress;
+    let staged = fetch_to_temp_with_progress(&desc.download_url(), cancel, &mut on_progress)?;
     let result = install_staged_file(&registry, model_id, &staged, cancel, on_progress);
     let _ = std::fs::remove_file(&staged);
     result
@@ -120,7 +107,11 @@ fn copy_with_cancel(
     Ok(())
 }
 
-fn fetch_to_temp(url: &str, cancel: &Arc<AtomicBool>) -> Result<PathBuf> {
+fn fetch_to_temp_with_progress(
+    url: &str,
+    cancel: &Arc<AtomicBool>,
+    on_progress: &mut impl FnMut(u64, u64),
+) -> Result<PathBuf> {
     if !url.starts_with("https://huggingface.co/") {
         bail!("model downloads are limited to the pinned Hugging Face catalog");
     }
@@ -129,17 +120,21 @@ fn fetch_to_temp(url: &str, cancel: &Arc<AtomicBool>) -> Result<PathBuf> {
     }
     #[cfg(target_os = "ios")]
     {
-        ios_download(url, cancel)
+        ios_download(url, cancel, on_progress)
     }
     #[cfg(not(target_os = "ios"))]
     {
-        let _ = url;
+        let _ = (url, on_progress);
         bail!("network model download runs only inside the iOS host app")
     }
 }
 
 #[cfg(target_os = "ios")]
-fn ios_download(url: &str, cancel: &Arc<AtomicBool>) -> Result<PathBuf> {
+fn ios_download(
+    url: &str,
+    cancel: &Arc<AtomicBool>,
+    on_progress: &mut impl FnMut(u64, u64),
+) -> Result<PathBuf> {
     use block2::RcBlock;
     use objc2_foundation::{NSError, NSURLResponse, NSURLSession, NSURL};
     use std::sync::{Condvar, Mutex};
@@ -195,6 +190,13 @@ fn ios_download(url: &str, cancel: &Arc<AtomicBool>) -> Result<PathBuf> {
             .unwrap_or_else(|e| e.into_inner());
         guard = next;
         if timeout.timed_out() {
+            let received = task.countOfBytesReceived().max(0) as u64;
+            let expected = task.countOfBytesExpectedToReceive();
+            if expected > 0 {
+                on_progress(received, expected as u64);
+            } else if received > 0 {
+                on_progress(received, received);
+            }
             continue;
         }
     }

@@ -63,7 +63,11 @@ pub fn refresh_handshake(root: &Path) -> Result<()> {
 }
 
 fn prebuilt_ready(prebuilt: &Path) -> bool {
-    prebuilt.join("chimein_pinyin.prism.bin").is_file()
+    // librime names the compiled prism after the dictionary (`pinyin_simp`), not
+    // the schema id. Accept the schema-named file only as a leftover from earlier
+    // host deploys that never matched a real build directory.
+    (prebuilt.join("pinyin_simp.prism.bin").is_file()
+        || prebuilt.join("chimein_pinyin.prism.bin").is_file())
         && prebuilt.join("pinyin_simp.table.bin").is_file()
 }
 
@@ -151,6 +155,7 @@ mod tests {
     fn host_deploy_publishes_the_slim_dictionary_without_a_speech_model() {
         let dir = tempfile::tempdir().unwrap();
         let bundle = rime::bundled_data_dir(None).unwrap();
+        let _lock = rime::test_runtime_lock();
         prepare_group(dir.path(), &bundle).unwrap();
         rime::verify_dictionary(&group::rime_shared_dir(dir.path())).unwrap();
         let bus = Bus::open(dir.path()).unwrap();
@@ -158,6 +163,16 @@ mod tests {
         assert!(handshake.dictionary_ready);
         assert!(!handshake.model_ready);
         assert!(bus.read_dictionary().unwrap().is_some());
+        #[cfg(chimein_rime_linked)]
+        {
+            assert!(handshake.rime_ready);
+            assert!(group::rime_prebuilt_dir(dir.path())
+                .join("pinyin_simp.prism.bin")
+                .is_file());
+            assert!(group::rime_prebuilt_dir(dir.path())
+                .join("pinyin_simp.table.bin")
+                .is_file());
+        }
     }
 
     #[test]
@@ -166,7 +181,7 @@ mod tests {
         let prebuilt = dir.path().join("prebuilt");
         fs::create_dir_all(&prebuilt).unwrap();
         assert!(!prebuilt_ready(&prebuilt));
-        fs::write(prebuilt.join("chimein_pinyin.prism.bin"), b"prism").unwrap();
+        fs::write(prebuilt.join("pinyin_simp.prism.bin"), b"prism").unwrap();
         assert!(!prebuilt_ready(&prebuilt));
         fs::write(prebuilt.join("pinyin_simp.table.bin"), b"table").unwrap();
         assert!(prebuilt_ready(&prebuilt));
@@ -178,16 +193,16 @@ mod tests {
         let user = dir.path().join("user");
         let build = user.join("build");
         fs::create_dir_all(&build).unwrap();
-        fs::write(build.join("chimein_pinyin.prism.bin"), b"v1-prism").unwrap();
+        fs::write(build.join("pinyin_simp.prism.bin"), b"v1-prism").unwrap();
         fs::write(build.join("pinyin_simp.table.bin"), b"v1-table").unwrap();
         let prebuilt = dir.path().join("prebuilt");
         publish_prebuilt(&user, &prebuilt).unwrap();
         assert_eq!(
-            fs::read(prebuilt.join("chimein_pinyin.prism.bin")).unwrap(),
+            fs::read(prebuilt.join("pinyin_simp.prism.bin")).unwrap(),
             b"v1-prism"
         );
 
-        fs::write(build.join("chimein_pinyin.prism.bin"), b"v2-prism").unwrap();
+        fs::write(build.join("pinyin_simp.prism.bin"), b"v2-prism").unwrap();
         fs::write(build.join("pinyin_simp.table.bin"), b"v2-table").unwrap();
         publish_prebuilt(&user, &prebuilt).unwrap();
         assert!(prebuilt_ready(&prebuilt));

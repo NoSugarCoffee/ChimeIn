@@ -1,13 +1,19 @@
 use crate::{
     candidate::Inbox,
     group,
-    ipc::{self, Bus},
+    ipc::{self, Bus, Role},
     keys::{Key, Keys},
+    layout::{self, LayoutAction, LayoutState},
+    marked::{MarkedCleanup, MarkedSession},
+    palette::KeyboardPalette,
     rime,
     session::{load_dictionary, TypingSession},
+    voice::{VoiceEffect, VoiceLoop, VoicePhase},
 };
 use block2::RcBlock;
-use chimein_core::typing::{TypingMode, TypingOutcome, UserDictionaryConfig};
+use chimein_core::typing::{
+    CandidateSource, CompositionState, KeyInput, TypingMode, TypingOutcome, UserDictionaryConfig,
+};
 use objc2::{
     define_class, msg_send,
     rc::{Allocated, Retained, Weak},
@@ -15,7 +21,7 @@ use objc2::{
     sel, ClassType, DefinedClass, MainThreadMarker, MainThreadOnly,
 };
 use objc2_foundation::{NSBundle, NSLocale, NSRange, NSString, NSTimer};
-use objc2_ui_kit::*;
+use objc2_ui_kit::{UITraitEnvironment, *};
 use std::{
     cell::RefCell,
     ffi::{c_char, c_int},
@@ -34,17 +40,21 @@ extern "C" fn keyboard_main(argc: c_int, argv: *mut *mut c_char) -> c_int {
 
 struct State {
     rows: Retained<UIStackView>,
-    strip: Retained<UIButton>,
+    strip: Retained<UIStackView>,
+    voice: Retained<UIButton>,
+    status: Retained<UIButton>,
+    candidates: Retained<UIScrollView>,
+    candidate_row: Retained<UIStackView>,
+    page: Retained<UIButton>,
     timer: RefCell<Option<Retained<NSTimer>>>,
+    delete_timer: RefCell<Option<Retained<NSTimer>>>,
     keys: RefCell<Keys>,
     inbox: RefCell<Option<Inbox>>,
     session: RefCell<TypingSession>,
-    composing: RefCell<bool>,
-    updating_proxy: RefCell<bool>,
-    highlighted: RefCell<usize>,
-    chinese: RefCell<bool>,
-    voice_text: RefCell<Option<String>>,
-    voice_id: RefCell<Option<uuid::Uuid>>,
+    marked: RefCell<MarkedSession>,
+    layout: RefCell<LayoutState>,
+    voice_loop: RefCell<VoiceLoop>,
+    composition: RefCell<Option<CompositionState>>,
 }
 
 define_class!(
@@ -62,23 +72,29 @@ define_class!(
             bundle: Option<&NSBundle>,
         ) -> Retained<Self> {
             let mtm = MainThreadMarker::new().unwrap();
+            let chinese = NSLocale::preferredLanguages()
+                .firstObject()
+                .is_some_and(|v| v.to_string().starts_with("zh"));
             let this = this.set_ivars(State {
                 rows: UIStackView::new(mtm),
-                strip: UIButton::buttonWithType(UIButtonType::System, mtm),
+                strip: UIStackView::new(mtm),
+                voice: UIButton::buttonWithType(UIButtonType::System, mtm),
+                status: UIButton::buttonWithType(UIButtonType::System, mtm),
+                candidates: UIScrollView::new(mtm),
+                candidate_row: UIStackView::new(mtm),
+                page: UIButton::buttonWithType(UIButtonType::System, mtm),
                 timer: RefCell::default(),
+                delete_timer: RefCell::default(),
                 keys: RefCell::default(),
                 inbox: RefCell::default(),
                 session: RefCell::new(TypingSession::new(Default::default())),
-                composing: RefCell::new(false),
-                updating_proxy: RefCell::new(false),
-                highlighted: RefCell::new(0),
-                voice_text: RefCell::new(None),
-                voice_id: RefCell::new(None),
-                chinese: RefCell::new(
-                    NSLocale::preferredLanguages()
-                        .firstObject()
-                        .is_some_and(|v| v.to_string().starts_with("zh")),
-                ),
+                marked: RefCell::default(),
+                layout: RefCell::new(LayoutState {
+                    chinese,
+                    ..LayoutState::default()
+                }),
+                voice_loop: RefCell::default(),
+                composition: RefCell::default(),
             });
             unsafe { msg_send![super(this),initWithNibName:name,bundle:bundle] }
         }
@@ -98,6 +114,8 @@ define_class!(
             if !self.ivars().session.borrow().ready() {
                 self.open_shared_ime();
             }
+            self.apply_palette();
+            self.build_rows();
             self.refresh();
             let weak = Weak::new(self);
             let block = RcBlock::new(move |_| {
@@ -117,10 +135,20 @@ define_class!(
             if let Some(timer) = self.ivars().timer.take() {
                 timer.invalidate();
             }
+            self.stop_delete_repeat();
             self.clear();
             unsafe {
                 let _: () = msg_send![super(self),viewWillDisappear:animated];
             }
+        }
+        #[unsafe(method(traitCollectionDidChange:))]
+        fn traits_changed(&self, previous: Option<&UITraitCollection>) {
+            unsafe {
+                let _: () = msg_send![super(self), traitCollectionDidChange: previous];
+            }
+            self.apply_palette();
+            self.build_rows();
+            self.refresh();
         }
         #[unsafe(method(textWillChange:))]
         fn text_will_change(&self, _input: Option<&AnyObject>) {
@@ -136,8 +164,13 @@ define_class!(
         }
         #[unsafe(method(selectionDidChange:))]
         fn selection_changed(&self, _input: Option<&AnyObject>) {
-            if !*self.ivars().updating_proxy.borrow() && *self.ivars().composing.borrow() {
-                self.clear();
+            match self.ivars().marked.borrow_mut().on_selection_changed() {
+                MarkedCleanup::Unmark => {
+                    self.with_proxy_update(|| self.textDocumentProxy().unmarkText());
+                    self.ivars().session.borrow_mut().reset();
+                    *self.ivars().composition.borrow_mut() = None;
+                }
+                MarkedCleanup::None => {}
             }
             self.refresh();
         }
@@ -155,32 +188,83 @@ define_class!(
             self.try_insert();
             self.refresh();
         }
+        #[unsafe(method(chimeVoice))]
+        fn voice(&self) {
+            self.handle_voice();
+            self.refresh();
+        }
+        #[unsafe(method(chimePage))]
+        fn page(&self) {
+            if self.ivars().marked.borrow().composing() {
+                let outcome = self.ivars().session.borrow_mut().page(true);
+                self.apply_ime_outcome(outcome);
+            }
+        }
+        #[unsafe(method(chimePick:))]
+        fn pick(&self, button: &UIButton) {
+            let index = button.tag() as usize;
+            if !self.ivars().marked.borrow().composing() {
+                return;
+            }
+            let outcome = self.ivars().session.borrow_mut().select_candidate(index);
+            self.apply_ime_outcome(outcome);
+        }
+        #[unsafe(method(chimeDeleteDown))]
+        fn delete_down(&self) {
+            self.delete_once();
+            self.start_delete_repeat();
+        }
+        #[unsafe(method(chimeDeleteUp))]
+        fn delete_up(&self) {
+            self.stop_delete_repeat();
+        }
         #[unsafe(method(chimeKey:))]
         fn key(&self, button: &UIButton) {
             let Some(label) = button.currentTitle() else {
                 return;
             };
-            let label = label.to_string();
-            let proxy = self.textDocumentProxy();
-            if self.type_with_ime(&label) {
-                return;
-            }
-            let action = self
-                .ivars()
-                .keys
-                .borrow_mut()
-                .type_key(&label, proxy.returnKeyType() == UIReturnKeyType::Default);
-            match action {
-                Key::Insert(value) => proxy.insertText(&NSString::from_str(value)),
-                Key::Delete => proxy.deleteBackward(),
-                Key::Layout => self.build_rows(),
-                Key::Ignore => (),
-            }
+            self.handle_label(&label.to_string());
         }
     }
 );
 
 impl Controller {
+    fn palette(&self) -> KeyboardPalette {
+        let dark = self.view().is_some_and(|view| unsafe {
+            view.traitCollection().userInterfaceStyle() == UIUserInterfaceStyle::Dark
+        });
+        KeyboardPalette::for_dark(dark)
+    }
+
+    fn color(hex: u32) -> Retained<UIColor> {
+        let channel = |shift: u32| ((hex >> shift) & 0xff) as f64 / 255.0;
+        UIColor::colorWithRed_green_blue_alpha(channel(16), channel(8), channel(0), 1.0)
+    }
+
+    fn apply_palette(&self) {
+        let palette = self.palette();
+        if let Some(view) = self.view() {
+            view.setBackgroundColor(Some(&Self::color(palette.canvas)));
+        }
+        let s = self.ivars();
+        s.voice
+            .setBackgroundColor(Some(&Self::color(palette.voice)));
+        s.status
+            .setBackgroundColor(Some(&Self::color(palette.candidate)));
+        s.candidates
+            .setBackgroundColor(Some(&Self::color(palette.candidate)));
+        s.page
+            .setBackgroundColor(Some(&Self::color(palette.function_key)));
+        s.voice.setTitleColor_forState(
+            Some(&Self::color(palette.voice_text)),
+            UIControlState::Normal,
+        );
+        s.status
+            .setTitleColor_forState(Some(&Self::color(palette.text)), UIControlState::Normal);
+        s.page
+            .setTitleColor_forState(Some(&Self::color(palette.accent)), UIControlState::Normal);
+    }
+
     fn open_shared_ime(&self) {
         let Ok(root) = group::shared_root() else {
             return;
@@ -212,11 +296,78 @@ impl Controller {
         let config = UserDictionaryConfig::new(shared, user)
             .with_prebuilt_dir(group::rime_prebuilt_dir(&root));
         let dictionary = load_dictionary(&group::dictionary_path(&root));
-        let _ = self
+        let mut session = self.ivars().session.borrow_mut();
+        let _ = session.open_rime(config, dictionary);
+        if !self.ivars().layout.borrow().chinese {
+            session.set_mode_english();
+        }
+    }
+
+    fn host_model_ready(&self) -> bool {
+        group::shared_root()
+            .ok()
+            .and_then(|root| Bus::open(&root).ok())
+            .and_then(|bus| bus.read_handshake(Role::Host).ok().flatten())
+            .is_some_and(|handshake| handshake.model_ready)
+    }
+
+    fn handle_label(&self, label: &str) {
+        match self.ivars().layout.borrow_mut().apply_control(label) {
+            LayoutAction::Relayout => {
+                self.build_rows();
+                return;
+            }
+            LayoutAction::ToggleMode => {
+                let want_chinese = self.ivars().layout.borrow().chinese;
+                if self.ivars().marked.borrow().composing() {
+                    let raw = self.ivars().session.borrow_mut().commit_raw();
+                    if let Some(text) = raw {
+                        self.apply_ime_outcome(TypingOutcome::Commit { text, next: None });
+                    } else {
+                        self.clear_composition();
+                    }
+                }
+                let mut session = self.ivars().session.borrow_mut();
+                let is_chinese = if session.ready() {
+                    session.mode() == TypingMode::Chinese
+                } else {
+                    !want_chinese
+                };
+                if is_chinese != want_chinese {
+                    session.toggle_mode();
+                }
+                drop(session);
+                self.build_rows();
+                self.refresh();
+                return;
+            }
+            LayoutAction::None => {}
+        }
+        if self.type_with_ime(label) {
+            return;
+        }
+        let proxy = self.textDocumentProxy();
+        let action = self
             .ivars()
-            .session
+            .keys
             .borrow_mut()
-            .open_rime(config, dictionary);
+            .type_key(label, proxy.returnKeyType() == UIReturnKeyType::Default);
+        match action {
+            Key::Insert(value) => {
+                proxy.insertText(&NSString::from_str(value));
+                if self
+                    .ivars()
+                    .layout
+                    .borrow_mut()
+                    .consume_shift_after_letter()
+                {
+                    self.build_rows();
+                }
+            }
+            Key::Delete => proxy.deleteBackward(),
+            Key::Layout => self.build_rows(),
+            Key::Ignore => (),
+        }
     }
 
     fn type_with_ime(&self, label: &str) -> bool {
@@ -224,23 +375,23 @@ impl Controller {
         if !session.ready() {
             return false;
         }
-        if label == "⇧" {
-            session.on_shift_down();
-            let outcome = session.finish_shift_tap();
-            let chinese = session.mode() == TypingMode::Chinese;
-            drop(session);
-            *self.ivars().chinese.borrow_mut() = chinese;
-            self.apply_ime_outcome(outcome);
-            self.build_rows();
-            return true;
-        }
         if session.mode() == TypingMode::English {
             return false;
         }
+        if label == "↵" && self.ivars().marked.borrow().composing() {
+            let raw = session.commit_raw();
+            drop(session);
+            if let Some(text) = raw {
+                self.apply_ime_outcome(TypingOutcome::Commit { text, next: None });
+            } else {
+                self.clear_composition();
+            }
+            return true;
+        }
         let outcome = match label {
-            "⌫" => session.process_key(chimein_core::typing::KeyInput::Backspace),
-            "Space" | "空格" => session.process_key(chimein_core::typing::KeyInput::Space),
-            "↵" => session.process_key(chimein_core::typing::KeyInput::Enter),
+            "⌫" => session.process_key(KeyInput::Backspace),
+            "Space" | "空格" => session.process_key(KeyInput::Space),
+            "↵" => session.process_key(KeyInput::Enter),
             other if other.chars().count() == 1 => {
                 session.process_char(other.chars().next().unwrap().to_ascii_lowercase())
             }
@@ -260,10 +411,7 @@ impl Controller {
         let proxy = self.textDocumentProxy();
         match outcome {
             TypingOutcome::PassThrough => (),
-            TypingOutcome::Cancelled => {
-                self.with_proxy_update(|| proxy.unmarkText());
-                *self.ivars().composing.borrow_mut() = false;
-            }
+            TypingOutcome::Cancelled => self.clear_composition(),
             TypingOutcome::Composing(state) => self.show_composition(&state),
             TypingOutcome::Commit { text, next } => {
                 self.with_proxy_update(|| {
@@ -273,45 +421,74 @@ impl Controller {
                 if let Some(state) = next {
                     self.show_composition(&state);
                 } else {
-                    *self.ivars().composing.borrow_mut() = false;
+                    self.ivars().marked.borrow_mut().set_composing(false);
+                    *self.ivars().composition.borrow_mut() = None;
                 }
             }
         }
     }
 
     fn with_proxy_update(&self, update: impl FnOnce()) {
-        *self.ivars().updating_proxy.borrow_mut() = true;
+        self.ivars().marked.borrow_mut().begin_proxy_update();
         update();
-        *self.ivars().updating_proxy.borrow_mut() = false;
+        self.ivars().marked.borrow_mut().end_proxy_update();
     }
 
-    fn show_composition(&self, state: &chimein_core::typing::CompositionState) {
-        let preview = if state.candidates.is_empty() {
-            state.preedit.clone()
-        } else {
-            format!(
-                "{}  {}",
-                state.preedit,
-                state
-                    .candidates
-                    .iter()
-                    .take(5)
-                    .map(|c| c.text.as_str())
-                    .collect::<Vec<_>>()
-                    .join(" ")
-            )
-        };
+    fn show_composition(&self, state: &CompositionState) {
         let marked = NSString::from_str(&state.preedit);
         let caret = state.caret_utf16.min(state.preedit.encode_utf16().count());
         self.with_proxy_update(|| {
             self.textDocumentProxy()
                 .setMarkedText_selectedRange(&marked, NSRange::new(caret, 0));
         });
-        *self.ivars().composing.borrow_mut() = true;
-        *self.ivars().highlighted.borrow_mut() = state.highlighted_index;
-        let strip = &self.ivars().strip;
-        strip.setEnabled(true);
-        strip.setTitle_forState(Some(&NSString::from_str(&preview)), UIControlState::Normal);
+        self.ivars().marked.borrow_mut().set_composing(true);
+        *self.ivars().composition.borrow_mut() = Some(state.clone());
+        self.render_candidates(state);
+    }
+
+    fn render_candidates(&self, state: &CompositionState) {
+        let s = self.ivars();
+        for child in s.candidate_row.arrangedSubviews().to_vec() {
+            child.removeFromSuperview();
+        }
+        let palette = self.palette();
+        s.status.setHidden(true);
+        s.candidates.setHidden(false);
+        s.page.setHidden(!(state.has_more || state.page_no > 0));
+        s.page.setEnabled(state.has_more);
+        for (index, candidate) in state.candidates.iter().enumerate() {
+            let personal = candidate.source == CandidateSource::PersonalDictionary;
+            let title = layout::candidate_label(index, &candidate.text, personal);
+            let button = UIButton::buttonWithType(UIButtonType::System, self.mtm());
+            button.setTitle_forState(Some(&NSString::from_str(&title)), UIControlState::Normal);
+            let highlighted = index == state.highlighted_index;
+            button.setBackgroundColor(Some(&Self::color(if highlighted {
+                palette.candidate_highlight
+            } else {
+                palette.candidate
+            })));
+            unsafe {
+                button.setTitleColor_forState(
+                    Some(&Self::color(if highlighted {
+                        palette.candidate_highlight_text
+                    } else {
+                        palette.text
+                    })),
+                    UIControlState::Normal,
+                );
+                button.setTag(index as isize);
+                button.layer().setCornerRadius(7.);
+                if let Some(label) = button.titleLabel() {
+                    label.setFont(Some(&UIFont::systemFontOfSize(16.)));
+                }
+                button.addTarget_action_forControlEvents(
+                    Some(self),
+                    sel!(chimePick:),
+                    UIControlEvents::TouchUpInside,
+                );
+            }
+            s.candidate_row.addArrangedSubview(&button);
+        }
     }
 
     fn document(&self) -> Option<String> {
@@ -345,32 +522,59 @@ impl Controller {
         Some(p.documentIdentifier().UUIDString().to_string())
     }
 
-    fn clear(&self) {
-        self.ivars().keys.borrow_mut().show(None);
-        *self.ivars().voice_text.borrow_mut() = None;
-        *self.ivars().voice_id.borrow_mut() = None;
-        if *self.ivars().updating_proxy.borrow() {
+    fn clear_composition(&self) {
+        if self.ivars().marked.borrow().updating_proxy() {
             return;
         }
-        if *self.ivars().composing.borrow() {
+        if self.ivars().marked.borrow().composing() {
             self.with_proxy_update(|| self.textDocumentProxy().unmarkText());
-            *self.ivars().composing.borrow_mut() = false;
         }
+        self.ivars().marked.borrow_mut().set_composing(false);
+        *self.ivars().composition.borrow_mut() = None;
         self.ivars().session.borrow_mut().reset();
-        let strip = &self.ivars().strip;
-        strip.setEnabled(false);
-        strip.setTitle_forState(None, UIControlState::Normal);
+    }
+
+    fn clear(&self) {
+        self.ivars().keys.borrow_mut().show(None);
+        self.ivars().voice_loop.borrow_mut().on_field_changed();
+        match self.ivars().marked.borrow_mut().on_focus_lost() {
+            MarkedCleanup::Unmark => {
+                self.with_proxy_update(|| self.textDocumentProxy().unmarkText());
+                self.ivars().session.borrow_mut().reset();
+            }
+            MarkedCleanup::None => {
+                if !self.ivars().marked.borrow().updating_proxy() {
+                    self.ivars().session.borrow_mut().reset();
+                }
+            }
+        }
+        *self.ivars().composition.borrow_mut() = None;
+        self.show_status("", false);
     }
 
     fn refresh(&self) {
-        if *self.ivars().composing.borrow() {
+        if self.ivars().marked.borrow().composing() {
+            if let Some(state) = self.ivars().composition.borrow().clone() {
+                self.render_candidates(&state);
+            }
             return;
         }
         let Some(doc) = self.document() else {
             self.clear();
             return;
         };
-        let chinese = *self.ivars().chinese.borrow();
+        self.poll_voice();
+        if matches!(
+            self.ivars().voice_loop.borrow().phase(),
+            VoicePhase::Ready { .. }
+                | VoicePhase::Requested { .. }
+                | VoicePhase::NeedsModel
+                | VoicePhase::NeedsAccess
+        ) {
+            self.render_voice_status();
+            return;
+        }
+        let chinese = self.ivars().layout.borrow().chinese;
         let result = {
             let mut inbox = self.ivars().inbox.borrow_mut();
             match &*inbox {
@@ -386,9 +590,9 @@ impl Controller {
                 item.text
             ),
             Ok(None) => if chinese {
-                "在 ChimeIn 中点「提供给键盘」"
+                "点按顶部语音键开始听写"
             } else {
-                "Tap Share with keyboard in ChimeIn"
+                "Tap the voice key to dictate"
             }
             .into(),
             Err(_) => if chinese {
@@ -399,133 +603,228 @@ impl Controller {
             .into(),
         };
         let item = result.ok().flatten();
-        if item.is_none() {
-            let voice_title = self.voice_strip_title();
-            let s = self.ivars();
-            if let Some(voice_title) = voice_title {
-                s.strip.setEnabled(true);
-                s.keys.borrow_mut().show(None);
-                s.strip.setTitle_forState(
-                    Some(&NSString::from_str(&voice_title)),
-                    UIControlState::Normal,
-                );
-                return;
-            }
-            s.strip.setEnabled(false);
-            s.keys.borrow_mut().show(None);
-            s.strip
-                .setTitle_forState(Some(&NSString::from_str(&title)), UIControlState::Normal);
+        let s = self.ivars();
+        s.keys
+            .borrow_mut()
+            .show(item.as_ref().map(|i| (doc, i.clone())));
+        self.show_status(&title, item.is_some());
+    }
+
+    fn poll_voice(&self) {
+        if !self.hasFullAccess() {
             return;
         }
-        let s = self.ivars();
-        s.strip.setEnabled(true);
-        s.keys.borrow_mut().show(item.map(|i| (doc, i)));
-        s.strip
-            .setTitle_forState(Some(&NSString::from_str(&title)), UIControlState::Normal);
-    }
-
-    fn voice_strip_title(&self) -> Option<String> {
-        *self.ivars().voice_text.borrow_mut() = None;
-        *self.ivars().voice_id.borrow_mut() = None;
-        if !self.hasFullAccess() {
-            return None;
-        }
-        let chinese = *self.ivars().chinese.borrow();
-        let request = if chinese {
-            "点按向 ChimeIn 请求听写"
-        } else {
-            "Tap to request dictation in ChimeIn"
+        let Ok(root) = group::shared_root() else {
+            return;
         };
-        let Some(voice) = group::shared_root()
-            .ok()
-            .and_then(|root| Bus::open(&root).ok())
-            .and_then(|bus| bus.read_voice().ok().flatten())
-        else {
-            return Some(request.into());
+        let Ok(bus) = Bus::open(&root) else {
+            return;
         };
-        if !ipc::voice_is_fresh(&voice) {
-            return Some(request.into());
-        }
+        let current = bus.expire_stale_voice().ok().flatten();
+        let Some(voice) = current else {
+            if matches!(
+                self.ivars().voice_loop.borrow().phase(),
+                VoicePhase::Requested { .. } | VoicePhase::Ready { .. }
+            ) {
+                let _ = self.ivars().voice_loop.borrow_mut().expire();
+            }
+            return;
+        };
         match voice.status {
             ipc::VoiceStatus::Ready => {
-                let text = voice.text.filter(|text| !text.trim().is_empty())?;
-                *self.ivars().voice_id.borrow_mut() = Some(voice.id);
-                *self.ivars().voice_text.borrow_mut() = Some(text.clone());
-                Some(format!(
-                    "{}  {}",
-                    if chinese {
-                        "插入听写"
-                    } else {
-                        "Insert dictation"
-                    },
-                    text
-                ))
-            }
-            ipc::VoiceStatus::Pending => Some(
-                if chinese {
-                    "已请求听写 · 请在 ChimeIn 中完成并分享"
-                } else {
-                    "Dictation requested · Finish and share in ChimeIn"
+                let fresh = ipc::voice_is_fresh(&voice);
+                if let Some(text) = voice
+                    .text
+                    .as_ref()
+                    .filter(|text| !text.trim().is_empty())
+                    .cloned()
+                {
+                    let effect = self.ivars().voice_loop.borrow_mut().on_host_result(
+                        voice.id,
+                        text,
+                        self.document().as_deref(),
+                        fresh,
+                    );
+                    self.apply_voice_effect(effect);
                 }
-                .into(),
-            ),
-            _ => Some(request.into()),
+            }
+            ipc::VoiceStatus::MissingModel => {
+                *self.ivars().voice_loop.borrow_mut() = VoiceLoop::default();
+                let _ =
+                    self.ivars()
+                        .voice_loop
+                        .borrow_mut()
+                        .on_voice_tap(true, false, self.document());
+            }
+            ipc::VoiceStatus::Cancelled | ipc::VoiceStatus::Failed => {
+                *self.ivars().voice_loop.borrow_mut() = VoiceLoop::default();
+            }
+            ipc::VoiceStatus::Pending => {}
         }
     }
 
-    fn try_insert(&self) {
-        if let (Some(text), Some(id)) = (
-            self.ivars().voice_text.borrow().clone(),
-            *self.ivars().voice_id.borrow(),
-        ) {
-            if self.document().is_some() {
-                self.textDocumentProxy()
-                    .insertText(&NSString::from_str(&text));
+    fn render_voice_status(&self) {
+        let chinese = self.ivars().layout.borrow().chinese;
+        let title = match self.ivars().voice_loop.borrow().phase() {
+            VoicePhase::NeedsAccess => {
+                if chinese {
+                    "请允许完全访问，仅用于本机通信"
+                } else {
+                    "Allow Full Access for on-device IPC"
+                }
+            }
+            VoicePhase::NeedsModel => {
+                if chinese {
+                    "请打开 ChimeIn 下载本机模型 · 离线打字仍可用"
+                } else {
+                    "Open ChimeIn to download a local model · Typing still works"
+                }
+            }
+            VoicePhase::Requested { .. } => {
+                if chinese {
+                    "听写中 · 点语音键取消 · 可用控制中心或打开 ChimeIn"
+                } else {
+                    "Dictating · Tap voice to cancel · Use Control Center or ChimeIn"
+                }
+            }
+            VoicePhase::Ready { text, .. } => {
+                return self.show_status(
+                    &format!(
+                        "{}  {}",
+                        if chinese {
+                            "插入听写"
+                        } else {
+                            "Insert dictation"
+                        },
+                        text
+                    ),
+                    true,
+                );
+            }
+            _ => {
+                if chinese {
+                    "点按顶部语音键开始听写"
+                } else {
+                    "Tap the voice key to dictate"
+                }
+            }
+        };
+        self.show_status(title, false);
+    }
+
+    fn show_status(&self, title: &str, enabled: bool) {
+        let s = self.ivars();
+        s.candidates.setHidden(true);
+        s.page.setHidden(true);
+        s.status.setHidden(false);
+        s.status.setEnabled(enabled);
+        s.status
+            .setTitle_forState(Some(&NSString::from_str(title)), UIControlState::Normal);
+        let chinese = self.ivars().layout.borrow().chinese;
+        let voice_title = match s.voice_loop.borrow().phase() {
+            VoicePhase::Requested { .. } => {
+                if chinese {
+                    "取消"
+                } else {
+                    "Cancel"
+                }
+            }
+            _ => {
+                if chinese {
+                    "语音"
+                } else {
+                    "Voice"
+                }
+            }
+        };
+        s.voice.setTitle_forState(
+            Some(&NSString::from_str(voice_title)),
+            UIControlState::Normal,
+        );
+    }
+
+    fn handle_voice(&self) {
+        if self.ivars().marked.borrow().composing() {
+            self.clear_composition();
+        }
+        let effect = self.ivars().voice_loop.borrow_mut().on_voice_tap(
+            self.hasFullAccess(),
+            self.host_model_ready(),
+            self.document(),
+        );
+        match effect {
+            VoiceEffect::PublishRequest => {
+                if let Ok(root) = group::shared_root() {
+                    if let Ok(bus) = Bus::open(&root) {
+                        if !self.host_model_ready() {
+                            let _ = bus.complete_voice(
+                                uuid::Uuid::new_v4(),
+                                ipc::VoiceStatus::MissingModel,
+                                None,
+                            );
+                        } else if let Ok(request) = bus.request_voice() {
+                            self.ivars()
+                                .voice_loop
+                                .borrow_mut()
+                                .bind_request_id(request.id);
+                        }
+                    }
+                }
+            }
+            other => self.apply_voice_effect(other),
+        }
+    }
+
+    fn apply_voice_effect(&self, effect: VoiceEffect) {
+        match effect {
+            VoiceEffect::None | VoiceEffect::PublishRequest => {}
+            VoiceEffect::Cancel { id } => {
                 if let Ok(root) = group::shared_root() {
                     if let Ok(bus) = Bus::open(&root) {
                         let _ = bus.complete_voice(id, ipc::VoiceStatus::Cancelled, None);
                     }
                 }
-                *self.ivars().voice_text.borrow_mut() = None;
-                *self.ivars().voice_id.borrow_mut() = None;
-                self.clear();
             }
-            return;
-        }
-        if *self.ivars().composing.borrow() {
-            let index = *self.ivars().highlighted.borrow();
-            let outcome = self.ivars().session.borrow_mut().select_candidate(index);
-            match outcome {
-                TypingOutcome::Commit { text, next } => {
-                    let proxy = self.textDocumentProxy();
-                    proxy.unmarkText();
-                    proxy.insertText(&NSString::from_str(&text));
-                    if let Some(state) = next {
-                        self.show_composition(&state);
-                    } else {
-                        *self.ivars().composing.borrow_mut() = false;
+            VoiceEffect::Insert { id, text } => {
+                if self.document().is_some() {
+                    self.textDocumentProxy()
+                        .insertText(&NSString::from_str(&text));
+                    self.ivars().voice_loop.borrow_mut().mark_inserted(id);
+                    if let Ok(root) = group::shared_root() {
+                        if let Ok(bus) = Bus::open(&root) {
+                            let _ = bus.complete_voice(id, ipc::VoiceStatus::Cancelled, None);
+                        }
                     }
                 }
-                TypingOutcome::Composing(state) => self.show_composition(&state),
-                TypingOutcome::Cancelled | TypingOutcome::PassThrough => {
-                    self.textDocumentProxy().unmarkText();
-                    *self.ivars().composing.borrow_mut() = false;
-                }
             }
+        }
+    }
+
+    fn try_insert(&self) {
+        if matches!(
+            self.ivars().voice_loop.borrow().phase(),
+            VoicePhase::Ready { .. }
+        ) {
+            let effect = self.ivars().voice_loop.borrow_mut().on_insert_tap();
+            self.apply_voice_effect(effect);
+            return;
+        }
+        if self.ivars().marked.borrow().composing() {
+            let index = self
+                .ivars()
+                .composition
+                .borrow()
+                .as_ref()
+                .map(|state| state.highlighted_index)
+                .unwrap_or(0);
+            let outcome = self.ivars().session.borrow_mut().select_candidate(index);
+            self.apply_ime_outcome(outcome);
             return;
         }
         let Some(doc) = self.document() else {
             return;
         };
         let Some(item) = self.ivars().keys.borrow_mut().take(&doc) else {
-            if self.hasFullAccess() {
-                if let Ok(root) = group::shared_root() {
-                    if let Ok(bus) = Bus::open(&root) {
-                        let _ = bus.request_voice();
-                    }
-                }
-                self.refresh();
-            }
             return;
         };
         self.clear();
@@ -545,8 +844,6 @@ impl Controller {
     }
 
     fn cancel_ready_voice(&self) {
-        *self.ivars().voice_text.borrow_mut() = None;
-        *self.ivars().voice_id.borrow_mut() = None;
         let Ok(root) = group::shared_root() else {
             return;
         };
@@ -560,17 +857,53 @@ impl Controller {
         }
     }
 
+    fn delete_once(&self) {
+        self.handle_label("⌫");
+    }
+
+    fn start_delete_repeat(&self) {
+        self.stop_delete_repeat();
+        let weak = Weak::new(self);
+        let block = RcBlock::new(move |_| {
+            if let Some(controller) = weak.load() {
+                controller.delete_once();
+            }
+        });
+        let timer =
+            unsafe { NSTimer::scheduledTimerWithTimeInterval_repeats_block(0.08, true, &block) };
+        *self.ivars().delete_timer.borrow_mut() = Some(timer);
+    }
+
+    fn stop_delete_repeat(&self) {
+        if let Some(timer) = self.ivars().delete_timer.take() {
+            timer.invalidate();
+        }
+    }
+
     fn build(&self) {
         let view = self.view().unwrap();
         let s = self.ivars();
-        let strip = &s.strip;
-        view.setBackgroundColor(Some(&UIColor::secondarySystemBackgroundColor()));
-        strip.setBackgroundColor(Some(&UIColor::tertiarySystemBackgroundColor()));
-        if let Some(label) = strip.titleLabel() {
+        s.strip.setAxis(UILayoutConstraintAxis::Horizontal);
+        s.strip.setSpacing(6.);
+        s.strip.setAlignment(UIStackViewAlignment::Fill);
+        s.candidate_row.setAxis(UILayoutConstraintAxis::Horizontal);
+        s.candidate_row.setSpacing(6.);
+        s.candidates.setShowsHorizontalScrollIndicator(false);
+        s.candidates.setAlwaysBounceHorizontal(true);
+        s.candidate_row
+            .setTranslatesAutoresizingMaskIntoConstraints(false);
+        s.candidates.addSubview(&s.candidate_row);
+        s.voice
+            .setTitle_forState(Some(&NSString::from_str("语音")), UIControlState::Normal);
+        s.page
+            .setTitle_forState(Some(&NSString::from_str("›")), UIControlState::Normal);
+        s.status
+            .setContentHorizontalAlignment(UIControlContentHorizontalAlignment::Left);
+        if let Some(label) = s.status.titleLabel() {
             label.setNumberOfLines(2);
             label.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
             unsafe {
-                label.setFont(Some(&UIFont::systemFontOfSize(16.)));
+                label.setFont(Some(&UIFont::systemFontOfSize(15.)));
             }
         }
         let layout = UIStackView::new(self.mtm());
@@ -580,14 +913,35 @@ impl Controller {
         }
         s.rows.setDistribution(UIStackViewDistribution::FillEqually);
         layout.setTranslatesAutoresizingMaskIntoConstraints(false);
-        layout.addArrangedSubview(strip);
+        s.strip.addArrangedSubview(&s.voice);
+        s.strip.addArrangedSubview(&s.status);
+        s.strip.addArrangedSubview(&s.candidates);
+        s.strip.addArrangedSubview(&s.page);
+        layout.addArrangedSubview(&s.strip);
         layout.addArrangedSubview(&s.rows);
         view.addSubview(&layout);
-        let height = view.heightAnchor().constraintEqualToConstant(268.);
+        let height = view.heightAnchor().constraintEqualToConstant(292.);
         height.setPriority(UILayoutPriorityDefaultHigh);
         for constraint in [
             height,
-            strip.heightAnchor().constraintEqualToConstant(54.),
+            s.strip.heightAnchor().constraintEqualToConstant(48.),
+            s.voice.widthAnchor().constraintEqualToConstant(56.),
+            s.page.widthAnchor().constraintEqualToConstant(36.),
+            s.candidate_row
+                .leadingAnchor()
+                .constraintEqualToAnchor(&s.candidates.contentLayoutGuide().leadingAnchor()),
+            s.candidate_row
+                .trailingAnchor()
+                .constraintEqualToAnchor(&s.candidates.contentLayoutGuide().trailingAnchor()),
+            s.candidate_row
+                .topAnchor()
+                .constraintEqualToAnchor(&s.candidates.contentLayoutGuide().topAnchor()),
+            s.candidate_row
+                .bottomAnchor()
+                .constraintEqualToAnchor(&s.candidates.contentLayoutGuide().bottomAnchor()),
+            s.candidate_row
+                .heightAnchor()
+                .constraintEqualToAnchor(&s.candidates.frameLayoutGuide().heightAnchor()),
             layout
                 .leadingAnchor()
                 .constraintEqualToAnchor_constant(&view.leadingAnchor(), 6.),
@@ -604,23 +958,36 @@ impl Controller {
             constraint.setActive(true);
         }
         unsafe {
-            strip.layer().setCornerRadius(14.);
-            strip.addTarget_action_forControlEvents(
+            for button in [&s.voice, &s.status, &s.page] {
+                button.layer().setCornerRadius(10.);
+            }
+            s.voice.addTarget_action_forControlEvents(
+                Some(self),
+                sel!(chimeVoice),
+                UIControlEvents::TouchUpInside,
+            );
+            s.status.addTarget_action_forControlEvents(
                 Some(self),
                 sel!(chimeArm),
                 UIControlEvents::TouchDown,
             );
-            strip.addTarget_action_forControlEvents(
+            s.status.addTarget_action_forControlEvents(
                 Some(self),
                 sel!(chimeInsert),
                 UIControlEvents::TouchUpInside,
             );
-            strip.addTarget_action_forControlEvents(
+            s.status.addTarget_action_forControlEvents(
                 Some(self),
                 sel!(chimeCancel),
                 UIControlEvents::TouchCancel | UIControlEvents::TouchUpOutside,
             );
+            s.page.addTarget_action_forControlEvents(
+                Some(self),
+                sel!(chimePage),
+                UIControlEvents::TouchUpInside,
+            );
         }
+        self.apply_palette();
         self.build_rows();
     }
 
@@ -629,54 +996,35 @@ impl Controller {
         for row in s.rows.arrangedSubviews().to_vec() {
             row.removeFromSuperview();
         }
-        let keys = s.keys.borrow();
-        let lines = if keys.numbers {
-            ["1234567890", "-/:;()$&@", ".,?!'#+"]
-        } else {
-            ["qwertyuiop", "asdfghjkl", "zxcvbnm"]
-        };
-        for (index, line) in lines.iter().enumerate() {
-            let mut labels: Vec<_> = line
-                .chars()
-                .map(|c| {
-                    if keys.upper {
-                        c.to_ascii_uppercase()
-                    } else {
-                        c
-                    }
-                    .to_string()
-                })
-                .collect();
-            if index == 2 {
-                labels.insert(0, if keys.numbers { "ABC" } else { "⇧" }.into());
-                labels.push("⌫".into());
-            }
+        let state = *s.layout.borrow();
+        for labels in layout::character_rows(state) {
             self.row(labels.iter().map(String::as_str));
         }
-        self.row([
-            "🌐",
-            if keys.numbers { "ABC" } else { "123" },
-            if *s.chinese.borrow() {
-                "空格"
-            } else {
-                "Space"
-            },
-            "，",
-            "。",
-            "↵",
-        ]);
+        let globe = self.needsInputModeSwitchKey();
+        let bottom = layout::bottom_row(state, globe);
+        self.row(bottom.iter().map(String::as_str));
+        self.apply_palette();
     }
 
     fn row<'a>(&self, keys: impl IntoIterator<Item = &'a str>) {
+        let palette = self.palette();
         let row = UIStackView::new(self.mtm());
         row.setDistribution(UIStackViewDistribution::FillEqually);
         row.setSpacing(4.);
         for key in keys {
             let b = UIButton::buttonWithType(UIButtonType::System, self.mtm());
             b.setTitle_forState(Some(&NSString::from_str(key)), UIControlState::Normal);
-            b.setBackgroundColor(Some(&UIColor::systemBackgroundColor()));
+            let function = matches!(
+                key,
+                "⇧" | "⌫" | "123" | "ABC" | "#+=" | "中/英" | "🌐" | "↵" | "空格" | "Space"
+            );
+            b.setBackgroundColor(Some(&Self::color(if function {
+                palette.function_key
+            } else {
+                palette.key
+            })));
             unsafe {
-                b.setTintColor(Some(&UIColor::labelColor()));
+                b.setTitleColor_forState(Some(&Self::color(palette.text)), UIControlState::Normal);
                 b.layer().setCornerRadius(7.);
                 if let Some(label) = b.titleLabel() {
                     label.setFont(Some(&UIFont::systemFontOfSize(
@@ -685,17 +1033,32 @@ impl Controller {
                 }
                 if key == "🌐" {
                     b.setAccessibilityLabel(
-                        Some(&NSString::from_str(if *self.ivars().chinese.borrow() {
-                            "切换键盘"
-                        } else {
-                            "Next keyboard"
-                        })),
+                        Some(&NSString::from_str(
+                            if self.ivars().layout.borrow().chinese {
+                                "切换键盘"
+                            } else {
+                                "Next keyboard"
+                            },
+                        )),
                         self.mtm(),
                     );
                     b.addTarget_action_forControlEvents(
                         Some(self),
                         sel!(handleInputModeListFromView:withEvent:),
                         UIControlEvents::AllTouchEvents,
+                    );
+                } else if key == "⌫" {
+                    b.addTarget_action_forControlEvents(
+                        Some(self),
+                        sel!(chimeDeleteDown),
+                        UIControlEvents::TouchDown,
+                    );
+                    b.addTarget_action_forControlEvents(
+                        Some(self),
+                        sel!(chimeDeleteUp),
+                        UIControlEvents::TouchUpInside
+                            | UIControlEvents::TouchUpOutside
+                            | UIControlEvents::TouchCancel,
                     );
                 } else {
                     b.addTarget_action_forControlEvents(
@@ -708,5 +1071,17 @@ impl Controller {
             row.addArrangedSubview(&b);
         }
         self.ivars().rows.addArrangedSubview(&row);
+    }
+}
+
+trait SessionMode {
+    fn set_mode_english(&mut self);
+}
+
+impl SessionMode for TypingSession {
+    fn set_mode_english(&mut self) {
+        if self.mode() != TypingMode::English {
+            self.toggle_mode();
+        }
     }
 }

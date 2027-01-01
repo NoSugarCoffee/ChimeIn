@@ -168,6 +168,24 @@ impl Bus {
         Ok(message)
     }
 
+    /// Drops an expired request or result so a later poll cannot insert it.
+    #[cfg(any(test, feature = "keyboard"))]
+    pub fn expire_stale_voice(&self) -> io::Result<Option<VoiceMessage>> {
+        let Some(message) = self.read_voice()? else {
+            return Ok(None);
+        };
+        if voice_is_fresh(&message) {
+            return Ok(Some(message));
+        }
+        if matches!(
+            message.status,
+            VoiceStatus::Pending | VoiceStatus::Ready | VoiceStatus::MissingModel
+        ) {
+            let _ = self.complete_voice(message.id, VoiceStatus::Cancelled, None)?;
+        }
+        Ok(None)
+    }
+
     fn write_voice(&self, message: &VoiceMessage) -> io::Result<()> {
         validate_voice(message)?;
         write_json(&self.root.join("voice.json"), message)
@@ -338,6 +356,22 @@ mod tests {
         }
         assert!(voice_text_allowed("请 Lisa 确认 API。"));
         assert!(!voice_text_allowed("yes\n"));
+    }
+
+    #[test]
+    fn expired_voice_results_are_cancelled_and_cannot_be_reused() {
+        let dir = tempfile::tempdir().unwrap();
+        let bus = Bus::open(dir.path()).unwrap();
+        let request = bus.request_voice().unwrap();
+        let mut stale = bus
+            .complete_voice(request.id, VoiceStatus::Ready, Some("过期结果".into()))
+            .unwrap();
+        stale.updated_at_ms = stale.updated_at_ms.saturating_sub(VOICE_TTL_MS + 1);
+        bus.write_voice(&stale).unwrap();
+        assert!(bus.expire_stale_voice().unwrap().is_none());
+        let cancelled = bus.read_voice().unwrap().unwrap();
+        assert_eq!(cancelled.status, VoiceStatus::Cancelled);
+        assert_eq!(cancelled.id, request.id);
     }
 
     #[test]

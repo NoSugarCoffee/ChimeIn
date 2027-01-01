@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 #[cfg(any(test, feature = "app"))]
 pub const DEFAULT_MODEL_ID: &str = QWEN_MODEL_ID;
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct CatalogItem {
     pub id: &'static str,
     pub name_en: &'static str,
@@ -62,9 +62,12 @@ pub fn default_descriptor() -> &'static ModelDescriptor {
 
 #[cfg(any(test, feature = "app"))]
 pub fn resolve_ready_model(root: &Path) -> Result<PathBuf> {
+    if let Some(desc) = preferred_ready_model(root, true) {
+        return Ok(registry_for(root).managed_path(desc));
+    }
     match registry_for(root).status(DEFAULT_MODEL_ID, true)? {
         ModelStatus::Ready { path, .. } => Ok(path),
-        ModelStatus::NotInstalled { .. } => anyhow::bail!("default model is not installed"),
+        ModelStatus::NotInstalled { .. } => anyhow::bail!("no local speech model is installed"),
         ModelStatus::Corrupted { reason, .. } => {
             anyhow::bail!("default model is corrupted: {reason}")
         }
@@ -75,10 +78,60 @@ pub fn resolve_ready_model(root: &Path) -> Result<PathBuf> {
 /// still verifies the SHA-256 digest before the weights are mapped.
 #[cfg(any(test, feature = "app"))]
 pub fn model_ready(root: &Path) -> bool {
-    matches!(
-        registry_for(root).status(DEFAULT_MODEL_ID, false),
-        Ok(ModelStatus::Ready { .. })
-    )
+    preferred_ready_model(root, false).is_some()
+}
+
+/// Catalog row with local install and digest status for the host model page.
+#[cfg(any(test, feature = "app"))]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CatalogStatus {
+    pub item: CatalogItem,
+    pub installed: bool,
+    pub verified: bool,
+    pub corrupted: bool,
+}
+
+#[cfg(any(test, feature = "app"))]
+pub fn catalog_status(root: &Path, verify_digest: bool) -> Vec<CatalogStatus> {
+    let registry = registry_for(root);
+    catalog()
+        .into_iter()
+        .map(|item| {
+            let status = registry.status(item.id, verify_digest);
+            CatalogStatus {
+                installed: matches!(status, Ok(ModelStatus::Ready { .. })),
+                verified: verify_digest && matches!(status, Ok(ModelStatus::Ready { .. })),
+                corrupted: matches!(status, Ok(ModelStatus::Corrupted { .. })),
+                item,
+            }
+        })
+        .collect()
+}
+
+/// Prefer the default bilingual model, then the light and high-accuracy tiers.
+#[cfg(any(test, feature = "app"))]
+pub fn preferred_model_ids() -> [&'static str; 5] {
+    [
+        DEFAULT_MODEL_ID,
+        chimein_core::registry::SENSEVOICE_SMALL_MODEL_ID,
+        chimein_core::registry::QWEN_1_7B_MODEL_ID,
+        chimein_core::registry::NEMOTRON_MODEL_ID,
+        chimein_core::registry::PARAKEET_EN_MODEL_ID,
+    ]
+}
+
+#[cfg(any(test, feature = "app"))]
+pub fn preferred_ready_model(root: &Path, verify_digest: bool) -> Option<&'static ModelDescriptor> {
+    let registry = registry_for(root);
+    for id in preferred_model_ids() {
+        if matches!(
+            registry.status(id, verify_digest),
+            Ok(ModelStatus::Ready { .. })
+        ) {
+            return V1_CATALOG.iter().find(|model| model.id == id);
+        }
+    }
+    None
 }
 
 #[cfg(any(test, feature = "app"))]
@@ -130,5 +183,15 @@ mod tests {
         ));
         assert!(!model_ready(dir.path()));
         assert!(catalog_json().unwrap().contains(DEFAULT_MODEL_ID));
+        let status = catalog_status(dir.path(), false);
+        assert_eq!(status.len(), 5);
+        assert!(status.iter().all(|row| !row.installed && !row.verified));
+        assert!(status
+            .iter()
+            .any(|row| row.item.id == chimein_core::registry::SENSEVOICE_SMALL_MODEL_ID));
+        assert!(status
+            .iter()
+            .any(|row| row.item.id == chimein_core::registry::QWEN_1_7B_MODEL_ID));
+        assert!(preferred_ready_model(dir.path(), false).is_none());
     }
 }
