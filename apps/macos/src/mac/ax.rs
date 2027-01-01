@@ -551,6 +551,48 @@ impl Watch {
         let _ = CFRunLoop::run_in_mode(Some(&mode), 0.05, false);
     }
 }
+/// Focused non-secure field with a readable `AXValue`. The full value stays in
+/// the returned string only for the caller to crop anchors, then it is dropped.
+pub fn readable_focused_value() -> Option<(i32, CFRetained<AXUIElement>, String)> {
+    if !trusted() || chimein_macos::secure_input() {
+        return None;
+    }
+    let process = front()?;
+    let pid = process.processIdentifier();
+    let focus = Focus::capture(process)?;
+    let field = focus.field?;
+    let value = readable_value(&field)?;
+    Some((pid, field, value))
+}
+
+pub fn readable_value(field: &AXUIElement) -> Option<String> {
+    if chimein_macos::secure_input() || protected(field) != Ok(false) {
+        return None;
+    }
+    let role = string(field, "AXRole").ok()??;
+    if role == "AXSecureTextField" {
+        return None;
+    }
+    let value = string(field, "AXValue").ok()??;
+    (value.chars().count() <= 100_000).then_some(value)
+}
+
+pub fn same_element(left: &AXUIElement, right: &AXUIElement) -> bool {
+    std::ptr::eq(left, right) || left == right
+}
+
+pub fn focused_field_matches(pid: i32, field: &AXUIElement) -> bool {
+    let Some(process) = front() else {
+        return false;
+    };
+    if process.processIdentifier() != pid || chimein_macos::secure_input() {
+        return false;
+    }
+    Focus::capture(process)
+        .and_then(|focus| focus.field)
+        .is_some_and(|current| same_element(&current, field))
+}
+
 impl Drop for Watch {
     fn drop(&mut self) {
         let drain_mode = ax_observer_drain_mode();

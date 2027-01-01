@@ -40,6 +40,7 @@ use capture::{Action, Event, Input, LoadedEngine};
 use chimein_core::{
     connections::{ConnectionProfile, ConnectionsStore, ConsentFeature, ProviderKind},
     dictionary::PersonalDictionary,
+    edit_learning::EditLearningStore,
     i18n::{Locale, Strings},
     recovery::{DraftReason, RecoverySlotKind, RecoveryStore},
     registry::{ModelRegistry, ModelStatus, NEMOTRON_MODEL_ID, QWEN_MODEL_ID, V1_CATALOG},
@@ -257,6 +258,7 @@ enum Message {
     DeleteConnection(String),
     OpenDictionaryEditor,
     Dictionary(dictionary_ui::Action),
+    EditLearningUpdated,
     ToggleCloudConsent(ConsentFeature),
     RevokeAllCloudConsent,
 }
@@ -513,6 +515,7 @@ fn surface() -> impl IntoElement {
     let prefs_path = Preferences::default_path().ok();
     let conns_path = ConnectionsStore::default_path().ok();
     let dict_path = PersonalDictionary::default_path().ok();
+    let learn_path = EditLearningStore::default_path().ok();
 
     let mut initial_prefs = prefs_path
         .as_ref()
@@ -580,7 +583,15 @@ fn surface() -> impl IntoElement {
     let keychain_present_sig = signal(compute_keychain_set(&initial_conns));
     let model_status_sig = signal(compute_model_statuses());
     let connections_sig = signal(initial_conns.clone());
-    let dictionary = dictionary_ui::Panel::new(initial_dict.clone());
+    let initial_learn = learn_path
+        .as_ref()
+        .and_then(|p| EditLearningStore::load(p).ok())
+        .unwrap_or_default();
+    let dictionary = dictionary_ui::Panel::new(
+        initial_dict.clone(),
+        initial_learn.clone(),
+        initial_prefs.learn_from_post_dictation_edits,
+    );
     let consent_sig = signal(initial_prefs.privacy_consent.clone());
     let test_failed = signal(false);
     let test_status = signal(UiText::default());
@@ -628,6 +639,7 @@ fn surface() -> impl IntoElement {
         let mut prefs = initial_prefs;
         let mut conns = initial_conns;
         let mut dict = initial_dict.unwrap_or_default();
+        let mut learn = initial_learn;
         let mut authorization = Arc::new(AtomicBool::new(true));
         let mut current = None::<LoadedEngine>;
         let mut load_gen: u64 = 1;
@@ -901,7 +913,27 @@ fn surface() -> impl IntoElement {
                 }
                 Message::OpenDictionaryEditor => mac::dialogs::dictionary(is_zh),
                 Message::Dictionary(action) => {
-                    dictionary.handle(action, &mut dict, dict_path.as_deref())
+                    if !dictionary.handle_learning(
+                        &action,
+                        dictionary_ui::LearningCtx {
+                            dict: &mut dict,
+                            dict_path: dict_path.as_deref(),
+                            learn: &mut learn,
+                            learn_path: learn_path.as_deref(),
+                            prefs: &mut prefs,
+                            prefs_path: prefs_path.as_deref(),
+                        },
+                    ) {
+                        dictionary.handle(action, &mut dict, dict_path.as_deref());
+                    }
+                }
+                Message::EditLearningUpdated => {
+                    if let Some(path) = learn_path.as_deref() {
+                        if let Ok(next) = EditLearningStore::load(path) {
+                            learn = next;
+                            dictionary.reload_suggestions(&learn);
+                        }
+                    }
                 }
                 Message::ToggleCloudConsent(feature) => {
                     if let Some(active_conn) = conns.active() {
@@ -1227,6 +1259,7 @@ fn surface() -> impl IntoElement {
                     }
                 }
                 Message::Key(Key::Purge) => {
+                    mac::edit_learn::finish();
                     if running {
                         session.purge();
                         route = PreviewRoute::Off;
@@ -1405,6 +1438,12 @@ fn surface() -> impl IntoElement {
                     } else {
                         match result {
                             Receipt::Entered | Receipt::Local | Receipt::Copied => {
+                                if result == Receipt::Entered {
+                                    mac::edit_learn::arm(
+                                        &text,
+                                        prefs.learn_from_post_dictation_edits,
+                                    );
+                                }
                                 sample_result.set(demo);
                                 let gen = recovery.record_succeeded(id, text, now);
                                 trial_generation
@@ -1561,6 +1600,7 @@ fn surface() -> impl IntoElement {
                     status.set(UiText::label(Strings::preparing));
                     update_menu(s.preparing(), true, &recovery);
 
+                    mac::edit_learn::finish();
                     delivery::start(
                         new_id,
                         overlay_mode == Overlay::Live,

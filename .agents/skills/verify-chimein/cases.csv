@@ -361,6 +361,11 @@ D020,dict-rime-restore,M117,Dictionary,After a successful Rime import choose Res
 D021,dict-rime-import,M117,Dictionary,Import a valid local user_pinyin.schema.yaml that can decode nihao,Custom schema import succeeds and writes rime/user without changing the bundled dictionary
 D022,dict-rime-import,M117,Dictionary,Import a directory that contains user_custom.dict.yaml and its schema or dictionary files,Directory import shows the custom dictionary and writes rime/user
 D023,dict-rime-import,M117,Dictionary,After a successful Rime import corrupt the active rime/user dictionary contents and relaunch,Bundled Apache-2.0 slim dictionary becomes active and the corrupt import is removed or bypassed
+D024,dict-edit-learn-switch,M117,Ready,Open Dictionary on a clean profile and inspect Learn from post-dictation edits,Switch is on and preferences omit the key or store learn_from_post_dictation_edits true
+D025,dict-edit-learn-switch,M117,Dictionary,Turn Learn from post-dictation edits off and relaunch the isolated profile,Switch stays off and preferences.json stores learn_from_post_dictation_edits false
+D026,dict-edit-learn-review,M117,Dictionary,Open Dictionary when edit_suggestions.json has no pending pairs,Suggested from edits is absent and the page stays limited to existing dictionary groups
+D027,dict-edit-learn-accept,M117,Dictionary,Show a pending wrong-to-right suggestion and choose Add,dictionary.json gains the preferred spelling and the pair leaves the pending queue
+D028,dict-edit-learn-dismiss,M117,Dictionary,Dismiss one pending suggestion and separately clear the remaining queue,Dismissed pairs stay out of dictionary.json and are not suggested again
 S001,dictation-bindings,M102,Recorder,"Block preferences.json.tmp as in Faults and try replacing and clearing Hold","Inline failure, saved file and both active bindings unchanged, retry succeeds after removing fault"
 S002,dictation-bindings,M95,Recorder,Hold F6 and Option+Space after immediate keydown commit while editing each row,"Committed once on keydown with canonical label, trailing repeat and keyup swallowed without dictation"
 S003,dictation-bindings,M94,Recorder,Set a multi-modifier combo and modifier+key chord by keyboard in both languages at 480 pt width,"Visible focus and accessible labels for both modes and clear actions, no clipping"
