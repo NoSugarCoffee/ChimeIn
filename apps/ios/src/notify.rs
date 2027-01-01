@@ -11,8 +11,12 @@ use crate::warm::STATE_NOTIFICATION;
 
 #[cfg(feature = "app")]
 static CMD_HANDLER: OnceLock<fn()> = OnceLock::new();
+#[cfg(feature = "app")]
+static CMD_OBSERVED: OnceLock<()> = OnceLock::new();
 #[cfg(feature = "keyboard")]
 static STATE_HANDLER: OnceLock<fn()> = OnceLock::new();
+#[cfg(feature = "keyboard")]
+static STATE_OBSERVED: OnceLock<()> = OnceLock::new();
 
 #[cfg(feature = "keyboard")]
 pub fn post_command() {
@@ -27,13 +31,13 @@ pub fn post_state() {
 #[cfg(feature = "app")]
 pub fn observe_command(handler: fn()) {
     let _ = CMD_HANDLER.set(handler);
-    observe(CMD_NOTIFICATION, cmd_callback);
+    CMD_OBSERVED.get_or_init(|| observe(CMD_NOTIFICATION, cmd_callback));
 }
 
 #[cfg(feature = "keyboard")]
 pub fn observe_state(handler: fn()) {
     let _ = STATE_HANDLER.set(handler);
-    observe(STATE_NOTIFICATION, state_callback);
+    STATE_OBSERVED.get_or_init(|| observe(STATE_NOTIFICATION, state_callback));
 }
 
 fn post(name: &str) {

@@ -89,16 +89,43 @@ impl VoiceLoop {
     }
 
     /// Starts a request that another control already assigned, such as Space hold-to-talk.
-    pub fn begin_bound_request(&mut self, id: Uuid, document: Option<String>) {
+    /// A ready voice-key result stays in place. An in-flight request ID is returned so
+    /// the caller can cancel it before binding the new take.
+    pub fn begin_bound_request(&mut self, id: Uuid, document: Option<String>) -> Option<Uuid> {
+        if matches!(self.phase, VoicePhase::Ready { .. }) {
+            return None;
+        }
+        let previous = match &self.phase {
+            VoicePhase::Requested { id: previous, .. } if *previous != id => Some(*previous),
+            _ => None,
+        };
         self.phase = VoicePhase::Requested { id, document };
+        previous
     }
 
-    pub fn mark_needs_access(&mut self) {
-        self.phase = VoicePhase::NeedsAccess;
+    #[must_use]
+    pub fn has_ready_result(&self) -> bool {
+        matches!(self.phase, VoicePhase::Ready { .. })
     }
 
-    pub fn mark_needs_model(&mut self) {
-        self.phase = VoicePhase::NeedsModel;
+    pub fn mark_needs_access(&mut self) -> Option<Uuid> {
+        self.mark_blocked(VoicePhase::NeedsAccess)
+    }
+
+    pub fn mark_needs_model(&mut self) -> Option<Uuid> {
+        self.mark_blocked(VoicePhase::NeedsModel)
+    }
+
+    fn mark_blocked(&mut self, phase: VoicePhase) -> Option<Uuid> {
+        if matches!(self.phase, VoicePhase::Ready { .. }) {
+            return None;
+        }
+        let previous = match &self.phase {
+            VoicePhase::Requested { id, .. } => Some(*id),
+            _ => None,
+        };
+        self.phase = phase;
+        previous
     }
 
     /// Records the identifier assigned by App Group IPC after a request is written.
@@ -329,5 +356,46 @@ mod tests {
                 text: "请确认".into()
             }
         );
+    }
+
+    #[test]
+    fn space_hold_preserves_ready_and_cancels_an_in_flight_voice_key_request() {
+        let mut loop_ = VoiceLoop::default();
+        let _ = loop_.on_voice_tap(true, true, Some("doc".into()));
+        let pending = match loop_.phase() {
+            VoicePhase::Requested { id, .. } => *id,
+            other => panic!("expected request, got {other:?}"),
+        };
+        let space = Uuid::from_u128(9);
+        assert_eq!(
+            loop_.begin_bound_request(space, Some("doc".into())),
+            Some(pending)
+        );
+        assert_eq!(
+            loop_.phase(),
+            &VoicePhase::Requested {
+                id: space,
+                document: Some("doc".into()),
+            }
+        );
+
+        let insert = loop_.on_host_result(space, "空格结果".into(), Some("doc"), true);
+        assert_eq!(
+            insert,
+            VoiceEffect::Insert {
+                id: space,
+                text: "空格结果".into()
+            }
+        );
+        assert!(loop_.has_ready_result());
+        assert_eq!(
+            loop_.begin_bound_request(Uuid::from_u128(10), Some("doc".into())),
+            None
+        );
+        assert!(matches!(loop_.phase(), VoicePhase::Ready { id, .. } if *id == space));
+        assert_eq!(loop_.mark_needs_access(), None);
+        assert!(matches!(loop_.phase(), VoicePhase::Ready { id, .. } if *id == space));
+        assert_eq!(loop_.mark_needs_model(), None);
+        assert!(matches!(loop_.phase(), VoicePhase::Ready { id, .. } if *id == space));
     }
 }

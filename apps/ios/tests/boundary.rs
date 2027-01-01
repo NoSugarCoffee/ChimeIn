@@ -88,7 +88,7 @@ fn keyboard_stays_free_of_asr_and_requests_open_access_for_local_ipc() {
     assert!(keyboard_src.contains("needsInputModeSwitchKey"));
     assert!(keyboard_src.contains("setMarkedText_selectedRange"));
     assert!(keyboard_src.contains("chimeSpaceDown:withEvent:"));
-    assert!(keyboard_src.contains("chimein://") || keyboard_src.contains("voice_session_url"));
+    assert!(keyboard_src.contains("warm::voice_session_url(request_id)"));
     assert!(!keyboard_src.contains("transcribe"));
     assert!(!keyboard_src.contains("WKWebView"));
     let layout = include_str!("../src/layout.rs");
@@ -121,7 +121,8 @@ fn warm_session_stays_on_the_host_and_rejects_open_urls() {
     let warm = include_str!("../src/warm.rs");
     assert!(warm.contains("chimein://voice-session"));
     assert!(warm.contains("only voice-session is accepted"));
+    assert!(warm.contains("pub fn standby_captures_pcm(capturing: bool) -> bool"));
     let host_src = include_str!("../src/warm_host.rs");
-    assert!(host_src.contains("Standby drops every buffer"));
-    assert!(host_src.contains("CAPTURING"));
+    assert!(host_src.contains("standby_captures_pcm(CAPTURING.load"));
+    assert!(host_src.contains(".append(pcm.as_ref())"));
 }

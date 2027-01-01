@@ -8,8 +8,9 @@ use crate::{
     ipc::Bus,
     notify, recording,
     warm::{
-        self, active_state, apply_command, inactive_state, parse_voice_session_url,
-        refresh_heartbeat, should_release_idle, ticket_is_fresh, touch_activity, CommandEffect,
+        self, active_state, apply_command, inactive_state, inflight_request,
+        launch_ticket_authorizes, parse_voice_session_url, refresh_heartbeat, should_release_idle,
+        standby_captures_pcm, touch_activity, transcription_is_current, CommandEffect,
         RecordingState, WarmSessionState, DEFAULT_IDLE_TIMEOUT_SECS,
     },
 };
@@ -26,7 +27,7 @@ use std::{
     ffi::c_void,
     ptr::NonNull,
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         Arc, Mutex,
     },
 };
@@ -34,6 +35,7 @@ use uuid::Uuid;
 
 static USER_ENABLED: AtomicBool = AtomicBool::new(false);
 static CAPTURING: AtomicBool = AtomicBool::new(false);
+static ENABLE_EPOCH: AtomicU64 = AtomicU64::new(0);
 static PENDING_URL: Mutex<Option<String>> = Mutex::new(None);
 
 thread_local! {
@@ -64,10 +66,10 @@ pub fn active() -> bool {
 }
 
 pub fn set_user_enabled(enabled: bool) {
-    USER_ENABLED.store(enabled, Ordering::Relaxed);
     if enabled {
         request_permission_then_activate();
     } else {
+        ENABLE_EPOCH.fetch_add(1, Ordering::SeqCst);
         deactivate();
     }
 }
@@ -135,27 +137,36 @@ fn observe_app_lifecycle() {
 
 fn consume_launch_signals() {
     let url = PENDING_URL.lock().unwrap_or_else(|e| e.into_inner()).take();
-    if let Some(url) = url {
-        if parse_voice_session_url(&url).is_ok() {
-            request_permission_then_activate();
-        }
-    }
+    let url_request_id = match url.as_deref() {
+        Some(url) => match parse_voice_session_url(url) {
+            Ok(id) => Some(id),
+            Err(_) => return,
+        },
+        None => None,
+    };
     let Ok(root) = group::shared_root() else {
         return;
     };
     let Ok(bus) = Bus::open(&root) else {
         return;
     };
-    if let Ok(Some(ticket)) = bus.take_launch_ticket() {
-        if ticket_is_fresh(&ticket, warm::now_ms()) {
-            request_permission_then_activate();
-        }
+    let Ok(Some(ticket)) = bus.read_launch_ticket() else {
+        return;
+    };
+    if !launch_ticket_authorizes(&ticket, url_request_id, warm::now_ms()) {
+        return;
     }
+    let _ = bus.take_launch_ticket();
+    request_permission_then_activate();
 }
 
 fn request_permission_then_activate() {
+    let epoch = ENABLE_EPOCH.fetch_add(1, Ordering::SeqCst) + 1;
     let response = RcBlock::new(move |granted: Bool| {
         DispatchQueue::main().exec_async(move || {
+            if ENABLE_EPOCH.load(Ordering::SeqCst) != epoch {
+                return;
+            }
             if granted.as_bool() {
                 activate();
             }
@@ -172,13 +183,13 @@ fn activate() {
     }
     let timeout = idle_timeout();
     let now = warm::now_ms();
-    RUNTIME.with_borrow_mut(|slot| {
+    let started = RUNTIME.with_borrow_mut(|slot| {
         if slot.as_ref().is_some_and(|runtime| runtime.state.active) {
             if let Some(runtime) = slot.as_mut() {
                 runtime.state = touch_activity(runtime.state.clone(), now);
                 publish(&runtime.state);
             }
-            return;
+            return true;
         }
         let mut runtime = Runtime {
             state: active_state(now, timeout),
@@ -190,29 +201,41 @@ fn activate() {
             runtime.state.recording_state = RecordingState::Error;
             runtime.state.active = false;
             publish(&runtime.state);
-            return;
+            return false;
         }
         start_heartbeat(&mut runtime);
         publish(&runtime.state);
         *slot = Some(runtime);
+        true
     });
-    USER_ENABLED.store(true, Ordering::Relaxed);
+    USER_ENABLED.store(started, Ordering::Relaxed);
 }
 
 fn deactivate() {
     CAPTURING.store(false, Ordering::Relaxed);
-    RUNTIME.with_borrow_mut(|slot| {
+    let cancelled = RUNTIME.with_borrow_mut(|slot| {
         if let Some(mut runtime) = slot.take() {
+            let cancelled = inflight_request(&runtime.state);
             if let Some(timer) = runtime.heartbeat.take() {
                 timer.invalidate();
             }
             stop_engine(&mut runtime);
             runtime.state = inactive_state(warm::now_ms(), runtime.state.idle_timeout_secs);
             publish(&runtime.state);
+            cancelled
         } else {
             publish_inactive();
+            None
         }
     });
+    if let Some(request_id) = cancelled {
+        if let Ok(root) = group::shared_root() {
+            if let Ok(bus) = Bus::open(&root) {
+                let _ = bus.complete_voice(request_id, crate::ipc::VoiceStatus::Cancelled, None);
+            }
+        }
+        notify::post_state();
+    }
     USER_ENABLED.store(false, Ordering::Relaxed);
 }
 
@@ -235,7 +258,10 @@ fn start_standby(runtime: &mut Runtime) -> Option<()> {
                 AVAudioSessionCategoryOptions::empty(),
             )
             .ok()?;
-        session.setActive_error(true).ok()?;
+        if session.setActive_error(true).is_err() {
+            abandon_standby_session(None);
+            return None;
+        }
         let engine = AVAudioEngine::new();
         let input = engine.inputNode();
         let format = input.outputFormatForBus(0);
@@ -243,13 +269,14 @@ fn start_standby(runtime: &mut Runtime) -> Option<()> {
             || format.sampleRate() <= 0.
             || format.commonFormat() != AVAudioCommonFormat::PCMFormatFloat32
         {
+            abandon_standby_session(None);
             return None;
         }
         let audio = runtime.audio.clone();
         let tap = RcBlock::new(
             move |pcm: NonNull<AVAudioPCMBuffer>, _time: NonNull<AVAudioTime>| {
                 // Standby drops every buffer. PCM is copied only after Start.
-                if CAPTURING.load(Ordering::Relaxed) {
+                if standby_captures_pcm(CAPTURING.load(Ordering::Relaxed)) {
                     let _ = audio
                         .lock()
                         .unwrap_or_else(|e| e.into_inner())
@@ -258,10 +285,27 @@ fn start_standby(runtime: &mut Runtime) -> Option<()> {
             },
         );
         input.installTapOnBus_bufferSize_format_block(0, 1024, None, RcBlock::as_ptr(&tap));
-        engine.startAndReturnError().ok()?;
+        if engine.startAndReturnError().is_err() {
+            abandon_standby_session(Some(&engine));
+            return None;
+        }
         runtime.engine = Some(engine);
     }
     Some(())
+}
+
+fn abandon_standby_session(engine: Option<&AVAudioEngine>) {
+    unsafe {
+        if let Some(engine) = engine {
+            engine.inputNode().removeTapOnBus(0);
+            engine.stop();
+        }
+        let _ = AVAudioSession::sharedInstance().setActive_withOptions_error(
+            false,
+            AVAudioSessionSetActiveOptions::NotifyOthersOnDeactivation,
+        );
+    }
+    CAPTURING.store(false, Ordering::Relaxed);
 }
 
 fn stop_engine(runtime: &mut Runtime) {
@@ -316,23 +360,25 @@ fn handle_pending_command() {
     let Ok(bus) = Bus::open(&root) else {
         return;
     };
-    let Ok(Some(envelope)) = bus.read_command() else {
+    let Ok(commands) = bus.take_commands() else {
         return;
     };
-    if warm::now_ms().saturating_sub(envelope.updated_at_ms) > 5_000 {
-        return;
-    }
-    let now = warm::now_ms();
-    let effect = RUNTIME.with_borrow(|slot| {
-        slot.as_ref()
-            .map(|runtime| apply_command(&runtime.state, envelope.command, now))
-            .unwrap_or(CommandEffect::Ignore)
-    });
-    match effect {
-        CommandEffect::Ignore => (),
-        CommandEffect::Start { request_id } => begin_capture(request_id),
-        CommandEffect::Stop { request_id } => finish_capture(request_id, true),
-        CommandEffect::Cancel { request_id } => finish_capture(request_id, false),
+    for envelope in commands {
+        let now = warm::now_ms();
+        if envelope.updated_at_ms > now || now - envelope.updated_at_ms > 5_000 {
+            continue;
+        }
+        let effect = RUNTIME.with_borrow(|slot| {
+            slot.as_ref()
+                .map(|runtime| apply_command(&runtime.state, envelope.command, now))
+                .unwrap_or(CommandEffect::Ignore)
+        });
+        match effect {
+            CommandEffect::Ignore => (),
+            CommandEffect::Start { request_id } => begin_capture(request_id),
+            CommandEffect::Stop { request_id } => finish_capture(request_id, true),
+            CommandEffect::Cancel { request_id } => finish_capture(request_id, false),
+        }
     }
 }
 
@@ -410,6 +456,13 @@ fn finish_capture(request_id: Uuid, transcribe: bool) {
 }
 
 fn complete_transcription(request_id: Uuid, text: Option<String>) {
+    let current = RUNTIME.with_borrow(|slot| {
+        slot.as_ref()
+            .is_some_and(|runtime| transcription_is_current(&runtime.state, request_id))
+    });
+    if !current {
+        return;
+    }
     if let Ok(root) = group::shared_root() {
         if let Ok(bus) = Bus::open(&root) {
             match text {

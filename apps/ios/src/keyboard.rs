@@ -653,12 +653,21 @@ impl Controller {
         self.show_status("", false);
     }
 
-    fn warm_ready(&self) -> bool {
+    fn warm_state(&self) -> Option<warm::WarmSessionState> {
         group::shared_root()
             .ok()
             .and_then(|root| Bus::open(&root).ok())
             .and_then(|bus| bus.read_warm_state().ok().flatten())
+    }
+
+    fn warm_ready(&self) -> bool {
+        self.warm_state()
             .is_some_and(|state| warm::warm_session_ready(&state, warm::now_ms()))
+    }
+
+    fn warm_startable(&self) -> bool {
+        self.warm_state()
+            .is_some_and(|state| warm::warm_session_startable(&state, warm::now_ms()))
     }
 
     fn touch_y(event: &UIEvent, view: Option<Retained<UIView>>) -> i32 {
@@ -710,6 +719,7 @@ impl Controller {
             self.hasFullAccess(),
             self.host_model_ready(),
             self.warm_ready(),
+            self.warm_startable(),
         );
         if matches!(effect, SpaceEffect::None) {
             return;
@@ -736,7 +746,13 @@ impl Controller {
 
     fn on_space_up(&self) {
         self.stop_space_timer();
-        let effect = self.ivars().space.borrow_mut().on_up();
+        if matches!(
+            self.ivars().space.borrow().phase(),
+            crate::space::SpacePhase::Down { .. }
+        ) {
+            self.on_space_hold();
+        }
+        let effect = self.ivars().space.borrow_mut().on_up(warm::now_ms());
         match effect {
             SpaceEffect::ShortPress => self.handle_label(if self.ivars().layout.borrow().chinese {
                 "空格"
@@ -784,30 +800,71 @@ impl Controller {
         match effect {
             SpaceEffect::None | SpaceEffect::ShortPress => {}
             SpaceEffect::NeedAccess => {
-                self.ivars().voice_loop.borrow_mut().mark_needs_access();
-                *self.ivars().space_banner.borrow_mut() = Some(if chinese {
-                    "请允许完全访问，仅用于本机通信".into()
-                } else {
-                    "Allow Full Access for on-device IPC".into()
-                });
+                if let Some(id) = self.ivars().voice_loop.borrow_mut().mark_needs_access() {
+                    self.cancel_voice_request(id);
+                }
+                if !self.ivars().voice_loop.borrow().has_ready_result() {
+                    *self.ivars().space_banner.borrow_mut() = Some(if chinese {
+                        "请允许完全访问，仅用于本机通信".into()
+                    } else {
+                        "Allow Full Access for on-device IPC".into()
+                    });
+                }
             }
             SpaceEffect::NeedModel => {
-                self.ivars().voice_loop.borrow_mut().mark_needs_model();
+                if let Some(id) = self.ivars().voice_loop.borrow_mut().mark_needs_model() {
+                    self.cancel_voice_request(id);
+                }
+                if !self.ivars().voice_loop.borrow().has_ready_result() {
+                    *self.ivars().space_banner.borrow_mut() = Some(if chinese {
+                        "请打开 ChimeIn 下载本机模型 · 离线打字仍可用".into()
+                    } else {
+                        "Open ChimeIn to download a local model · Typing still works".into()
+                    });
+                }
+            }
+            SpaceEffect::Busy => {
                 *self.ivars().space_banner.borrow_mut() = Some(if chinese {
-                    "请打开 ChimeIn 下载本机模型 · 离线打字仍可用".into()
+                    "上一句还在识别，请稍后再按住空格".into()
                 } else {
-                    "Open ChimeIn to download a local model · Typing still works".into()
+                    "Still transcribing. Hold Space again in a moment.".into()
                 });
             }
             SpaceEffect::Start { request_id } => {
-                if let Ok(root) = group::shared_root() {
-                    if let Ok(bus) = Bus::open(&root) {
-                        let _ = bus.request_voice_with_id(request_id);
-                        let _ = bus.publish_command(VoiceCommand::Start { request_id });
+                if self.ivars().voice_loop.borrow().has_ready_result() {
+                    *self.ivars().space.borrow_mut() = SpaceGesture::default();
+                    return;
+                }
+                if let VoicePhase::Requested { id, .. } = self.ivars().voice_loop.borrow().phase() {
+                    if *id != request_id {
+                        self.cancel_voice_request(*id);
                     }
                 }
+                let published = group::shared_root().ok().and_then(|root| {
+                    let bus = Bus::open(&root).ok()?;
+                    bus.request_voice_with_id(request_id).ok()?;
+                    if bus
+                        .publish_command(VoiceCommand::Start { request_id })
+                        .is_err()
+                    {
+                        let _ = bus.complete_voice(request_id, ipc::VoiceStatus::Cancelled, None);
+                        return None;
+                    }
+                    Some(())
+                });
+                if published.is_none() {
+                    *self.ivars().space.borrow_mut() = SpaceGesture::default();
+                    *self.ivars().voice_loop.borrow_mut() = VoiceLoop::default();
+                    *self.ivars().space_banner.borrow_mut() = Some(if chinese {
+                        "无法开始听写，请重试".into()
+                    } else {
+                        "Could not start dictation. Try again.".into()
+                    });
+                    return;
+                }
                 notify::post_command();
-                self.ivars()
+                let _ = self
+                    .ivars()
                     .voice_loop
                     .borrow_mut()
                     .begin_bound_request(request_id, self.document());
@@ -859,6 +916,14 @@ impl Controller {
                 } else {
                     "Opening ChimeIn to start jump-free dictation. Return here afterwards.".into()
                 });
+            }
+        }
+    }
+
+    fn cancel_voice_request(&self, id: uuid::Uuid) {
+        if let Ok(root) = group::shared_root() {
+            if let Ok(bus) = Bus::open(&root) {
+                let _ = bus.complete_voice(id, ipc::VoiceStatus::Cancelled, None);
             }
         }
     }

@@ -127,7 +127,45 @@ pub fn warm_session_ready(state: &WarmSessionState, now: u64) -> bool {
     state.version == PROTOCOL_VERSION
         && state.active
         && now <= state.expires_at
-        && now.saturating_sub(state.heartbeat_at) <= HEARTBEAT_GRACE_MS
+        && state.heartbeat_at <= now
+        && now - state.heartbeat_at <= HEARTBEAT_GRACE_MS
+}
+
+/// The host can accept a new Start only while standby is alive and idle enough
+/// to leave Listening/Transcribing.
+#[cfg(any(test, feature = "keyboard"))]
+#[must_use]
+pub fn warm_session_startable(state: &WarmSessionState, now: u64) -> bool {
+    warm_session_ready(state, now)
+        && matches!(
+            state.recording_state,
+            RecordingState::Idle | RecordingState::Ready | RecordingState::Error
+        )
+}
+
+/// Standby keeps the audio session running, but PCM is retained only after Start.
+#[cfg(any(test, feature = "app"))]
+#[must_use]
+pub fn standby_captures_pcm(capturing: bool) -> bool {
+    capturing
+}
+
+/// In-flight keyboard request that deactivation must complete as Cancelled.
+#[cfg(any(test, feature = "app"))]
+#[must_use]
+pub fn inflight_request(state: &WarmSessionState) -> Option<Uuid> {
+    match state.recording_state {
+        RecordingState::Listening | RecordingState::Transcribing => state.request_id,
+        RecordingState::Idle | RecordingState::Ready | RecordingState::Error => None,
+    }
+}
+
+/// A transcription callback may publish only while that same request is still
+/// the host's current transcribing take.
+#[cfg(any(test, feature = "app"))]
+#[must_use]
+pub fn transcription_is_current(state: &WarmSessionState, request_id: Uuid) -> bool {
+    state.request_id == Some(request_id) && state.recording_state == RecordingState::Transcribing
 }
 
 #[cfg(any(test, feature = "app"))]
@@ -161,7 +199,21 @@ pub fn touch_activity(mut state: WarmSessionState, now: u64) -> WarmSessionState
 pub fn ticket_is_fresh(ticket: &VoiceSessionTicket, now: u64) -> bool {
     ticket.version == PROTOCOL_VERSION
         && ticket.source == VOICE_SESSION_SOURCE
-        && now.saturating_sub(ticket.created_at_ms) <= LAUNCH_TICKET_TTL_MS
+        && ticket.created_at_ms <= now
+        && now - ticket.created_at_ms <= LAUNCH_TICKET_TTL_MS
+}
+
+/// A custom-scheme open may start standby only with a matching App Group ticket.
+/// Ticket-only launches stay allowed because the keyboard can write the App Group
+/// even when iOS drops the URL handoff.
+#[cfg(any(test, feature = "app"))]
+#[must_use]
+pub fn launch_ticket_authorizes(
+    ticket: &VoiceSessionTicket,
+    url_request_id: Option<Uuid>,
+    now: u64,
+) -> bool {
+    ticket_is_fresh(ticket, now) && url_request_id.is_none_or(|id| ticket.request_id == id)
 }
 
 /// Strict opener used by the keyboard and validated again by the host.
@@ -262,6 +314,46 @@ mod tests {
         assert!(!warm_session_ready(&state, now));
         state = inactive_state(now, DEFAULT_IDLE_TIMEOUT_SECS);
         assert!(!warm_session_ready(&state, now));
+        state = ready_idle(now);
+        state.heartbeat_at = now + 1;
+        assert!(!warm_session_ready(&state, now));
+    }
+
+    #[test]
+    fn startable_session_rejects_listening_and_transcribing() {
+        let now = 1_000_000;
+        let mut state = ready_idle(now);
+        assert!(warm_session_startable(&state, now));
+        state.recording_state = RecordingState::Ready;
+        assert!(warm_session_startable(&state, now));
+        state.recording_state = RecordingState::Listening;
+        assert!(warm_session_ready(&state, now));
+        assert!(!warm_session_startable(&state, now));
+        state.recording_state = RecordingState::Transcribing;
+        assert!(!warm_session_startable(&state, now));
+    }
+
+    #[test]
+    fn standby_drops_pcm_until_capture_starts() {
+        assert!(!standby_captures_pcm(false));
+        assert!(standby_captures_pcm(true));
+    }
+
+    #[test]
+    fn inflight_and_transcription_guards_follow_the_active_request() {
+        let now = 10;
+        let id = Uuid::from_u128(3);
+        let mut state = ready_idle(now);
+        assert_eq!(inflight_request(&state), None);
+        assert!(!transcription_is_current(&state, id));
+        state.recording_state = RecordingState::Listening;
+        state.request_id = Some(id);
+        assert_eq!(inflight_request(&state), Some(id));
+        state.recording_state = RecordingState::Transcribing;
+        assert!(transcription_is_current(&state, id));
+        assert!(!transcription_is_current(&state, Uuid::from_u128(4)));
+        state.request_id = None;
+        assert!(!transcription_is_current(&state, id));
     }
 
     #[test]
@@ -350,8 +442,27 @@ mod tests {
         };
         assert!(ticket_is_fresh(&ticket, now + 10));
         assert!(!ticket_is_fresh(&ticket, now + LAUNCH_TICKET_TTL_MS + 1));
+        let mut future = ticket.clone();
+        future.created_at_ms = now + 1;
+        assert!(!ticket_is_fresh(&future, now));
         let mut other = ticket.clone();
         other.source = "voice".into();
         assert!(!ticket_is_fresh(&other, now));
+        assert!(launch_ticket_authorizes(
+            &ticket,
+            Some(ticket.request_id),
+            now
+        ));
+        assert!(!launch_ticket_authorizes(
+            &ticket,
+            Some(Uuid::from_u128(2)),
+            now
+        ));
+        assert!(launch_ticket_authorizes(&ticket, None, now));
+        assert!(!launch_ticket_authorizes(
+            &future,
+            Some(future.request_id),
+            now
+        ));
     }
 }

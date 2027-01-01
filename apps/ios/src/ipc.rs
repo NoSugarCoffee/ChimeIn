@@ -23,6 +23,14 @@ use uuid::Uuid;
 
 pub const PROTOCOL_VERSION: u32 = 1;
 pub const VOICE_TTL_MS: u64 = 90_000;
+const MAX_PENDING_COMMANDS: usize = 32;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct VoiceCommandQueue {
+    version: u32,
+    commands: Vec<VoiceCommandEnvelope>,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Role {
@@ -338,25 +346,59 @@ impl Bus {
 
     #[cfg(any(test, feature = "keyboard"))]
     pub fn publish_command(&self, command: VoiceCommand) -> io::Result<VoiceCommandEnvelope> {
-        let envelope = VoiceCommandEnvelope {
-            version: PROTOCOL_VERSION,
-            command,
-            updated_at_ms: now_ms(),
-        };
-        write_json(&self.root.join("voice-cmd.json"), &envelope)?;
-        Ok(envelope)
+        self.with_cmd_lock(|| {
+            let envelope = VoiceCommandEnvelope {
+                version: PROTOCOL_VERSION,
+                command,
+                updated_at_ms: now_ms(),
+            };
+            let mut queue = self.read_command_queue_unlocked()?;
+            if queue.commands.len() >= MAX_PENDING_COMMANDS {
+                return Err(io::ErrorKind::WouldBlock.into());
+            }
+            queue.commands.push(envelope.clone());
+            write_json(&self.root.join("voice-cmd.json"), &queue)?;
+            Ok(envelope)
+        })
     }
 
+    /// Consumes every queued hold-to-talk command in publication order so a
+    /// quick Stop cannot hide an unread Start.
     #[cfg(any(test, feature = "app"))]
-    pub fn read_command(&self) -> io::Result<Option<VoiceCommandEnvelope>> {
-        let envelope: Option<VoiceCommandEnvelope> = read_json(&self.root.join("voice-cmd.json"))?;
-        if envelope
-            .as_ref()
-            .is_some_and(|envelope| envelope.version != PROTOCOL_VERSION)
+    pub fn take_commands(&self) -> io::Result<Vec<VoiceCommandEnvelope>> {
+        self.with_cmd_lock(|| {
+            let queue = self.read_command_queue_unlocked()?;
+            if queue.commands.is_empty() {
+                return Ok(Vec::new());
+            }
+            let path = self.root.join("voice-cmd.json");
+            let _ = fs::remove_file(&path);
+            Ok(queue.commands)
+        })
+    }
+
+    fn read_command_queue_unlocked(&self) -> io::Result<VoiceCommandQueue> {
+        let Some(queue) = read_json::<VoiceCommandQueue>(&self.root.join("voice-cmd.json"))? else {
+            return Ok(VoiceCommandQueue {
+                version: PROTOCOL_VERSION,
+                commands: Vec::new(),
+            });
+        };
+        if queue.version != PROTOCOL_VERSION
+            || queue.commands.len() > MAX_PENDING_COMMANDS
+            || queue
+                .commands
+                .iter()
+                .any(|envelope| envelope.version != PROTOCOL_VERSION)
         {
             return Err(io::ErrorKind::InvalidData.into());
         }
-        Ok(envelope)
+        Ok(queue)
+    }
+
+    fn with_cmd_lock<T>(&self, op: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
+        let _guard = VoiceLock::acquire(&self.root.join("voice-cmd.lock"))?;
+        op()
     }
 
     #[cfg(any(test, feature = "keyboard"))]
@@ -369,15 +411,20 @@ impl Bus {
     }
 
     #[cfg(any(test, feature = "app"))]
-    pub fn take_launch_ticket(&self) -> io::Result<Option<VoiceSessionTicket>> {
-        let path = self.root.join("voice-launch.json");
-        let ticket: Option<VoiceSessionTicket> = read_json(&path)?;
-        if ticket.is_some() {
-            let _ = fs::remove_file(&path);
-        }
+    pub fn read_launch_ticket(&self) -> io::Result<Option<VoiceSessionTicket>> {
+        let ticket: Option<VoiceSessionTicket> = read_json(&self.root.join("voice-launch.json"))?;
         Ok(ticket.filter(|ticket| {
             ticket.version == PROTOCOL_VERSION && ticket.source == crate::warm::VOICE_SESSION_SOURCE
         }))
+    }
+
+    #[cfg(any(test, feature = "app"))]
+    pub fn take_launch_ticket(&self) -> io::Result<Option<VoiceSessionTicket>> {
+        let ticket = self.read_launch_ticket()?;
+        if ticket.is_some() {
+            let _ = fs::remove_file(self.root.join("voice-launch.json"));
+        }
+        Ok(ticket)
     }
 
     #[cfg(any(test, feature = "app"))]
@@ -787,14 +834,23 @@ mod tests {
         assert_eq!(request.id, id);
         bus.publish_command(crate::warm::VoiceCommand::Start { request_id: id })
             .unwrap();
-        assert_eq!(
-            bus.read_command().unwrap().unwrap().command,
-            crate::warm::VoiceCommand::Start { request_id: id }
-        );
         bus.publish_command(crate::warm::VoiceCommand::Stop { request_id: id })
             .unwrap();
         bus.publish_command(crate::warm::VoiceCommand::Cancel { request_id: id })
             .unwrap();
+        let queued = bus.take_commands().unwrap();
+        assert_eq!(
+            queued
+                .iter()
+                .map(|envelope| envelope.command)
+                .collect::<Vec<_>>(),
+            vec![
+                crate::warm::VoiceCommand::Start { request_id: id },
+                crate::warm::VoiceCommand::Stop { request_id: id },
+                crate::warm::VoiceCommand::Cancel { request_id: id },
+            ]
+        );
+        assert!(bus.take_commands().unwrap().is_empty());
 
         let ticket = VoiceSessionTicket {
             version: PROTOCOL_VERSION,
@@ -803,6 +859,7 @@ mod tests {
             created_at_ms: now,
         };
         bus.publish_launch_ticket(&ticket).unwrap();
+        assert_eq!(bus.read_launch_ticket().unwrap().unwrap(), ticket);
         assert_eq!(bus.take_launch_ticket().unwrap().unwrap(), ticket);
         assert!(bus.take_launch_ticket().unwrap().is_none());
 

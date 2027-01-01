@@ -31,6 +31,7 @@ pub enum SpaceEffect {
     Stop { request_id: Uuid },
     Cancel { request_id: Uuid },
     OpenHost { request_id: Uuid },
+    Busy,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -73,6 +74,7 @@ impl SpaceGesture {
         open_access: bool,
         model_ready: bool,
         warm_ready: bool,
+        warm_startable: bool,
     ) -> SpaceEffect {
         let SpacePhase::Down {
             started_at_ms,
@@ -92,6 +94,10 @@ impl SpaceGesture {
         if !model_ready {
             self.phase = SpacePhase::Locked;
             return SpaceEffect::NeedModel;
+        }
+        if warm_ready && !warm_startable {
+            self.phase = SpacePhase::Locked;
+            return SpaceEffect::Busy;
         }
         let request_id = Uuid::new_v4();
         if warm_ready {
@@ -114,6 +120,7 @@ impl SpaceGesture {
                 | SpaceEffect::NeedModel
                 | SpaceEffect::Start { .. }
                 | SpaceEffect::OpenHost { .. }
+                | SpaceEffect::Busy
         )
     }
 
@@ -128,11 +135,20 @@ impl SpaceGesture {
         }
     }
 
-    pub fn on_up(&mut self) -> SpaceEffect {
+    pub fn on_up(&mut self, now_ms: u64) -> SpaceEffect {
         match self.phase {
-            SpacePhase::Down { .. } => {
+            SpacePhase::Down {
+                started_at_ms,
+                composing,
+                ..
+            } => {
                 self.phase = SpacePhase::Idle;
-                SpaceEffect::ShortPress
+                // A late timer must not turn a qualifying hold into a typed space.
+                if !composing && now_ms.saturating_sub(started_at_ms) >= LONG_PRESS_MS {
+                    SpaceEffect::None
+                } else {
+                    SpaceEffect::ShortPress
+                }
             }
             SpacePhase::Listening { request_id, .. } => {
                 self.phase = SpacePhase::Idle;
@@ -169,8 +185,11 @@ mod tests {
     fn short_press_keeps_the_existing_space_release() {
         let mut gesture = SpaceGesture::default();
         assert_eq!(gesture.on_down(0, false, 100), SpaceEffect::None);
-        assert_eq!(gesture.on_hold(200, true, true, true), SpaceEffect::None);
-        assert_eq!(gesture.on_up(), SpaceEffect::ShortPress);
+        assert_eq!(
+            gesture.on_hold(200, true, true, true, true),
+            SpaceEffect::None
+        );
+        assert_eq!(gesture.on_up(200), SpaceEffect::ShortPress);
         assert_eq!(gesture.phase(), &SpacePhase::Idle);
     }
 
@@ -178,15 +197,18 @@ mod tests {
     fn composing_never_starts_hold_to_talk() {
         let mut gesture = SpaceGesture::default();
         let _ = gesture.on_down(0, true, 80);
-        assert_eq!(gesture.on_hold(400, true, true, true), SpaceEffect::None);
-        assert_eq!(gesture.on_up(), SpaceEffect::ShortPress);
+        assert_eq!(
+            gesture.on_hold(400, true, true, true, true),
+            SpaceEffect::None
+        );
+        assert_eq!(gesture.on_up(400), SpaceEffect::ShortPress);
     }
 
     #[test]
     fn long_press_starts_listening_and_release_does_not_insert_space() {
         let mut gesture = SpaceGesture::default();
         let _ = gesture.on_down(1_000, false, 120);
-        let effect = gesture.on_hold(1_350, true, true, true);
+        let effect = gesture.on_hold(1_350, true, true, true, true);
         let request_id = match effect {
             SpaceEffect::Start { request_id } => request_id,
             other => panic!("expected start, got {other:?}"),
@@ -194,8 +216,8 @@ mod tests {
         assert!(SpaceGesture::should_haptic_after(&SpaceEffect::Start {
             request_id
         }));
-        assert_eq!(gesture.on_up(), SpaceEffect::Stop { request_id });
-        assert_eq!(gesture.on_up(), SpaceEffect::None);
+        assert_eq!(gesture.on_up(1_400), SpaceEffect::Stop { request_id });
+        assert_eq!(gesture.on_up(1_410), SpaceEffect::None);
     }
 
     #[test]
@@ -203,44 +225,63 @@ mod tests {
         let mut gesture = SpaceGesture::default();
         let _ = gesture.on_down(0, false, 10);
         assert_eq!(
-            gesture.on_hold(350, false, true, true),
+            gesture.on_hold(350, false, true, true, true),
             SpaceEffect::NeedAccess
         );
-        assert_eq!(gesture.on_up(), SpaceEffect::None);
+        assert_eq!(gesture.on_up(360), SpaceEffect::None);
 
         let _ = gesture.on_down(0, false, 10);
         assert_eq!(
-            gesture.on_hold(350, true, false, true),
+            gesture.on_hold(350, true, false, true, true),
             SpaceEffect::NeedModel
         );
-        assert_eq!(gesture.on_up(), SpaceEffect::None);
+        assert_eq!(gesture.on_up(360), SpaceEffect::None);
     }
 
     #[test]
     fn inactive_warm_session_opens_the_host_and_locks_release() {
         let mut gesture = SpaceGesture::default();
         let _ = gesture.on_down(0, false, 10);
-        let effect = gesture.on_hold(350, true, true, false);
+        let effect = gesture.on_hold(350, true, true, false, false);
         assert!(matches!(effect, SpaceEffect::OpenHost { .. }));
-        assert_eq!(gesture.on_up(), SpaceEffect::None);
+        assert_eq!(gesture.on_up(360), SpaceEffect::None);
     }
 
     #[test]
     fn swipe_cancel_and_keyboard_dismiss_drop_the_utterance() {
         let mut gesture = SpaceGesture::default();
         let _ = gesture.on_down(0, false, 200);
-        let SpaceEffect::Start { request_id } = gesture.on_hold(350, true, true, true) else {
+        let SpaceEffect::Start { request_id } = gesture.on_hold(350, true, true, true, true) else {
             panic!("expected listening");
         };
         assert_eq!(gesture.on_swipe(170), SpaceEffect::None);
         assert_eq!(gesture.on_swipe(150), SpaceEffect::Cancel { request_id });
-        assert_eq!(gesture.on_up(), SpaceEffect::None);
+        assert_eq!(gesture.on_up(400), SpaceEffect::None);
 
         let _ = gesture.on_down(0, false, 200);
-        let SpaceEffect::Start { request_id } = gesture.on_hold(350, true, true, true) else {
+        let SpaceEffect::Start { request_id } = gesture.on_hold(350, true, true, true, true) else {
             panic!("expected listening");
         };
         assert_eq!(gesture.cancel(), SpaceEffect::Cancel { request_id });
-        assert_eq!(gesture.on_up(), SpaceEffect::None);
+        assert_eq!(gesture.on_up(400), SpaceEffect::None);
+    }
+
+    #[test]
+    fn late_hold_timer_does_not_insert_space_after_350ms() {
+        let mut gesture = SpaceGesture::default();
+        let _ = gesture.on_down(0, false, 10);
+        assert_eq!(gesture.on_up(350), SpaceEffect::None);
+        assert_eq!(gesture.phase(), &SpacePhase::Idle);
+    }
+
+    #[test]
+    fn busy_host_locks_a_second_hold_without_opening_the_app() {
+        let mut gesture = SpaceGesture::default();
+        let _ = gesture.on_down(0, false, 10);
+        assert_eq!(
+            gesture.on_hold(350, true, true, true, false),
+            SpaceEffect::Busy
+        );
+        assert_eq!(gesture.on_up(360), SpaceEffect::None);
     }
 }
