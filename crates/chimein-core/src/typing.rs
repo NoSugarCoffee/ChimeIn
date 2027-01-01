@@ -510,6 +510,52 @@ struct FusedPage {
     state: CompositionState,
     engine_indices: Vec<Option<usize>>,
     has_personal_candidates: bool,
+    all_candidates: Vec<Candidate>,
+    all_indices: Vec<Option<usize>>,
+    window_start: usize,
+    page_size: usize,
+    engine_page_no: usize,
+    engine_has_more: bool,
+}
+
+impl FusedPage {
+    fn show_window(&mut self) {
+        let end = (self.window_start + self.page_size).min(self.all_candidates.len());
+        self.state.candidates = if self.window_start < self.all_candidates.len() {
+            self.all_candidates[self.window_start..end].to_vec()
+        } else {
+            Vec::new()
+        };
+        self.engine_indices = if self.window_start < self.all_indices.len() {
+            self.all_indices[self.window_start..end.min(self.all_indices.len())].to_vec()
+        } else {
+            Vec::new()
+        };
+        self.state.page_no = self.engine_page_no + self.window_start / self.page_size.max(1);
+        self.state.has_more = end < self.all_candidates.len() || self.engine_has_more;
+        if self.state.highlighted_index >= self.state.candidates.len() {
+            self.state.highlighted_index = 0;
+        }
+    }
+
+    fn can_page_fused(&self, next: bool) -> bool {
+        if next {
+            self.window_start + self.page_size < self.all_candidates.len()
+        } else {
+            self.window_start >= self.page_size
+        }
+    }
+
+    fn page_fused(&mut self, next: bool) -> CompositionState {
+        if next {
+            self.window_start += self.page_size;
+        } else {
+            self.window_start = self.window_start.saturating_sub(self.page_size);
+        }
+        self.state.highlighted_index = 0;
+        self.show_window();
+        self.state.clone()
+    }
 }
 
 /// Composable [`TypingEngine`] decorator that fuses [`PersonalDictionary`] matches
@@ -519,6 +565,7 @@ pub struct PersonalDictionaryTypingEngine<E> {
     inner: E,
     ranker: PersonalDictionaryRanker,
     fused_page: Option<FusedPage>,
+    page0_extra_pages: usize,
 }
 
 impl<E: TypingEngine> PersonalDictionaryTypingEngine<E> {
@@ -528,6 +575,7 @@ impl<E: TypingEngine> PersonalDictionaryTypingEngine<E> {
             inner,
             ranker: PersonalDictionaryRanker::new(dictionary),
             fused_page: None,
+            page0_extra_pages: 0,
         }
     }
 
@@ -538,6 +586,7 @@ impl<E: TypingEngine> PersonalDictionaryTypingEngine<E> {
 
     pub fn inner_mut(&mut self) -> &mut E {
         self.fused_page = None;
+        self.page0_extra_pages = 0;
         &mut self.inner
     }
 
@@ -549,39 +598,58 @@ impl<E: TypingEngine> PersonalDictionaryTypingEngine<E> {
     pub fn update_dictionary(&mut self, dictionary: PersonalDictionary) {
         self.ranker.update_dictionary(dictionary);
         self.fused_page = None;
+        self.page0_extra_pages = 0;
     }
 
-    fn apply_fusion(&mut self, mut state: CompositionState) -> CompositionState {
+    fn apply_fusion(&mut self, state: CompositionState) -> CompositionState {
         if state.page_no != 0 {
-            let engine_indices = (0..state.candidates.len()).map(Some).collect();
+            let mut state = state;
+            state.page_no += self.page0_extra_pages;
+            let engine_indices: Vec<Option<usize>> =
+                (0..state.candidates.len()).map(Some).collect();
             self.fused_page = Some(FusedPage {
                 state: state.clone(),
-                engine_indices,
+                engine_indices: engine_indices.clone(),
                 has_personal_candidates: false,
+                all_candidates: state.candidates.clone(),
+                all_indices: engine_indices,
+                window_start: 0,
+                page_size: state.candidates.len().max(1),
+                engine_page_no: state.page_no,
+                engine_has_more: state.has_more,
             });
             return state;
         }
 
+        let page_size = state.candidates.len().max(1);
+        let engine_has_more = state.has_more;
         let fused = self
             .ranker
-            .fuse_with_mapping(&state.raw_input, state.candidates);
+            .fuse_with_mapping(&state.raw_input, state.candidates.clone());
         let has_personal = fused
             .candidates
             .iter()
             .any(|c| c.source == CandidateSource::PersonalDictionary);
-        state.candidates = fused.candidates;
+        let mut page = FusedPage {
+            state,
+            engine_indices: Vec::new(),
+            has_personal_candidates: has_personal,
+            all_candidates: fused.candidates,
+            all_indices: fused.engine_indices,
+            window_start: 0,
+            page_size,
+            engine_page_no: 0,
+            engine_has_more,
+        };
         if has_personal {
             // Highlight the top promoted personal entry on page 0.
-            state.highlighted_index = 0;
-        } else if state.highlighted_index >= state.candidates.len() {
-            state.highlighted_index = 0;
+            page.state.highlighted_index = 0;
         }
-        self.fused_page = Some(FusedPage {
-            state: state.clone(),
-            engine_indices: fused.engine_indices,
-            has_personal_candidates: has_personal,
-        });
-        state
+        page.show_window();
+        self.page0_extra_pages = page.all_candidates.len().saturating_sub(1) / page.page_size;
+        let visible = page.state.clone();
+        self.fused_page = Some(page);
+        visible
     }
 
     fn wrap_outcome(&mut self, outcome: TypingOutcome) -> TypingOutcome {
@@ -592,6 +660,7 @@ impl<E: TypingEngine> PersonalDictionaryTypingEngine<E> {
                     Some(state) => Some(self.apply_fusion(state)),
                     None => {
                         self.fused_page = None;
+                        self.page0_extra_pages = 0;
                         None
                     }
                 };
@@ -599,6 +668,7 @@ impl<E: TypingEngine> PersonalDictionaryTypingEngine<E> {
             }
             TypingOutcome::Cancelled => {
                 self.fused_page = None;
+                self.page0_extra_pages = 0;
                 TypingOutcome::Cancelled
             }
             TypingOutcome::PassThrough => TypingOutcome::PassThrough,
@@ -620,6 +690,9 @@ impl<E: TypingEngine> TypingEngine for PersonalDictionaryTypingEngine<E> {
                         if idx < page.state.candidates.len() {
                             return self.select_candidate(idx);
                         }
+                        // Digits past the visible window must not fall through to the
+                        // underlying engine page, which can still hold hidden candidates.
+                        return TypingOutcome::Composing(page.state.clone());
                     }
                     KeyInput::ArrowDown if !page.state.candidates.is_empty() => {
                         page.state.highlighted_index =
@@ -635,6 +708,15 @@ impl<E: TypingEngine> TypingEngine for PersonalDictionaryTypingEngine<E> {
                     _ => {}
                 }
             }
+            match key {
+                KeyInput::PageDown if page.can_page_fused(true) => {
+                    return TypingOutcome::Composing(page.page_fused(true));
+                }
+                KeyInput::PageUp if page.can_page_fused(false) => {
+                    return TypingOutcome::Composing(page.page_fused(false));
+                }
+                _ => {}
+            }
         }
         let outcome = self.inner.process_key(key);
         self.wrap_outcome(outcome)
@@ -647,6 +729,7 @@ impl<E: TypingEngine> TypingEngine for PersonalDictionaryTypingEngine<E> {
                     None => {
                         let text = page.state.candidates[index].text.clone();
                         self.fused_page = None;
+                        self.page0_extra_pages = 0;
                         self.inner.reset();
                         return TypingOutcome::Commit { text, next: None };
                     }
@@ -656,6 +739,9 @@ impl<E: TypingEngine> TypingEngine for PersonalDictionaryTypingEngine<E> {
                     }
                 }
             }
+            if index >= page.state.candidates.len() {
+                return TypingOutcome::Composing(page.state);
+            }
         }
         let outcome = self.inner.select_candidate(index);
         self.wrap_outcome(outcome)
@@ -663,11 +749,13 @@ impl<E: TypingEngine> TypingEngine for PersonalDictionaryTypingEngine<E> {
 
     fn commit_raw(&mut self) -> Option<String> {
         self.fused_page = None;
+        self.page0_extra_pages = 0;
         self.inner.commit_raw()
     }
 
     fn reset(&mut self) {
         self.fused_page = None;
+        self.page0_extra_pages = 0;
         self.inner.reset();
     }
 
@@ -678,6 +766,7 @@ impl<E: TypingEngine> TypingEngine for PersonalDictionaryTypingEngine<E> {
     fn set_mode(&mut self, mode: TypingMode) {
         if mode == TypingMode::English {
             self.fused_page = None;
+            self.page0_extra_pages = 0;
         }
         self.inner.set_mode(mode);
     }
@@ -1174,10 +1263,58 @@ mod tests {
             TypingOutcome::Composing(s) => s,
             other => panic!("expected Composing, got {other:?}"),
         };
-        assert_eq!(page1.page_no, 1);
-        assert_eq!(page1.candidates.len(), 1);
-        assert_eq!(page1.candidates[0].text, "彩明");
+        // Fusion can overflow the engine page; PageDown first reveals the leftover
+        // engine candidate before advancing to the next engine page.
+        assert_eq!(page1.candidates[0].text, "采明");
         assert_eq!(page1.candidates[0].source, CandidateSource::Engine);
+        let page2 = match engine.process_key(KeyInput::PageDown) {
+            TypingOutcome::Composing(s) => s,
+            other => panic!("expected Composing, got {other:?}"),
+        };
+        assert_eq!(page2.page_no, 2);
+        assert_eq!(page2.candidates.len(), 1);
+        assert_eq!(page2.candidates[0].text, "彩明");
+        assert_eq!(page2.candidates[0].source, CandidateSource::Engine);
+    }
+
+    #[test]
+    fn fused_window_consumes_out_of_range_digits_without_selecting_hidden_candidates() {
+        let mut dict = PersonalDictionary::default();
+        dict.upsert(
+            "1".into(),
+            "ChimeIn".into(),
+            vec!["chimein".into(), "菜明".into()],
+        )
+        .unwrap();
+
+        let inner =
+            FakeTypingEngine::with_lexicon(&[("caiming", &["才名", "菜明", "采明", "彩明"])]);
+        let mut engine = PersonalDictionaryTypingEngine::new(inner, dict);
+
+        for ch in "caiming".chars() {
+            engine.process_key(KeyInput::Char(ch));
+        }
+        let overflow = match engine.process_key(KeyInput::PageDown) {
+            TypingOutcome::Composing(s) => s,
+            other => panic!("expected overflow page, got {other:?}"),
+        };
+        assert_eq!(overflow.candidates.len(), 1);
+        assert_eq!(overflow.candidates[0].text, "采明");
+
+        // Digit 2 is past the visible overflow window. The underlying engine page
+        // still holds "菜明" at index 1 and must not commit it.
+        let still = match engine.process_key(KeyInput::Digit(2)) {
+            TypingOutcome::Composing(s) => s,
+            other => panic!("out-of-range digit must stay composing, got {other:?}"),
+        };
+        assert_eq!(still.candidates[0].text, "采明");
+        assert_eq!(
+            engine.process_key(KeyInput::Digit(1)),
+            TypingOutcome::Commit {
+                text: "采明".into(),
+                next: None,
+            }
+        );
     }
 
     #[test]
