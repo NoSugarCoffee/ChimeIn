@@ -28,6 +28,7 @@ mod llm;
 mod mac;
 #[allow(dead_code)]
 mod memory;
+mod microphone;
 mod models;
 mod permissions;
 mod settings;
