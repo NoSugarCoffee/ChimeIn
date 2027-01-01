@@ -6,6 +6,7 @@ pub mod processor;
 pub mod recognizer;
 pub mod recovery;
 pub mod registry;
+pub mod rime_dict;
 pub mod session;
 pub mod settings;
 pub mod spacing;

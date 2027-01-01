@@ -734,6 +734,9 @@ fn surface() -> impl IntoElement {
                     );
                 }
                 Message::SelectTab(t) => {
+                    if t == NavTab::Dictionary {
+                        dictionary.refresh_rime_status();
+                    }
                     select_tab(t);
                 }
                 Message::FinishGuide => {
@@ -748,6 +751,7 @@ fn surface() -> impl IntoElement {
                     }
                 }
                 Message::ShowMainWindow => {
+                    dictionary.refresh_rime_status();
                     settings.focus();
                 }
                 Message::MicsUpdated { generation, mics } => {
@@ -1122,6 +1126,9 @@ fn surface() -> impl IntoElement {
                     }
                 }
                 Message::RefreshMicrophones => {
+                    // Window open and focus reuse this message. Inline may have
+                    // fallen back while Settings stayed open, so reload status.
+                    dictionary.refresh_rime_status();
                     mic_list_gen = mic_list_gen.saturating_add(1);
                     let generation = mic_list_gen;
                     thread::spawn(move || {
@@ -1791,7 +1798,11 @@ fn surface() -> impl IntoElement {
         }
     });
 
-    let rail = dynamic(move || settings::rail(pal, ui.get().1, tab, mark.clone(), select_tab));
+    let rail = dynamic(move || {
+        settings::rail(pal, ui.get().1, tab, mark.clone(), |target| {
+            send(Message::SelectTab(target));
+        })
+    });
     let catalog = models::Panel {
         availability: model_status_sig,
         selected: selected_model,

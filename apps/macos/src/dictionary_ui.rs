@@ -1,7 +1,13 @@
 use crate::settings::*;
 use crate::{mac, send, Message, Palette, Strings, UiText};
-use chimein_core::dictionary::{
-    DictionaryEntry, ImportPreview, PersonalDictionary, RowStatus, MAX_FILE_BYTES,
+use chimein_core::{
+    dictionary::{DictionaryEntry, ImportPreview, PersonalDictionary, RowStatus, MAX_FILE_BYTES},
+    rime_dict::{DictionaryMessage, PinyinDictionaryStatus},
+    typing::UserDictionaryConfig,
+};
+use chimein_rime::{
+    current_status, import_user_dictionary, resolve_shared_data_dir_for_app,
+    restore_bundled_dictionary,
 };
 use nsh_core::prelude::*;
 use std::{
@@ -9,6 +15,7 @@ use std::{
     io::Read,
     path::{Path, PathBuf},
     sync::Arc,
+    thread,
 };
 
 const PAGE: usize = 12;
@@ -23,6 +30,9 @@ pub enum Action {
     Preview(PathBuf),
     Confirm,
     Cancel,
+    ImportRime(PathBuf),
+    ImportRimeFinished(Result<PinyinDictionaryStatus, DictionaryMessage>),
+    RestoreRime,
 }
 
 fn read_preview(dict: &PersonalDictionary, path: &Path) -> anyhow::Result<ImportPreview> {
@@ -34,13 +44,58 @@ fn read_preview(dict: &PersonalDictionary, path: &Path) -> anyhow::Result<Import
     dict.preview(&bytes)
 }
 
+fn bundle_resources_dir() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    Some(exe.parent()?.parent()?.join("Resources"))
+}
+
+fn rime_config() -> anyhow::Result<UserDictionaryConfig> {
+    let shared = resolve_shared_data_dir_for_app(bundle_resources_dir().as_deref())?;
+    UserDictionaryConfig::default_for_shared_dir(shared)
+}
+
+fn load_rime_status() -> PinyinDictionaryStatus {
+    rime_config()
+        .map(|config| current_status(&config))
+        .unwrap_or(PinyinDictionaryStatus::Bundled)
+}
+
+fn to_message(err: anyhow::Error) -> DictionaryMessage {
+    if let Some(message) = err.downcast_ref::<DictionaryMessage>() {
+        return message.clone();
+    }
+    if let Some(message) = err
+        .chain()
+        .find_map(|cause| cause.downcast_ref::<DictionaryMessage>())
+    {
+        return message.clone();
+    }
+    DictionaryMessage::new(
+        format!("无法更新拼音词库：{err:#}"),
+        format!("Could not update the Pinyin dictionary: {err:#}"),
+    )
+}
+
+fn import_rime(source: &Path) -> Result<PinyinDictionaryStatus, DictionaryMessage> {
+    let config = rime_config().map_err(to_message)?;
+    import_user_dictionary(&config, source).map_err(to_message)
+}
+
+fn restore_rime() -> Result<PinyinDictionaryStatus, DictionaryMessage> {
+    let config = rime_config().map_err(to_message)?;
+    restore_bundled_dictionary(&config).map_err(to_message)
+}
+
 #[derive(Clone, Copy)]
 pub struct Panel {
     entries: Signal<Vec<DictionaryEntry>>,
     developer_enabled: Signal<bool>,
     pending: Signal<Option<Arc<ImportPreview>>>,
     notice: Signal<UiText>,
+    notice_ok: Signal<bool>,
     page: Signal<usize>,
+    rime_status: Signal<PinyinDictionaryStatus>,
+    rime_importing: Signal<bool>,
 }
 
 impl Panel {
@@ -62,12 +117,84 @@ impl Panel {
             developer_enabled: signal(dict.developer_enabled),
             pending: signal(None),
             notice: signal(notice),
+            notice_ok: signal(false),
             page: signal(0),
+            rime_status: signal(load_rime_status()),
+            rime_importing: signal(false),
         }
     }
 
+    pub fn refresh_rime_status(self) {
+        self.rime_status.set(load_rime_status());
+    }
+
     pub fn handle(self, action: Action, dict: &mut PersonalDictionary, path: Option<&Path>) {
+        if matches!(action, Action::RestoreRime) && self.rime_importing.get_untracked() {
+            return;
+        }
         self.notice.set(UiText::default());
+        self.notice_ok.set(false);
+        self.refresh_rime_status();
+        if let Action::ImportRime(source) = action {
+            if self.rime_importing.get_untracked() {
+                return;
+            }
+            self.rime_importing.set(true);
+            self.notice.set(UiText::new(|s| {
+                s.pick(
+                    "正在导入自定义 Rime 词库…",
+                    "Importing the custom Rime dictionary…",
+                )
+                .into()
+            }));
+            thread::spawn(move || {
+                let result = import_rime(&source);
+                send(Message::Dictionary(Action::ImportRimeFinished(result)));
+            });
+            return;
+        }
+        if let Action::ImportRimeFinished(result) = action {
+            self.rime_importing.set(false);
+            match result {
+                Ok(status) => {
+                    self.rime_status.set(status);
+                    self.notice_ok.set(true);
+                    self.notice.set(UiText::new(|s| {
+                        s.pick(
+                            "已导入自定义 Rime 词库。ChimeIn Inline 会在导入文件变化后重新加载。",
+                            "Imported the custom Rime dictionary. ChimeIn Inline reloads after the imported files change.",
+                        )
+                        .into()
+                    }));
+                }
+                Err(message) => {
+                    self.rime_status.set(load_rime_status());
+                    self.notice
+                        .set(UiText::new(move |s| message.pick(s.is_zh()).to_owned()));
+                }
+            }
+            return;
+        }
+        if matches!(action, Action::RestoreRime) {
+            match restore_rime() {
+                Ok(status) => {
+                    self.rime_status.set(status);
+                    self.notice_ok.set(true);
+                    self.notice.set(UiText::new(|s| {
+                        s.pick(
+                            "已恢复内置 Apache-2.0 精简词库。",
+                            "Restored the bundled Apache-2.0 slim dictionary.",
+                        )
+                        .into()
+                    }));
+                }
+                Err(message) => {
+                    self.notice
+                        .set(UiText::new(move |s| message.pick(s.is_zh()).to_owned()));
+                }
+            }
+            return;
+        }
         let mut next = dict.clone();
         match action {
             Action::Preview(file) => {
@@ -102,6 +229,7 @@ impl Panel {
                     return;
                 }
             }
+            Action::ImportRime(_) | Action::ImportRimeFinished(_) | Action::RestoreRime => return,
             Action::Add { preferred, aliases } => {
                 let id = (1..)
                     .map(|n| format!("personal-{n}"))
@@ -138,6 +266,9 @@ impl Panel {
         let pending = self.pending.get();
         let index = self.page.get();
         let notice = self.notice.get();
+        let notice_ok = self.notice_ok.get();
+        let rime_status = self.rime_status.get();
+        let rime_importing = self.rime_importing.get();
         let add = if let Some(preview) = &pending {
             action(
                 pal,
@@ -155,7 +286,11 @@ impl Panel {
         if !notice.render(s).is_empty() {
             content = content.child(
                 note(pal, notice.render(s).to_owned())
-                    .text_color(rgb(pal.status_error))
+                    .text_color(rgb(if notice_ok {
+                        pal.status_local
+                    } else {
+                        pal.status_error
+                    }))
                     .accessibility_live_region(|| nsh_core::LiveRegion::Polite),
             );
         }
@@ -280,9 +415,59 @@ impl Panel {
                 controls,
             ));
         }
+        let imported = matches!(rime_status, PinyinDictionaryStatus::Custom { .. });
+        let status_label = match &rime_status {
+            PinyinDictionaryStatus::Bundled => s
+                .pick(
+                    "内置 Apache-2.0 精简词库",
+                    "Built-in Apache-2.0 slim dictionary",
+                )
+                .to_owned(),
+            PinyinDictionaryStatus::Custom { display_name } => {
+                if s.is_zh() {
+                    format!("自定义 Rime 词库 · {display_name}")
+                } else {
+                    format!("Custom Rime dictionary · {display_name}")
+                }
+            }
+        };
+        let rime_hint = s.pick(
+            "ChimeIn 仅内置 Apache-2.0 精简词库，你可以自行导入本地 Rime 词库（如自定义 dict.yaml），所有词库仅保存在本机。",
+            "ChimeIn ships only a slim Apache-2.0 dictionary. You can import a local Rime dictionary such as a custom dict.yaml. Dictionaries stay on this Mac.",
+        );
+        let rime_rows = panel(pal)
+            .child(row(
+                detail(pal, s.pick("当前词库", "Current dictionary"), status_label),
+                actions()
+                    .child(
+                        action(
+                            pal,
+                            Secondary,
+                            s.pick("导入 Rime 词库…", "Import Rime dictionary…"),
+                            move || mac::dialogs::choose_rime_dictionary(s.is_zh()),
+                        )
+                        .disabled(rime_importing),
+                    )
+                    .child(
+                        action(
+                            pal,
+                            Secondary,
+                            s.pick("恢复默认", "Restore default"),
+                            || send(Message::Dictionary(Action::RestoreRime)),
+                        )
+                        .disabled(!imported || rime_importing),
+                    ),
+            ))
+            .child(divider(pal))
+            .child(row(note(pal, rime_hint), view()));
         scroll().flex_1().child(
             content
                 .child(group(pal, section, rows))
+                .child(group(
+                    pal,
+                    s.pick("拼音输入词库", "Pinyin Typing Dictionary"),
+                    rime_rows,
+                ))
                 .child(note(pal, privacy)),
         )
     }

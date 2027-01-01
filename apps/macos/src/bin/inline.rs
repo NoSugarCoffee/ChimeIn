@@ -17,7 +17,10 @@ use chimein_macos::{
     later, on_main, secure_input,
     wire::{self, Op, Payload},
 };
-use chimein_rime::{resolve_shared_data_dir, RimeTypingEngine};
+use chimein_rime::{
+    import_generation, open_typing_engine, resolve_shared_data_dir, ImportGeneration,
+    OpenedTypingEngine, RimeTypingEngine,
+};
 use objc2::{
     define_class, msg_send,
     rc::{autoreleasepool, Retained, Weak},
@@ -119,29 +122,70 @@ struct NativePanel {
 struct DictionaryWatcher {
     path: Option<PathBuf>,
     modified: Option<SystemTime>,
+    rime_generation: Option<ImportGeneration>,
+    shared_dir: PathBuf,
 }
 
 impl DictionaryWatcher {
-    fn new() -> Self {
+    fn new(shared_dir: PathBuf) -> Self {
         let path = PersonalDictionary::default_path().ok();
         let modified = path
             .as_deref()
             .and_then(|p| std::fs::metadata(p).ok())
             .and_then(|m| m.modified().ok());
-        Self { path, modified }
+        let rime_generation = UserDictionaryConfig::default_for_shared_dir(shared_dir.clone())
+            .ok()
+            .and_then(|config| import_generation(&config));
+        Self {
+            path,
+            modified,
+            rime_generation,
+            shared_dir,
+        }
     }
 
-    fn reload_if_changed(&mut self, session: &mut InlineSession<UnifiedEngine>) {
-        let Some(path) = self.path.as_deref() else {
+    fn reload_if_changed(&mut self, slot: &mut Option<InlineSession<UnifiedEngine>>) {
+        let Some(session) = slot.as_mut() else {
             return;
         };
-        let current = std::fs::metadata(path).ok().and_then(|m| m.modified().ok());
-        if current == self.modified {
+        if let Some(path) = self.path.as_deref() {
+            let current = std::fs::metadata(path).ok().and_then(|m| m.modified().ok());
+            if current != self.modified {
+                self.modified = current;
+                if let Ok(dict) = PersonalDictionary::load(path) {
+                    session.engine_mut().update_dictionary(dict);
+                }
+            }
+        }
+        let Ok(config) = UserDictionaryConfig::default_for_shared_dir(self.shared_dir.clone())
+        else {
+            return;
+        };
+        let generation = import_generation(&config);
+        if generation == self.rime_generation {
             return;
         }
-        self.modified = current;
-        if let Ok(dict) = PersonalDictionary::load(path) {
-            session.engine_mut().update_dictionary(dict);
+        self.rime_generation = generation.clone();
+        let dict = session.engine().dictionary().clone();
+        let _ = session.on_deactivate();
+        // Drop the live librime session before opening a replacement. The runtime
+        // waits for the previous session to release when user files change.
+        drop(slot.take());
+        match open_typing_engine(config.clone()).or_else(|err| {
+            eprintln!("chimein-inline: failed to reload Rime dictionary: {err:#}");
+            open_typing_engine(config)
+        }) {
+            Ok(OpenedTypingEngine { engine, fallback }) => {
+                if let Some(message) = fallback {
+                    eprintln!("chimein-inline: {}", message.en);
+                }
+                *slot = Some(InlineSession::new(PersonalDictionaryTypingEngine::new(
+                    engine, dict,
+                )));
+            }
+            Err(err) => {
+                eprintln!("chimein-inline: Rime dictionary reload left no engine: {err:#}");
+            }
         }
     }
 }
@@ -718,8 +762,8 @@ fn event_to_key_input(event: &NSEvent) -> KeyEventInput {
 fn refresh_dictionary_if_changed() {
     SESSION.with_borrow_mut(|s_slot| {
         DICT_WATCHER.with_borrow_mut(|w_slot| {
-            if let (Some(session), Some(watcher)) = (s_slot.as_mut(), w_slot.as_mut()) {
-                watcher.reload_if_changed(session);
+            if let Some(watcher) = w_slot.as_mut() {
+                watcher.reload_if_changed(s_slot);
             }
         });
     });
@@ -996,20 +1040,25 @@ fn expire(_: MainThreadMarker) {
     later(Duration::from_secs(1), expire)
 }
 
-fn init_typing_session(bundle: &NSBundle) -> anyhow::Result<InlineSession<UnifiedEngine>> {
+fn init_typing_session(
+    bundle: &NSBundle,
+) -> anyhow::Result<(InlineSession<UnifiedEngine>, PathBuf)> {
     let resources = bundle.resourcePath().map(|p| PathBuf::from(p.to_string()));
     let shared_dir = resolve_shared_data_dir(resources.as_deref())?;
-    let config = UserDictionaryConfig::default_for_shared_dir(shared_dir)?;
-    let rime = RimeTypingEngine::new(config)?;
+    let config = UserDictionaryConfig::default_for_shared_dir(shared_dir.clone())?;
+    let opened = open_typing_engine(config)?;
+    if let Some(message) = opened.fallback {
+        eprintln!("chimein-inline: {}", message.en);
+    }
     let dict = PersonalDictionary::default_path()
         .and_then(|p| PersonalDictionary::load(&p))
         .unwrap_or_default();
-    let fused = PersonalDictionaryTypingEngine::new(rime, dict);
-    Ok(InlineSession::new(fused))
+    let fused = PersonalDictionaryTypingEngine::new(opened.engine, dict);
+    Ok((InlineSession::new(fused), shared_dir))
 }
 
 fn verify_typing_and_panel(mtm: MainThreadMarker, bundle: &NSBundle) -> anyhow::Result<()> {
-    let mut session = init_typing_session(bundle)?;
+    let mut session = init_typing_session(bundle)?.0;
     let mut last_state = None;
     for ch in "nihao".chars() {
         let actions = session.on_key_down(&KeyEventInput {
@@ -1073,9 +1122,9 @@ fn main() -> anyhow::Result<()> {
     }
 
     match init_typing_session(&bundle) {
-        Ok(session) => {
+        Ok((session, shared_dir)) => {
             SESSION.set(Some(session));
-            DICT_WATCHER.set(Some(DictionaryWatcher::new()));
+            DICT_WATCHER.set(Some(DictionaryWatcher::new(shared_dir)));
         }
         Err(err) => {
             eprintln!("chimein-inline: librime initialization failed: {err:#}");
