@@ -1,0 +1,44 @@
+Cargo.toml
+  s_deb16362955f75::t_13efc9e033ec2c 4
+docs/mac-v1-tech-spec.md
+  s_deb16362955f75::t_ae0c55a286cd24 33-34,44,238,241
+scripts/prepare-macos.sh
+  s_deb16362955f75::t_bc9cf5dcad078b 1-60,62-69
+  s_deb16362955f75::t_a0352f7e82ff9e 61
+docs/release.md
+  s_deb16362955f75::t_ae0c55a286cd24 1-94
+README.md
+  s_deb16362955f75::t_ae0c55a286cd24 29
+tools/release/tests/release.rs
+  s_deb16362955f75::t_fa2b2893cdf704 1-174
+tools/release/src/main.rs
+  s_deb16362955f75::t_a0352f7e82ff9e 33-189
+  s_deb16362955f75::t_13efc9e033ec2c 291
+Cargo.lock
+  s_deb16362955f75::t_1dbe0e23f04096 12-16,49-59,79-84,95-100,138-153,178-183,190-207,217-225,254-259,338-391,440-446
+apps/macos/Cargo.lock
+  s_deb16362955f75::t_1dbe0e23f04096 312
+.github/workflows/release.yml
+  s_deb16362955f75::t_bc9cf5dcad078b 1-54,59-60
+  s_deb16362955f75::t_1dbe0e23f04096 55-58
+apps/macos/README.md
+  s_deb16362955f75::t_ae0c55a286cd24 13
+tools/release/Cargo.toml
+  s_deb16362955f75::t_13efc9e033ec2c 1-14
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "d4cc711fedd3695bd6bd737d2c46662b7b30aed4",
+  "prompts": {},
+  "sessions": {
+    "s_deb16362955f75": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2cf38-c18b-7b90-bdbc-5c9c3dee7f4a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "NoSugarCoffee <25247325+NoSugarCoffee@users.noreply.github.com>"
+    }
+  }
+}
