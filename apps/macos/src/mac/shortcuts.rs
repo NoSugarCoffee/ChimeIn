@@ -578,6 +578,28 @@ pub fn cancel_recording() {
 mod tests {
     use super::*;
     #[test]
+    fn right_shift_hold_and_release_have_no_repeat_exemption() {
+        let mut keys = Keys {
+            hold: Some(Binding::right_shift()),
+            ..Default::default()
+        };
+        let flags = (1 << 17) | 4;
+        for start in [1.0, 3601.0] {
+            assert_eq!(
+                keys.event(NSEventType::FlagsChanged, 60, flags, false, start),
+                Some(Trigger::Arm)
+            );
+            assert!(keys.arm(true, true, true));
+            assert!(keys.held.is_none());
+            assert_eq!(
+                keys.event(NSEventType::FlagsChanged, 60, 0, false, start + 8.0),
+                Some(Trigger::Stop)
+            );
+            assert!(keys.held.is_none());
+        }
+    }
+
+    #[test]
     fn tap_activity_and_missing_release() {
         let mut keys = Keys {
             hold: Some(Binding::fn_key()),

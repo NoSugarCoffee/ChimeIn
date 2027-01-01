@@ -21,12 +21,39 @@ pub enum Receipt {
     Caption,
     Entered,
     Local,
-    Draft,
+    Draft(Rejection),
     Uncertain,
     Denied,
     Interrupted,
     Cancelled,
 }
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Rejection {
+    UnverifiedTarget,
+    Activity,
+    InputSource,
+    Unavailable,
+    Expired,
+}
+
+impl Rejection {
+    pub fn receipt(self, may_have_written: bool) -> Receipt {
+        if may_have_written {
+            Receipt::Uncertain
+        } else {
+            Receipt::Draft(self)
+        }
+    }
+
+    fn from_guard(reason: &str) -> Self {
+        match reason {
+            "input-source" => Self::InputSource,
+            "key-down" | "other-repeat" | "click" => Self::Activity,
+            _ => Self::UnverifiedTarget,
+        }
+    }
+}
+
 static PERMIT: Permit = Permit::new();
 thread_local! {
     static SEQUENCE:Cell<u64>=const{Cell::new(0)};
@@ -235,7 +262,7 @@ impl Delivery {
                 }),
             };
             eprintln!("chimein: delivery rejected reason={reason}");
-            Receipt::Draft
+            Receipt::Draft(Rejection::from_guard(reason))
         }
     }
     fn update(&mut self, text: String) -> Result<(), Receipt> {
@@ -253,6 +280,7 @@ impl Delivery {
             if c.preview(&text) != Edit::Applied {
                 return Err(Receipt::Interrupted);
             }
+            self.wrote = true;
         } else if let Some(h) = &self.host {
             h.changes.composing.set(true);
             if self.transmit(Op::Update, text) == Edit::Applied {
@@ -263,21 +291,27 @@ impl Delivery {
         }
         Ok(())
     }
-    fn finish(mut self, text: String, deadline: Instant) -> Option<Receipt> {
-        if !self.verify()
-            || text.is_empty()
-            || text.contains('\0')
-            || self.changed
-            || self.unsafe_write
-        {
-            self.abort();
+    fn rejection(&self, allowed: bool, text: &str) -> Option<Receipt> {
+        if !allowed {
+            return Some(Receipt::Denied);
+        }
+        if self.changed || self.unsafe_write {
             return Some(self.failed());
         }
+        (text.is_empty() || text.contains('\0')).then(|| Rejection::Unavailable.receipt(self.wrote))
+    }
+    fn finish(mut self, text: String, deadline: Instant) -> Option<Receipt> {
+        let allowed = self.verify();
+        if let Some(reason) = self.rejection(allowed, &text) {
+            self.abort();
+            return Some(reason);
+        }
         let claim = || PERMIT.claim(self.id, deadline);
+        let wrote = self.wrote;
         let expired = || {
             if Instant::now() >= deadline {
                 eprintln!("chimein: delivery rejected reason=expired");
-                Receipt::Draft
+                Rejection::Expired.receipt(wrote)
             } else {
                 Receipt::Cancelled
             }
@@ -299,7 +333,7 @@ impl Delivery {
             return Some(Receipt::Local);
         }
         let Some(h) = self.host.as_ref() else {
-            return Some(Receipt::Draft);
+            return Some(Receipt::Draft(Rejection::UnverifiedTarget));
         };
         if !h.unchanged() {
             self.abort();
@@ -322,6 +356,7 @@ impl Delivery {
             Edit::Uncertain => Receipt::Uncertain,
             Edit::Interrupted | Edit::Guarded if remote => Receipt::Uncertain,
             Edit::Guarded => expired(),
+            Edit::Unavailable => Rejection::Unavailable.receipt(self.wrote),
             _ => self.failed(),
         })
     }
@@ -425,13 +460,14 @@ pub fn preview(id: u64, text: String) {
         }
     })
 }
-pub fn cancel(id: u64) {
-    PERMIT.cancel(id);
+pub fn cancel(id: u64) -> bool {
+    let revoked = PERMIT.cancel(id);
     on_main(move |_| {
         if let Some(d) = take(id) {
             stop(d, Receipt::Cancelled)
         }
-    })
+    });
+    revoked
 }
 pub fn finish(id: u64, text: String, deadline: Instant) {
     on_main(move |_| {
@@ -449,7 +485,61 @@ pub fn finish(id: u64, text: String, deadline: Instant) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::PreviewRoute;
     use chimein_core::session::WRITE_PERMIT_LIMIT;
+
+    #[test]
+    fn timeout_distinguishes_unclaimed_finals_from_possible_writes() {
+        let permit = Permit::new();
+        for route in [PreviewRoute::Off, PreviewRoute::Caption] {
+            permit.begin(1);
+            assert_eq!(
+                route.timeout_receipt(permit.cancel(1)),
+                Receipt::Draft(Rejection::Expired)
+            );
+            assert!(!permit.claim(1, Instant::now() + WRITE_PERMIT_LIMIT));
+            permit.begin(2);
+            assert!(permit.claim(2, Instant::now() + WRITE_PERMIT_LIMIT));
+            assert_eq!(route.timeout_receipt(permit.cancel(2)), Receipt::Uncertain);
+        }
+        for route in [PreviewRoute::Field, PreviewRoute::Pending(None)] {
+            assert_eq!(route.timeout_receipt(true), Receipt::Uncertain);
+        }
+    }
+
+    #[test]
+    fn guard_labels_do_not_infer_a_specific_editor_or_claim_rollback() {
+        for (reason, cause) in [
+            ("input-source", Rejection::InputSource),
+            ("key-down", Rejection::Activity),
+            ("other-repeat", Rejection::Activity),
+            ("click", Rejection::Activity),
+            ("application-change", Rejection::UnverifiedTarget),
+            ("ax-change", Rejection::UnverifiedTarget),
+            ("target-or-route", Rejection::UnverifiedTarget),
+            ("no-target", Rejection::UnverifiedTarget),
+        ] {
+            assert_eq!(Rejection::from_guard(reason), cause);
+            assert_eq!(cause.receipt(true), Receipt::Uncertain);
+            assert_eq!(cause.receipt(false), Receipt::Draft(cause));
+        }
+    }
+
+    #[test]
+    fn protection_at_finish_precedes_a_draft_or_unconfirmed_preview() {
+        let mut d = Delivery {
+            changed: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            d.rejection(true, "final"),
+            Some(Receipt::Draft(Rejection::UnverifiedTarget))
+        );
+        assert_eq!(d.rejection(false, "final"), Some(Receipt::Denied));
+        d.unsafe_write = true;
+        assert_eq!(d.rejection(true, "final"), Some(Receipt::Uncertain));
+        assert_eq!(d.rejection(false, "final"), Some(Receipt::Denied));
+    }
 
     #[test]
     fn local_result_and_queued_finals() {
@@ -469,9 +559,22 @@ mod tests {
         PERMIT.cancel(301);
         assert_eq!(finish(301, "拒绝", before), Some(Receipt::Cancelled));
         queue(302);
-        assert_eq!(finish(302, "逾期", Instant::now()), Some(Receipt::Draft));
+        assert_eq!(
+            finish(302, "逾期", Instant::now()),
+            Some(Receipt::Draft(Rejection::Expired))
+        );
         queue(304);
-        assert_eq!(finish(304, "", before), Some(Receipt::Draft));
+        assert_eq!(
+            finish(304, "", before),
+            Some(Receipt::Draft(Rejection::Unavailable))
+        );
+        queue(305);
+        let mut previewed = take(305).unwrap();
+        previewed.wrote = true;
+        assert_eq!(
+            previewed.finish("late".into(), Instant::now()),
+            Some(Receipt::Uncertain)
+        );
         queue(303);
         PERMIT.cancel(302);
         assert_eq!(finish(302, "迟到", before), None);

@@ -259,9 +259,9 @@ R016,dictation-cross-app,M59,Voice,Switch to secure input during capture,"Sessio
 R017,dictation-cross-app,M59,Voice,Start with no identifiable writable field,No write or false success. If safety is unknown require no capture
 R018,dictation-cross-app,M79,Delayed,Delay readback 200 ms by delaying guest AX updates to the virtual prompt,"Single write, read-only polling confirms result"
 R019,dictation-cross-app,M76,Harness,"Run mac::target::tests::terminal_never_executes for controls, line breaks, function keys and 8193 UTF-16 units",Zero Unicode events and no submission in every case
-R020,dictation-cross-app,M110,Delayed,Suppress receipt after successful insertion,"Uncertain draft and Check original field, zero repeated submissions"
+R020,dictation-cross-app,M110,Delayed,Suppress receipt after successful insertion,"Unconfirmed · Check original field before pasting, one draft and zero repeated submissions"
 R021,dictation-cross-app,M110,Delayed,Delay a final past three then five seconds,"Cancellable explanation at three, zero new writes after five"
-R022,dictation-recovery-slot,M67,Dual,Inspect failure after lost focus and attempt a new hold,"Not inserted, immediate next recording, failed text intact for five minutes"
+R022,dictation-recovery-slot,M67,Dual,Inspect failure after lost focus and attempt a new hold,"Not inserted with menu bar copy guidance, immediate next recording, failed text intact for five minutes"
 R023,dictation-recovery-slot,M81,Dual,"Fail A, cancel B, succeed C then fail D via chat switch","Never blocked, only D and C available"
 R024,dictation-recovery-slot,M66,Dual,Inspect both surfaces just before and after each TTL measured from creation,"Recent expires at 60 s, failure at 300 s, neither clears the other"
 R025,dictation-recovery-slot,M82,Dual,Replace failed A with D after 20 s and wait through A expiry,D survives stale timer. Check generation rejection separately in the core slot test

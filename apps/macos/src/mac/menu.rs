@@ -84,9 +84,13 @@ pub fn update(s: MenuState) {
                 s.failed_gen,
                 s.failed_preview,
                 if s.failed_uncertain == Some(true) {
-                    pick(zh, "待核对草稿：", "Check Field Draft: ")
+                    pick(
+                        zh,
+                        "粘贴前请核对原输入框（5 分钟）：",
+                        "Check field before pasting (5 min): ",
+                    )
                 } else {
-                    pick(zh, "未写入草稿：", "Failed Draft: ")
+                    pick(zh, "未写入草稿（5 分钟）：", "Failed Draft (5 min): ")
                 },
                 pick(zh, "复制草稿", "Copy Failed Draft"),
                 pick(zh, "清除草稿", "Dismiss Failed Draft"),

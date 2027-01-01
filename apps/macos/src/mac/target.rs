@@ -16,10 +16,13 @@ impl Permit {
     pub fn begin(&self, id: u64) {
         self.0.store(id, Ordering::SeqCst)
     }
-    pub fn cancel(&self, id: u64) {
-        let _ = self
-            .0
-            .compare_exchange(id, 0, Ordering::SeqCst, Ordering::SeqCst);
+    /// True only if this call revoked a still-unclaimed write.
+    pub fn cancel(&self, id: u64) -> bool {
+        id != 0
+            && self
+                .0
+                .compare_exchange(id, 0, Ordering::SeqCst, Ordering::SeqCst)
+                .is_ok()
     }
     pub fn revoke(&self) {
         self.begin(0)
