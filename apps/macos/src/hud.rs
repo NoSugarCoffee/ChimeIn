@@ -58,6 +58,8 @@ pub enum Phase {
     TimedOut,
     SilentExit,
     Copied,
+    ReadyToPaste,
+    CopyDraftFailed,
     CopyFailed,
     Protected,
     NeedsAccess,
@@ -75,6 +77,8 @@ impl Phase {
             Self::Missing => s.model_missing(),
             Self::NotReady => s.mic_not_ready(),
             Self::Copied => s.copied(),
+            Self::ReadyToPaste => s.ready_to_paste(),
+            Self::CopyDraftFailed => s.copy_draft_failed(),
             Self::CopyFailed => s.copy_failed(),
             Self::Protected => s.protected_input(),
             Self::NeedsAccess => s.needs_accessibility(),
@@ -92,7 +96,11 @@ impl Phase {
     fn is_recovery_amber(self) -> bool {
         matches!(
             self,
-            Self::DraftOnly | Self::CheckTarget | Self::DurationWarning | Self::DurationCapped
+            Self::CopyDraftFailed
+                | Self::DraftOnly
+                | Self::CheckTarget
+                | Self::DurationWarning
+                | Self::DurationCapped
         )
     }
 
@@ -100,9 +108,9 @@ impl Phase {
         match self {
             Self::Cancelled => (0.0, 0.16),
             Self::Done => (if has_caption { HOLD } else { 0.0 }, SHRINK),
-            Self::Copied => (1.25, 0.30),
+            Self::Copied | Self::ReadyToPaste => (1.25, 0.30),
             Self::SilentExit => (1.10, 0.28),
-            Self::CheckTarget | Self::DraftOnly => (3.5, 0.34),
+            Self::CheckTarget | Self::DraftOnly | Self::CopyDraftFailed => (3.5, 0.34),
             _ => (2.10, 0.34),
         }
     }
@@ -902,6 +910,32 @@ mod tests {
         let mut rm = Band::new(true, false, Locale::ZhHans, Some(Overlay::Live));
         rm.revise(0.2, caption(&"字".repeat(56), "API"));
         assert_eq!(rm.scroll(0.2), rm.caption.offset);
+    }
+
+    #[test]
+    fn automatic_copy_has_distinct_bilingual_receipts() {
+        for (locale, success, failure) in [
+            (
+                Locale::En,
+                "Copied · Ready to paste",
+                "Copy unconfirmed · Draft kept for 5 min",
+            ),
+            (
+                Locale::ZhHans,
+                "已复制，可直接粘贴",
+                "复制未确认 · 草稿保留 5 分钟",
+            ),
+        ] {
+            for (phase, text) in [
+                (Phase::ReadyToPaste, success),
+                (Phase::CopyDraftFailed, failure),
+            ] {
+                let mut band = Band::new(false, false, locale, Some(Overlay::Wave));
+                band.transition(0., phase);
+                assert_eq!(texts(&band.paint(0.5).finish()), [text]);
+                assert_eq!(phase.is_recovery_amber(), phase == Phase::CopyDraftFailed);
+            }
+        }
     }
 
     #[test]

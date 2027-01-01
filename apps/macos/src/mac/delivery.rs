@@ -1,5 +1,5 @@
 use super::{
-    ax::{self, Changes, Editor, Watch},
+    ax::{self, Changes, Editor, Focus, Surface, Watch},
     practice, shortcuts,
     target::{Permit, Route, Target},
     *,
@@ -8,6 +8,7 @@ use chimein_core::input::{Composition, Edit};
 use chimein_macos::{
     hold::HeldKey,
     later,
+    text::CopyOutcome,
     wire::{self, Op, Payload},
 };
 use std::{
@@ -20,6 +21,7 @@ pub enum Receipt {
     Field,
     Caption,
     Entered,
+    Copied,
     Local,
     Draft(Rejection),
     Uncertain,
@@ -30,6 +32,7 @@ pub enum Receipt {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Rejection {
     UnverifiedTarget,
+    CopyFailed,
     Activity,
     InputSource,
     Unavailable,
@@ -60,8 +63,30 @@ thread_local! {
     static PENDING:RefCell<Option<Origin>>=const{RefCell::new(None)};
     static CURRENT:RefCell<Option<Delivery>>=const{RefCell::new(None)};
 }
+enum Destination {
+    Editor(Target<Editor>),
+    Clipboard {
+        focus: Focus,
+        surface: Surface,
+        generation: isize,
+    },
+}
+impl Destination {
+    fn matches(&self, original: bool) -> bool {
+        match self {
+            Self::Editor(target) => target.matches(original),
+            Self::Clipboard { focus, surface, .. } => focus.matches(surface),
+        }
+    }
+    fn inline_pid(&self) -> Option<i32> {
+        match self {
+            Self::Editor(t) if t.route() == Route::Inline => Some(t.host.pid()),
+            _ => None,
+        }
+    }
+}
 struct External {
-    target: Target<Editor>,
+    target: Destination,
     changes: Rc<Changes>,
     clicks: u32,
     _ax: Watch,
@@ -93,9 +118,19 @@ impl External {
         let keys = shortcuts::Monitor::global(NSEventMask::KeyDown, move |_, event| {
             shortcuts::guard_input(&flag, held, event);
         })?;
-        let editor = Editor::new(m, app)?;
-        let observer = Watch::new(&editor, changes.clone())?;
-        let target = Target::capture(editor)?;
+        let focus = Focus::capture(app)?;
+        let surface = focus.non_text();
+        let observer = Watch::new(m, &focus, surface.is_none(), changes.clone())?;
+        // Decide once at activation. Losing a field or failing to capture a
+        // writable target must never upgrade a rejection to a clipboard write.
+        let target = match surface {
+            Some(surface) => Destination::Clipboard {
+                focus,
+                surface,
+                generation: NSPasteboard::generalPasteboard().changeCount(),
+            },
+            None => Destination::Editor(Target::capture(focus.editor(m)?)?),
+        };
         Some(Self {
             target,
             changes,
@@ -179,15 +214,16 @@ impl Delivery {
             changed = !host
                 .as_ref()
                 .is_some_and(|h| h.unchanged() && h.target.matches(true));
-            if let Some(h) = host
+            if let Some(pid) = host
                 .as_ref()
-                .filter(|h| !changed && h.target.route() == Route::Inline)
+                .filter(|_| !changed)
+                .and_then(|h| h.target.inline_pid())
             {
                 let session = NSUUID::UUID().UUIDString().to_string();
                 if wire::request(Payload {
                     op: Op::Begin,
                     session: session.clone(),
-                    target: h.target.host.pid(),
+                    target: pid,
                     text: String::new(),
                 }) == Edit::Applied
                 {
@@ -221,14 +257,17 @@ impl Delivery {
         })
     }
     fn transmit(&self, op: Op, text: String) -> Edit {
-        let (Some(session), Some(host)) = (&self.remote, &self.host) else {
+        let (Some(session), Some(pid)) = (
+            &self.remote,
+            self.host.as_ref().and_then(|h| h.target.inline_pid()),
+        ) else {
             return Edit::Unavailable;
         };
         wire::request(Payload {
             op,
             text,
             session: session.clone(),
-            target: host.target.host.pid(),
+            target: pid,
         })
     }
     fn verify(&mut self) -> bool {
@@ -300,12 +339,30 @@ impl Delivery {
         }
         (text.is_empty() || text.contains('\0')).then(|| Rejection::Unavailable.receipt(self.wrote))
     }
+    fn copy_final(
+        &self,
+        allowed: bool,
+        text: &str,
+        expired: impl FnOnce() -> Receipt,
+        copy: impl FnOnce(&str) -> CopyOutcome,
+    ) -> Receipt {
+        if let Some(reason) = self.rejection(allowed, text) {
+            return reason;
+        }
+        if self.wrote || self.remote.is_some() {
+            return Receipt::Uncertain;
+        }
+        if text.trim().is_empty() {
+            return Receipt::Draft(Rejection::Unavailable);
+        }
+        match boundary(CopyOutcome::Unconfirmed, || copy(text)) {
+            CopyOutcome::Copied => Receipt::Copied,
+            CopyOutcome::Unconfirmed => Receipt::Draft(Rejection::CopyFailed),
+            CopyOutcome::Revoked => expired(),
+        }
+    }
     fn finish(mut self, text: String, deadline: Instant) -> Option<Receipt> {
         let allowed = self.verify();
-        if let Some(reason) = self.rejection(allowed, &text) {
-            self.abort();
-            return Some(reason);
-        }
         let claim = || PERMIT.claim(self.id, deadline);
         let wrote = self.wrote;
         let expired = || {
@@ -316,6 +373,24 @@ impl Delivery {
                 Receipt::Cancelled
             }
         };
+        if let Some(host) = &self.host {
+            if let Destination::Clipboard { generation, .. } = &host.target {
+                self.changed |= !host.unchanged();
+                return Some(self.copy_final(allowed, &text, expired, |text| {
+                    chimein_macos::text::copy_final(
+                        MainThreadMarker::new().unwrap(),
+                        &NSPasteboard::generalPasteboard(),
+                        *generation,
+                        text,
+                        claim,
+                    )
+                }));
+            }
+        }
+        if let Some(reason) = self.rejection(allowed, &text) {
+            self.abort();
+            return Some(reason);
+        }
         if (self.host.is_none() || self.remote.is_some()) && !claim() {
             self.abort();
             return Some(expired());
@@ -339,15 +414,18 @@ impl Delivery {
             self.abort();
             return Some(self.failed());
         }
+        let Destination::Editor(target) = &h.target else {
+            return Some(Receipt::Draft(Rejection::UnverifiedTarget));
+        };
         let remote = self.remote.is_some();
         let result = if remote {
             self.transmit(Op::Finish, text.clone())
         } else {
-            h.target.write(&text, || h.unchanged(), claim)
+            target.write(&text, || h.unchanged(), claim)
         };
         Some(match result {
             Edit::Applied => Receipt::Entered,
-            Edit::Uncertain if !remote && h.target.pollable() => {
+            Edit::Uncertain if !remote && target.pollable() => {
                 let id = self.id;
                 POLL.set(Some((id, self.host.take()?, text)));
                 poll(id, 0);
@@ -371,7 +449,10 @@ fn poll(id: u64, index: usize) {
         let Some((_, host, text)) = POLL.take() else {
             return;
         };
-        if boundary(false, || host.target.verified(&text)) {
+        let Destination::Editor(target) = &host.target else {
+            return;
+        };
+        if boundary(false, || target.verified(&text)) {
             inform(id, Receipt::Entered)
         } else if index == 2 {
             inform(id, Receipt::Uncertain)
@@ -382,7 +463,9 @@ fn poll(id: u64, index: usize) {
     })
 }
 pub fn revoke() {
-    PERMIT.revoke()
+    PERMIT.revoke();
+    // Escape or lock can arrive between the shortcut snapshot and start.
+    PENDING.take();
 }
 fn take(id: u64) -> Option<Delivery> {
     CURRENT.with_borrow_mut(|d| {
@@ -539,6 +622,102 @@ mod tests {
         d.unsafe_write = true;
         assert_eq!(d.rejection(true, "final"), Some(Receipt::Uncertain));
         assert_eq!(d.rejection(false, "final"), Some(Receipt::Denied));
+    }
+
+    #[test]
+    fn clipboard_only_receives_the_processed_final_once_per_live_permit() {
+        let permit = Permit::new();
+        let contents = RefCell::new(Vec::new());
+        let deadline = Instant::now() + WRITE_PERMIT_LIMIT;
+        let mut d = Delivery {
+            live: true,
+            ..Default::default()
+        };
+        assert_eq!(d.update("preview".into()), Ok(()));
+        assert!(!d.wrote);
+        let finish = |id, text: &str| {
+            d.copy_final(
+                true,
+                text,
+                || Receipt::Cancelled,
+                |value| {
+                    if !permit.claim(id, deadline) {
+                        return CopyOutcome::Revoked;
+                    }
+                    contents.borrow_mut().push(value.to_owned());
+                    CopyOutcome::Copied
+                },
+            )
+        };
+        permit.begin(11);
+        assert_eq!(finish(11, "Lisa 确认 API"), Receipt::Copied);
+        assert_eq!(finish(11, "duplicate"), Receipt::Cancelled);
+        permit.begin(12);
+        permit.cancel(12);
+        assert_eq!(finish(12, "cancelled"), Receipt::Cancelled);
+        permit.begin(13);
+        permit.revoke();
+        assert_eq!(finish(13, "locked"), Receipt::Cancelled);
+        permit.begin(14);
+        assert_eq!(finish(11, "late"), Receipt::Cancelled);
+        assert_eq!(finish(14, "第二句"), Receipt::Copied);
+        assert_eq!(*contents.borrow(), ["Lisa 确认 API", "第二句"]);
+    }
+
+    #[test]
+    fn clipboard_rejections_never_invoke_the_writer() {
+        let check = |d: &Delivery, allowed, text: &str| {
+            d.copy_final(
+                allowed,
+                text,
+                || unreachable!(),
+                |_| panic!("unexpected copy"),
+            )
+        };
+        let mut d = Delivery::default();
+        for text in ["", "  ", "invalid\0text"] {
+            assert_eq!(
+                check(&d, true, text),
+                Receipt::Draft(Rejection::Unavailable)
+            );
+        }
+        assert_eq!(check(&d, false, "protected"), Receipt::Denied);
+        d.changed = true;
+        assert_eq!(
+            check(&d, true, "focus changed"),
+            Receipt::Draft(Rejection::UnverifiedTarget)
+        );
+        d.changed = false;
+        d.wrote = true;
+        assert_eq!(check(&d, true, "preview written"), Receipt::Uncertain);
+        d.wrote = false;
+        d.unsafe_write = true;
+        assert_eq!(check(&d, true, "receipt lost"), Receipt::Uncertain);
+        assert_eq!(check(&d, false, "secure"), Receipt::Denied);
+    }
+
+    #[test]
+    fn expired_or_failed_copy_is_a_recoverable_draft() {
+        let d = Delivery::default();
+        let permit = Permit::new();
+        permit.begin(1);
+        let expired = || Receipt::Draft(Rejection::Expired);
+        assert_eq!(
+            d.copy_final(true, "expired", expired, |_| {
+                assert!(!permit.claim(1, Instant::now()));
+                CopyOutcome::Revoked
+            }),
+            expired()
+        );
+        let attempts = Cell::new(0);
+        assert_eq!(
+            d.copy_final(true, "final", expired, |_| {
+                attempts.set(attempts.get() + 1);
+                CopyOutcome::Unconfirmed
+            }),
+            Receipt::Draft(Rejection::CopyFailed)
+        );
+        assert_eq!(attempts.get(), 1);
     }
 
     #[test]

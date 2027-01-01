@@ -181,6 +181,17 @@ impl Strings {
         self.pick("已复制", "Copied")
     }
 
+    pub fn ready_to_paste(&self) -> &'static str {
+        self.pick("已复制，可直接粘贴", "Copied · Ready to paste")
+    }
+
+    pub fn copy_draft_failed(&self) -> &'static str {
+        self.pick(
+            "复制未确认 · 草稿保留 5 分钟",
+            "Copy unconfirmed · Draft kept for 5 min",
+        )
+    }
+
     pub fn copy_failed(&self) -> &'static str {
         self.pick("复制失败，请重试", "Copy failed · Try again")
     }
