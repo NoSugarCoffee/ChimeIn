@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.3.0
+
+- feat(macos): switch interface language from the status menu
+- fix(macos): show the result of each privacy permission recheck
+- fix(macos): distinguish product milestones from app versions
+
 ## 0.2.1
 
 - fix(macos): restore cross-app dictation and move the native shell to Rust
