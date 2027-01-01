@@ -1,6 +1,6 @@
 id,feature,gate,fixture,action,expect
 U001,window-close-hide-reopen,M114,Ready,Click the red close control on Settings,"Settings leaves list_windows, kill -0 on the owned PID succeeds and status menu remains"
-U002,window-navigation,M88,Ready,Open Privacy then press the left Dictation button,Both routing cards and Try Sample return with Dictation selected
+U002,window-navigation,M88,Ready,Open Privacy then press the left Dictation button,Shortcut and routing rows return with Dictation selected
 U003,window-navigation,M88,Ready,Press Writing on the left rail,"Show Smart Organization, connections and + Add Connection"
 U004,dict-empty-state,M117,Ready,Press Dictionary on the left rail,"Show Personal Dictionary, + Add Term and UTF-8 guidance"
 U005,models-catalog-display,M55,Ready,Press Models on the left rail,"Qwen 850 MB Apache-2.0 and Nemotron 751 MB NVIDIA Open Model, Installed with correct origins"
@@ -8,8 +8,8 @@ U006,window-navigation,M88,Ready,Press Privacy on the left rail without using th
 U007,privacy-audio-local-banner,M88,Ready,From each other page press Privacy & Cloud Consent →,Privacy becomes selected with microphone and Accessibility rows
 U008,dictation-model-switch,M88,Ready,In Dictation click Speech to text ⇄ on Qwen,"Wait for new Nemotron loaded line and Ready, verify selected_model_id and Live remains off"
 U009,dictation-model-switch,M88,Ready,"Click Speech to switch to Nemotron, wait for Ready, then click again","New Qwen load, Qwen ID on disk and Live off"
-U010,dictation-model-switch,M109,Batch,Click the Qwen Speech card with Nemotron absent,"Models opens, missing status, Qwen still selected and zero downloads"
-U011,window-navigation,M88,Ready,Click the Optional Writing → tile without using rail,Writing becomes selected with all three switches
+U010,dictation-model-switch,M109,Batch,Click the Qwen Speech row with Nemotron absent,"Models opens, missing status, Qwen still selected and zero downloads"
+U011,window-navigation,M88,Ready,Click the Optional Writing → row without using rail,Writing becomes selected with all three switches
 U012,dictation-sample-live,M57,Ready,Click Live Preview Off then Try Sample after Ready,"On, Nemotron loaded, persisted live_preview true and at least one real partial before final"
 U013,dictation-sample-live,M57,Ready,Select Nemotron via Models then enable Live Preview in Dictation,On persists and no second load for the same engine
 U014,dictation-sample-live,M109,Batch,Click Live Preview Off without Nemotron installed,"Models opens with 751 MB prompt, no transfer or preference change"
@@ -38,9 +38,9 @@ U036,dictation-record,M88,Playing,Press Microphone while playing,"Disabled, devi
 U037,dictation-record,M88,Playing,Press Hold while playing,"Disabled, no recorder appears"
 U038,dictation-record,M88,Playing,Press Toggle while playing,"Disabled, no recorder appears"
 U039,dictation-recovery-slot,M67,Recent,"Click Copy in Sample transcript, paste into the disposable scratch field","Exact displayed result, one paste, Copied, slot still present"
-U040,dictation-recovery-slot,M67,Recent,Click Dismiss under Sample transcript,"Result disappears, both example lines stay visible, recent menu items vanish, clipboard unchanged"
+U040,dictation-recovery-slot,M67,Recent,Click Dismiss under Sample transcript,"Result disappears, shortcut rows stay visible, recent menu items vanish, clipboard unchanged"
 U041,dictation-recovery-slot,M83,Ready,Look for recent Copy before first result,"No actionable Copy, no result card or clipboard change"
-U042,dictation-recovery-slot,M83,Ready,Look for recent Dismiss before first result,"No Dismiss action or result card, examples remain"
+U042,dictation-recovery-slot,M83,Ready,Look for recent Dismiss before first result,"No Dismiss action or result card, shortcut rows remain"
 U043,dictation-recovery-slot,M111,Dual,Click failed slot Copy for unwritten then uncertain drafts and paste in scratch,"Only matching draft copied, neither retried, recent result retained"
 U044,dictation-recovery-slot,M111,Dual,Click failed slot Dismiss,"Only failure disappears in Settings and menu, clipboard untouched"
 U045,dictation-recovery-slot,M111,Dual,Click recent slot Dismiss,Failure and original expiry unchanged on both surfaces
@@ -82,7 +82,7 @@ U080,dictation-record,M96,Voice,Hold Toggle chord through key repeats,"One start
 U081,dictation-record,M110,Voice,Press physical Esc during external recording,"No write or new draft, existing draft unaffected"
 U082,dictation-record,M110,Voice,Press Esc during a local sample then during transcription before dispatch,"Both cancel, delayed results ignored"
 U083,dictation-record,M110,Delayed,Press Esc globally after dispatch before receipt,"Wait for receipt, no second write or rollback claim"
-U084,window-practice,M114,Ready,Click Practice in Dictation,ChimeIn · Practice opens under the same PID with editor and three buttons
+U084,window-practice,M114,Ready,Click Practice in fresh Dictation setup,ChimeIn · Practice opens under the same PID with editor and three buttons
 U085,window-practice,M114,Pad,Click the idle practice close control,"Practice disappears, Settings and process remain"
 U086,window-practice,M114,Pad,"Type AA and BB, click between them and type X",AAXBB and caret after X
 U087,window-practice,M114,Pad,Click Try Sample in Practice at fixture caret,"One transcript between prefix and suffix, Inserted, caret after insertion"
@@ -113,8 +113,8 @@ U111,window-cross-app-and-inline,M112,Guest,Click OK after missing-helper failur
 U112,window-menubar-identity,M114,Ready,Close Settings and press the status icon once,"Menu opens with status header, Settings stays hidden"
 U113,window-close-hide-reopen,M114,Voice,Choose Start Dictation in the status menu then speak,"One recording, menu now offers Stop Dictation"
 U114,window-close-hide-reopen,M114,Voice,Choose Stop Dictation during menu recording,"Single local result and Start returns, no host mutation"
-U115,window-practice,M114,Ready,Select Open Practice Window in status menu,Practice opens focused and accepts scratch text
-U116,window-practice,M114,Playing,Select Open Practice Window during active delivery,"No focus change, no extra window, original session finishes"
+U115,window-practice,M114,Ready,Finish Setup and restart then inspect the status menu and Dictation before expanding Dictation Help,Practice absent from menu and daily home and available once in Help without changing saved preferences
+U116,window-practice,M114,Playing,Inspect the status menu during active delivery then check Practice in Dictation Help,"No Practice in status menu, disabled in Help, no extra window, original session finishes"
 U117,dictation-recovery-slot,M111,Dual,Choose Copy Failed Draft in menu and paste into scratch,"Only current failure copied, no re-insertion"
 U118,dictation-recovery-slot,M111,Dual,Choose Dismiss Failed Draft in menu,"Success survives in both surfaces, failure gone"
 U119,dictation-recovery-slot,M111,Dual,Choose Copy Recent Result in menu and paste into scratch,"Exact success copied, failure intact"
@@ -180,7 +180,7 @@ U178,dict-remove,M117,Dictionary,Add Lisa then click Remove on the only row,Pers
 U179,dict-remove,M117,Dictionary,"Add Lisa and Cedar, remove Cedar then relaunch","Only Lisa remains, deleted alias no longer applied"
 U180,dict-remove,M117,Dictionary,"Add terms T01 through T12, scroll and remove T12",First eleven entries remain in order
 U181,models-switch-active,M86,Ready,Click Use Model on Nemotron then on Qwen after Ready,"New load log and Active swap each time, selected_model_id survives relaunch"
-U182,models-switch-active,M86,Batch,Inspect absent Nemotron card then attempt to switch via Speech tile,"Use Model absent for missing weights, no automatic download, Qwen still usable"
+U182,models-switch-active,M86,Batch,Inspect absent Nemotron card then attempt to switch via Speech row,"Use Model absent for missing weights, no automatic download, Qwen still usable"
 U183,models-switch-active,M86,Ready,Attempt Active while idle,"Disabled, no new load or change to engine ID"
 U184,models-switch-active,M86,Playing,Open Models and try both Use Model and Active,Neither changes engine during playback
 U185,models-acquisition,M107,Missing,Click Download on Qwen and wait for completion,"Progress reaches full byte count, verified managed file and Ready after load"
@@ -240,7 +240,7 @@ N020,dictation-bindings,M108,Voice,Click a different scratch field while modifie
 N021,dictation-bindings,M102,Guest,With a conflicting guest shortcut installed try the same chord in recorder then test it,"No claim that external registration was verified, conflict disclosed, alternate binding usable"
 N022,dictation-bindings,M100,Guest,Save a binding then relaunch after changing guest keyboard layout,"Saved binding still identifiable, no silent reassignment"
 N023,dictation-bindings,M93,Ready,Launch a clean profile without configuring shortcuts,"Both unbound, samples usable and no silent default key"
-R001,dictation-sample-wave,M54,Ready,Launch with cached Qwen,"Ready, Qwen card and Try Sample"
+R001,dictation-sample-wave,M54,Ready,Launch with cached Qwen,"Ready, Qwen row and Try Sample during setup"
 R002,privacy-permissions-recheck,M54,Grants,"Start with no microphone grant, Recheck then play sample before Start",No permission prompt until first real Start
 R003,models-acquisition,M107,Missing,Start offline with no weights,"Missing status, explicit download path and no unrequested traffic"
 R004,models-acquisition,M107,Missing,Launch with truncated owned weights,"No false Ready, recoverable error and no implicit download"
@@ -320,14 +320,14 @@ C005,dictation-cli-probes,M68,Probe,Run cli --probe --cancel,Cancelled without D
 C006,dictation-cli-probes,M68,Probe,Run cli --cycles,20 Ready rounds with exactly ten cancellations and ten nonempty finals
 C007,window-cross-app-and-inline,M114,Probe,Run verify-inline,Exit 0 and IMKServer initialized with ChimeInInputController loaded
 C008,window-version,M88,Probe,Run cli --version,"ChimeIn followed by the exact apps/macos/Cargo.toml package version including any prerelease suffix"
-N024,window-navigation,M88,Ready,From Writing press ← Back to Dictation,"Dictation selected, saved switches unchanged, Try Sample visible"
+N024,window-navigation,M88,Ready,From Writing press ← Back to Dictation,"Dictation selected, saved switches unchanged, actual writing route visible"
 N025,window-navigation,M88,Ready,From Models press ← Back to Dictation,"Dictation selected, engine and preference unchanged"
 N026,window-navigation,M88,Ready,Inspect left rail at 560 and 700 pt and activate each label,"Dictation, Writing, Dictionary, Models, Privacy in order, one selected and footer remains reachable"
 N027,models-acquisition,M107,Missing,Press Speech to text ⇄ without a usable model,Models opens with Download controls and no automatic transfer
 N028,models-acquisition,M107,Missing,Install only Nemotron in a fresh guest with Qwen selected and relaunch window-only. Click Choose Speech Model,"Models opens, installed Nemotron offers Use Model without transfer"
 N029,models-acquisition,M107,Missing,"Start first download, navigate to Dictation and press View Download","Returns to the same transfer and progress, no second request"
 N030,models-switch-active,M86,Ready,"While loading another engine attempt Speech, Live Preview and Use Model","All three disabled until load settles, no second selection"
-N031,dictation-sample-wave,M91,Remote,Enable all tools and authorize A. Replay Try Sample in Settings then Practice with Cedar alias Lisa,"Cedar in final each time, no key use, HTTP hits, microphone or external insert, both static examples remain"
+N031,dictation-sample-wave,M91,Remote,Enable all tools and authorize A. Replay Try Sample in Settings then Practice with Cedar alias Lisa,"Cedar in final each time, no key use, HTTP hits, microphone or external insert, the local rule example stays in Writing"
 N032,models-acquisition,M84,Managed,Inspect managed row then Redownload and inspect Remove during transfer,"Installed · Managed locally before transfer, Cancel replaces Redownload, Remove disabled until settled"
 N033,dictation-sample-wave,M54,Fault,Play a guest sample from a disposable test bundle missing sample.wav,"Sample failed and retry guidance, no false microphone warning"
 N034,privacy-permissions-recheck,M112,Grants,"With and without a binding, inspect Dictation before and after granting guest Accessibility","Guidance distinguishes missing shortcut, missing AX, both and ready, no capture"
@@ -352,3 +352,6 @@ S001,dictation-bindings,M102,Recorder,"Block preferences.json.tmp as in Faults a
 S002,dictation-bindings,M95,Recorder,Hold F6 and Option+D through system repeats while editing each row,"Stable preview, no early writes or dictation, one final binding on release"
 S003,dictation-bindings,M94,Recorder,Set a multi-modifier chord by keyboard in both languages at 480 pt width,"Visible focus and accessible labels for both modes and clear actions, no clipping"
 S004,dictation-bindings,M94,Recorder,Bind Toggle to Left Shift then type Shift+D outside the recorder in a guest scratch field,"Uppercase D intact, no toggle or permission prompt on modifier release"
+N036,window-practice,M114,Ready,Close Settings with Dictation Help expanded after Finish Setup and reopen then relaunch,Neither restart nor reopening reveals Practice until Dictation Help is selected and the menu never lists it
+N037,window-practice,M114,Guest,Launch using legacy preferences with onboarding_completed false and no pending marker then use Dictation Help,Daily home appears with no migration or automatic guide and opening Help leaves saved preferences unchanged
+N038,window-practice,M114,Ready,Make preferences.json.tmp a directory and press Finish Setup then remove the obstruction and retry,Failed save preserves the pending guide and reports a retryable error until the successful save

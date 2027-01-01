@@ -73,11 +73,6 @@ pub fn update(s: MenuState) {
             "",
             Rc::new(|_| send(Message::Toggle)),
         );
-        add(
-            pick(zh, "打开练习输入框", "Open Practice Window"),
-            "",
-            Rc::new(move |_| practice::open()),
-        );
         for (kind, slot, preview, title, copy, dismiss) in [
             (
                 RecoverySlotKind::FailedDraft,

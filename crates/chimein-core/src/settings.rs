@@ -144,7 +144,12 @@ pub struct Preferences {
     pub hands_free_shortcut: Option<ShortcutBinding>,
     /// `None` follows macOS System default input device.
     pub microphone_id: Option<String>,
+    #[serde(default)]
     pub onboarding_completed: bool,
+    // Older apps always saved completed=false, including for daily users.
+    // Only an explicitly started guide may resume after a model or language save.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub onboarding_in_progress: bool,
     #[serde(default)]
     pub writing: WritingConfig,
     #[serde(default)]
@@ -169,6 +174,7 @@ impl Default for Preferences {
             hands_free_shortcut: None,
             microphone_id: None,
             onboarding_completed: false,
+            onboarding_in_progress: false,
             writing: WritingConfig::default(),
             privacy_consent: PrivacyConsent::default(),
         }
@@ -197,6 +203,15 @@ impl Preferences {
         let bytes = serde_json::to_vec_pretty(self)?;
         fs::write(&tmp, bytes)?;
         fs::rename(&tmp, path)?;
+        Ok(())
+    }
+
+    pub fn finish_onboarding(&mut self, path: &Path) -> Result<()> {
+        let mut next = self.clone();
+        next.onboarding_completed = true;
+        next.onboarding_in_progress = false;
+        next.save_atomic(path)?;
+        *self = next;
         Ok(())
     }
 

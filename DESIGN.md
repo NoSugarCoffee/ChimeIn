@@ -124,7 +124,8 @@ Never steals keyboard focus (`NSWindow` non-activating panel on macOS). Displays
 
 ### 6.2 Settings & "Voice Orca" Architecture
 
-- **Everyday home stays minimal:** Top twin **Model Routing Tiles** (`Speech (ASR) · Local` + `Text (LLM) · Opt-In BYOK`) paired with the three everyday controls (`Shortcut`, `Microphone`, `Live Preview`).
+- **Everyday home:** Start with dictation status, the recording action and editable shortcuts. Follow with microphone, local speech model, Live Preview and the current writing route in one vertical list. Align each label with its current value and action. Let controls wrap at narrow widths. Keep the five labeled destinations and the persistent privacy link. Show a recovery slot only when it has a result.
+- **First use and help:** Keep Try Sample and Practice together during setup. After Finish Setup the only route back is Dictation Help. Keep Practice out of the status menu and navigation rail. Move the cleanup illustration beside its switch in Writing.
 - **Dedicated secondary destinations:** `Models` (catalog, exact byte size, SHA-256 progress, delete), `Writing Tools`, `Personal Dictionary`, `Connections` (BYOK providers & Keychain keys—saving a key transmits nothing), and `Privacy` (always-visible on-device status + per-feature cloud consent switches).
 
 ---

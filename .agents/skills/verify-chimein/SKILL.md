@@ -83,7 +83,7 @@ Drive the live GUI through `cua-driver` using accessibility element tokens (`ele
    ```
 3. Known stable English AX labels (`CHIMEIN_LANG=en`):
    - Left navigation rail: `AXButton (Dictation)`, `AXButton (Writing)`, `AXButton (Dictionary)`, `AXButton (Models)`, `AXButton (Privacy)`
-   - Dictation tab: `AXButton (Try Sample)`, `AXButton (Start Dictation)`, `AXButton (Practice)`, `AXButton (Cross-App Setup)`, `AXButton (Copy)`, `AXButton (Dismiss)`, `AXButton (Off)` / `AXButton (On)` (Live Preview), tile prefixes `Speech to text ⇄` and `Optional Writing →`, plus `Download Speech Model`, `View Download` or `Choose Speech Model` before readiness
+   - Dictation tab: `AXButton (Start Dictation)`, `AXButton (Try Sample)` and `AXButton (Practice)` in setup or `Dictation Help`, `AXButton (Cross-App Setup)`, `AXButton (Copy)`, `AXButton (Dismiss)`, `AXButton (Off)` / `AXButton (On)` (Live Preview), row prefixes `Speech to text ⇄` and `Optional Writing →`, plus `Download Speech Model`, `View Download` or `Choose Speech Model` before readiness
    - Writing tab: `AXButton (+ Add Connection)`, Smart Organization / English Grammar Proofreading / Explicit Translation `Off`/`On` toggles, target language pill (`English` / `Simplified Chinese` / `Japanese`), per-connection `Use`/`Selected`, `Test`, `Edit`, `Delete`
    - Dictionary tab: `AXButton (+ Add Term)`, per-entry `Remove`, Developer terms `Enable` / `Disable`, `Import…`, `Previous` / `Next`, `Cancel` and `Import new terms`
    - Models tab: `AXButton (Use Model)` / `AXButton (Active)`, `AXButton (Download)` / `AXButton (Redownload)`, managed-only `AXButton (Remove)`, `← Back to Dictation`

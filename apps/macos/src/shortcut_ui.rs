@@ -244,49 +244,40 @@ impl Panel {
                 .justify_between()
                 .child(
                     text(title)
-                        .text_size(px(13.))
+                        .text_size(px(14.))
+                        .font_weight(FontWeight::SEMIBOLD)
                         .text_color(rgb(pal.text_primary)),
                 )
                 .child(controls)
         };
-        let hint = move || {
-            if let Some((mode, error)) = self.error.get() {
-                return format!("{} · {}", mode.label(s), error.label(s));
-            }
-            if self.editing.get().is_some() {
-                return s.pick(
-                    "松开保存，Esc 取消。若 Fn 无响应，请换用其他修饰键或组合键。",
-                    "Release to save · Esc to cancel. If Fn doesn’t respond, try another modifier or chord.",
-                ).into();
-            }
-            s.pick(
-                "点击键位即可设置。其他应用的快捷键冲突需自行确认。",
-                "Select a shortcut to change it. Check other apps for conflicts.",
-            )
-            .into()
-        };
         view()
-            .gap_1()
-            .child(
-                text(s.shortcuts_row())
-                    .text_size(px(13.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(rgb(pal.text_primary)),
-            )
+            .gap_2()
             .child(row(Mode::Hold, self.hold))
-            .child(row(Mode::Toggle, self.toggle))
-            .child(
-                text(hint)
-                    .accessibility_live_region(|| nsh_core::LiveRegion::Polite)
-                    .text_size(px(12.))
-                    .text_color(move || {
-                        rgb(if self.error.get().is_some() {
-                            pal.status_error
-                        } else {
-                            pal.text_secondary
-                        })
-                    }),
-            )
+            .child(dynamic(move || {
+                if self.toggle.get().is_some() || self.editing.get() == Some(Mode::Toggle) {
+                    return row(Mode::Toggle, self.toggle).into_element();
+                }
+                let title = Mode::Toggle.label(s);
+                view().flex_row().child(button()
+                    .on_press(|| send(Message::Shortcut(Action::Begin(Mode::Toggle))))
+                    .disabled(move || active.get())
+                    .accessibility_label(move || Some(format!("{title}: {}", s.set_shortcut()).into()))
+                    .focus_visible(|st| st.border_1().border_color(rgb(pal.accent_primary)))
+                    .child(text(s.pick("设置按键切换…", "Set toggle shortcut…"))
+                        .text_size(px(12.5)).text_color(rgb(pal.accent_primary)))).into_element()
+            }))
+            .child(when(
+                move || self.error.get().is_some() || self.editing.get().is_some(),
+                move || text(move || match self.error.get() {
+                    Some((mode, error)) => format!("{} · {}", mode.label(s), error.label(s)),
+                    None => s.pick(
+                        "松开保存，Esc 取消。请自行检查与其他应用的冲突。若 Fn 无响应，请换键。",
+                        "Release to save, Esc to cancel. Check other apps for conflicts. If Fn doesn’t respond, try another key.",
+                    ).to_owned()
+                }).accessibility_live_region(|| nsh_core::LiveRegion::Polite)
+                  .text_size(px(12.))
+                  .text_color(move || rgb(if self.error.get().is_some(){pal.status_error}else{pal.text_secondary})),
+            ))
     }
 }
 
