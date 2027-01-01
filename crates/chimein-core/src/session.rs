@@ -108,8 +108,9 @@ impl SessionEngine {
     }
 
     pub fn remaining(&self, now: Instant) -> Duration {
-        self.stopped_at
-            .map_or(WRITE_PERMIT_LIMIT, |t| WRITE_PERMIT_LIMIT.saturating_sub(now.saturating_duration_since(t)))
+        self.stopped_at.map_or(WRITE_PERMIT_LIMIT, |t| {
+            WRITE_PERMIT_LIMIT.saturating_sub(now.saturating_duration_since(t))
+        })
     }
 
     /// Consumes `Transcribing` and enters `AwaitingReceipt`.

@@ -204,14 +204,13 @@ impl PrivacyConsent {
         conn: &ConnectionProfile,
     ) {
         let fp = conn.destination_fingerprint();
-        if enabled {
-            if self.authorized_connection_id.as_deref() != Some(conn.id.as_str())
-                || self.authorized_destination_fingerprint.as_deref() != Some(fp.as_str())
-            {
-                self.revoke_all();
-                self.authorized_connection_id = Some(conn.id.clone());
-                self.authorized_destination_fingerprint = Some(fp);
-            }
+        if enabled
+            && (self.authorized_connection_id.as_deref() != Some(conn.id.as_str())
+                || self.authorized_destination_fingerprint.as_deref() != Some(fp.as_str()))
+        {
+            self.revoke_all();
+            self.authorized_connection_id = Some(conn.id.clone());
+            self.authorized_destination_fingerprint = Some(fp);
         }
         match feature {
             ConsentFeature::Organize => self.allow_organize = enabled,

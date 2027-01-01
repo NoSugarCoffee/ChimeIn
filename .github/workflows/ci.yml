@@ -1,0 +1,129 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  core:
+    name: Core (Linux · fmt, clippy, test)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Check formatting
+        run: cargo fmt -p chimein-core -- --check
+
+      - name: Run Clippy
+        run: cargo clippy -p chimein-core --all-targets -- -D warnings
+
+      - name: Run core unit tests
+        run: cargo test -p chimein-core
+
+  verify-hygiene:
+    name: Verification Skill & Scripts Hygiene
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Syntax check shell scripts
+        run: |
+          bash -n apps/macos/package.sh
+          bash -n apps/macos/test-native.sh
+          bash -n scripts/sync-handy-upstream.sh
+          bash -n .agents/skills/verify-chimein/scripts/verify-chimein.sh
+
+      - name: Validate verify-chimein skill, feature map & acceptance register
+        run: python3 scripts/check-verify-skill.py
+
+  macos-swift:
+    name: macOS Native Swift & IMK Helper
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Prepare disposable unlocked Keychain for native checks
+        run: |
+          KC="$RUNNER_TEMP/chimein-ci.keychain-db"
+          security create-keychain -p "ci-pass" "$KC"
+          security set-keychain-settings -lut 21600 "$KC"
+          security unlock-keychain -p "ci-pass" "$KC"
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+          security default-keychain -d user -s "$KC"
+
+      - name: Run Swift NativeChecks (shortcuts, composition, delivery, WebText, Keychain)
+        run: ./apps/macos/test-native.sh
+
+      - name: Build ChimeInInline IMK helper binary
+        run: |
+          cd apps/macos
+          mkdir -p out
+          swiftc -swift-version 5 -O \
+            swift/InputSource.swift \
+            swift/Composition.swift \
+            swift/Wire.swift \
+            -o out/ChimeInInline
+
+  macos-rust:
+    name: macOS App (Rust + NSH + Metal ASR)
+    runs-on: macos-15
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "14.0"
+      CMAKE_POLICY_VERSION_MINIMUM: "3.5"
+      TRANSCRIBE_CMAKE_ARGS: "-DTRANSCRIBE_USE_SYSTEM_BLAS=OFF"
+      PINNED_NSH_COMMIT: "7b4d3a743925613d6b709ed111032741c7f49383"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Ensure cmake is installed
+        run: command -v cmake >/dev/null || brew install cmake
+
+      - name: Cache pinned longbridge/nsh checkout
+        id: cache-nsh
+        uses: actions/cache@v4
+        with:
+          path: apps/macos/vendor/nsh
+          key: nsh-v0.12.0-${{ env.PINNED_NSH_COMMIT }}
+
+      - name: Clone & verify pinned longbridge/nsh (v0.12.0)
+        run: |
+          mkdir -p apps/macos/vendor
+          if [[ ! -d apps/macos/vendor/nsh/.git ]]; then
+            git clone --depth 1 --branch v0.12.0 https://github.com/longbridge/nsh.git apps/macos/vendor/nsh
+          fi
+          ACTUAL="$(git -C apps/macos/vendor/nsh rev-parse HEAD)"
+          if [[ "$ACTUAL" != "$PINNED_NSH_COMMIT" ]]; then
+            echo "Expected vendor/nsh at $PINNED_NSH_COMMIT, found $ACTUAL" >&2
+            exit 1
+          fi
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            apps/macos -> target
+
+      - name: Run macOS Rust tests (HUD, VAD, protocol, M118 mock-HTTP BYOK/consent)
+        working-directory: apps/macos
+        run: cargo test --release
+
+      - name: Build macOS release binary
+        working-directory: apps/macos
+        run: cargo build --release

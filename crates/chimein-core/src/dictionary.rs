@@ -127,7 +127,7 @@ impl PersonalDictionary {
                 pairs.push((a.as_str(), e.preferred.as_str()));
             }
         }
-        pairs.sort_by(|a, b| b.0.len().cmp(&a.0.len()));
+        pairs.sort_by_key(|a| std::cmp::Reverse(a.0.len()));
 
         let mut text = input.to_owned();
         for (alias, preferred) in pairs {
@@ -146,14 +146,8 @@ fn replace_respecting_ascii_boundaries(haystack: &str, needle: &str, replacement
         return haystack.to_owned();
     }
     let needle_lower = needle.to_lowercase();
-    let needle_starts_ascii = needle
-        .chars()
-        .next()
-        .is_some_and(is_ascii_word_char);
-    let needle_ends_ascii = needle
-        .chars()
-        .last()
-        .is_some_and(is_ascii_word_char);
+    let needle_starts_ascii = needle.chars().next().is_some_and(is_ascii_word_char);
+    let needle_ends_ascii = needle.chars().last().is_some_and(is_ascii_word_char);
 
     let mut out = String::with_capacity(haystack.len());
     let mut cursor = 0;
@@ -183,7 +177,11 @@ fn replace_respecting_ascii_boundaries(haystack: &str, needle: &str, replacement
                     }
                 }
             }
-            if matched { Some(end) } else { None }
+            if matched {
+                Some(end)
+            } else {
+                None
+            }
         } else {
             None
         };
@@ -230,9 +228,7 @@ mod tests {
         assert!(dict
             .upsert("3".into(), "Other".into(), vec!["CHIME IN".into()])
             .is_err());
-        assert!(dict
-            .upsert("3".into(), "api".into(), vec![])
-            .is_err());
+        assert!(dict.upsert("3".into(), "api".into(), vec![]).is_err());
 
         // Word-boundary safety: "capital" MUST NOT become "cAPItal", while "api" -> "API"
         let out = dict.apply("今天先确认 capital 的 api 文档，然后发给 菜明。");

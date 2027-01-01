@@ -89,8 +89,25 @@ impl ShortcutBinding {
                 // macOS F1-F20 key codes
                 let is_fn = matches!(
                     self.key_code,
-                    122 | 120 | 99 | 118 | 96 | 97 | 98 | 100 | 101 | 109 | 103 | 111
-                        | 105 | 107 | 113 | 106 | 64 | 79 | 80 | 90
+                    122 | 120
+                        | 99
+                        | 118
+                        | 96
+                        | 97
+                        | 98
+                        | 100
+                        | 101
+                        | 109
+                        | 103
+                        | 111
+                        | 105
+                        | 107
+                        | 113
+                        | 106
+                        | 64
+                        | 79
+                        | 80
+                        | 90
                 );
                 if !is_fn {
                     bail!("Unmodified non-function key cannot be bound");
@@ -222,7 +239,8 @@ mod tests {
     #[test]
     fn rejects_duplicates_esc_return_and_reserved_chords() {
         let mut p = Preferences::default();
-        p.set_hold_shortcut(Some(ShortcutBinding::left_shift())).unwrap();
+        p.set_hold_shortcut(Some(ShortcutBinding::left_shift()))
+            .unwrap();
 
         // Duplicate with hold rejected
         assert!(p
@@ -271,7 +289,8 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let file = tmp.path().join("preferences.json");
         let mut p = Preferences::default();
-        p.set_hold_shortcut(Some(ShortcutBinding::left_shift())).unwrap();
+        p.set_hold_shortcut(Some(ShortcutBinding::left_shift()))
+            .unwrap();
         p.microphone_id = Some("BuiltInMic".into());
         p.onboarding_completed = true;
         p.save_atomic(&file).unwrap();
