@@ -315,7 +315,7 @@ R069,privacy-audio-local-banner,M91,Guest,"Inspect local egress counters, storag
 R070,privacy-consent-grant-revoke,M118,Fault,Block preferences.json.tmp during revoke then restart without sending anything,No false persistence claim or silently restored active grant
 R071,models-switch-active,M86,Managed,"Initiate a slow switch and supersede it, then enable Live Preview from Qwen with an unloadable same-size Nemotron copy","No stale activation, Qwen remains usable and Live Preview stays Off in the UI and on disk after the failed switch"
 R072,models-acquisition,M85,Managed,"Cut transfer, fill disposable volume and serve bad bytes separately","Clear failure, prior verified copy usable, staging file gone"
-C001,models-cli-sha256,M84,Probe,Run cli --check-catalog with cached weights,"Exit 0, all five curated IDs listed with OK and SHA-256 verified for verified local copies"
+C001,models-cli-sha256,M84,Probe,Run cli --check-catalog with cached weights,"Exit 0, all five curated IDs listed; verified local copies show OK and SHA-256 verified, uninstalled copies show MISS"
 C002,models-cli-sha256,M84,Probe,Repeat cli --check-catalog with absent then damaged guest copies,"MISS then FAIL reported, never accept exit status alone"
 C003,dictation-cli-probes,M68,Probe,Run cli --probe --batch,"Exit 0, Qwen on MTL0, nonempty Done"
 C004,dictation-cli-probes,M68,Probe,Run cli --probe,"Exit 0, Nemotron on MTL0, nonempty Done"
