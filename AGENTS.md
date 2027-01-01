@@ -2,6 +2,17 @@
 
 ChimeIn (`NoSugarCoffee/ChimeIn`) is a model-agnostic, local-first, Chinese-first voice input platform ("Orca for voice input"). Keep repository code and documentation in English (intentional bilingual `zh-Hans` UI strings and Chinese-English dictation test fixtures excepted).
 
+## Implementation language across platforms
+
+These rules apply to every target, including extensions and test hosts. Preserve them in generated and nested instructions.
+
+1. Use Rust for product logic, shared protocols, lifecycle decisions, validation, policies and tests.
+2. Build general UI, component state and interactions in Rust with NSH.
+3. For system integration, check the pinned NSH version, then Rust bindings such as `objc2`. Use Rust wherever it can implement the behavior, including native UIKit controls.
+4. Keep Swift, Kotlin and other platform code to the smallest adapter required by a specific API, compiler or extension entry point. A platform template alone is not a requirement. Document the constraint, scope and verification for each exception.
+
+For iOS builds and extension checks, follow [the iPhone guide](apps/ios/README.md#verification).
+
 ## Source of Truth
 
 - **Product & boundaries:** [PRODUCT.md](PRODUCT.md), [docs/product-brief.md](docs/product-brief.md), [docs/feature-map.md](docs/feature-map.md)
