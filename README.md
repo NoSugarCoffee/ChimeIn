@@ -1,11 +1,9 @@
-<p align="center">
+<h1 id="chimein" align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/chimein-icon-dark-512.png">
-    <img src="assets/brand/chimein-icon-512.png" width="96" height="96" alt="ChimeIn’s open blue C and three sound bars">
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/chimein-wordmark-dark.svg">
+    <img src="assets/brand/chimein-wordmark-light.svg" width="315" alt="ChimeIn">
   </picture>
-</p>
-
-<h1 align="center">ChimeIn</h1>
+</h1>
 
 <p align="center">
   <strong>Dictate in Chinese and English in the same sentence. Your audio stays on your Mac.</strong>
