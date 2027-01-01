@@ -8,3 +8,20 @@ pub mod registry;
 pub mod session;
 pub mod settings;
 pub mod writing;
+
+use anyhow::{Context, Result};
+use std::path::PathBuf;
+
+/// Returns ChimeIn's application data directory.
+/// Honors `CHIMEIN_DATA_DIR` when set and non-empty so verification runs can
+/// isolate preferences, dictionary, connections, and managed models without
+/// touching the user's live profile.
+pub fn app_data_dir() -> Result<PathBuf> {
+    if let Some(dir) = std::env::var_os("CHIMEIN_DATA_DIR") {
+        if !dir.is_empty() {
+            return Ok(PathBuf::from(dir));
+        }
+    }
+    let home = PathBuf::from(std::env::var_os("HOME").context("HOME is not set")?);
+    Ok(home.join("Library/Application Support/com.chimein.macos"))
+}

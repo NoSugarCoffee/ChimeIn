@@ -7,7 +7,7 @@
 //!   default-off switch bound to the exact destination fingerprint (`kind|base_url|model`).
 //! - Changing a connection's destination or deleting it invalidates affected grants.
 
-use anyhow::{bail, Context, Result};
+use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
@@ -97,8 +97,7 @@ pub struct ConnectionsStore {
 
 impl ConnectionsStore {
     pub fn default_path() -> Result<PathBuf> {
-        let home = PathBuf::from(std::env::var_os("HOME").context("HOME is not set")?);
-        Ok(home.join("Library/Application Support/com.chimein.macos/connections.json"))
+        Ok(crate::app_data_dir()?.join("connections.json"))
     }
 
     pub fn load(path: &Path) -> Result<Self> {

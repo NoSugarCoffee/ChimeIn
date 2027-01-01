@@ -1,0 +1,49 @@
+# ChimeIn verification map
+
+This directory is the maintained source for verifying the user-facing behavior of ChimeIn on macOS. Read this index before driving the app, then follow the matching feature file as the recipe.
+
+## Baseline preconditions
+
+- Build the release bundle with `(cd apps/macos && ./package.sh)` so `apps/macos/out/ChimeIn.app` is up to date and codesign-verified.
+- Verify the pinned local ASR weights exist in the shared HuggingFace cache (`verify-chimein.sh cli "$RUN_DIR" --check-catalog`).
+- Launch ChimeIn in an isolated disposable data directory via `.agents/skills/verify-chimein/scripts/verify-chimein.sh launch "$RUN_DIR"` (sets `CHIMEIN_DATA_DIR="$RUN_DIR/data"` and `CHIMEIN_LANG=en`).
+- Run `.agents/skills/verify-chimein/scripts/verify-chimein.sh doctor "$RUN_DIR"` and confirm `DOCTOR OK`, owned `PID`, `WINDOW_ID`, `SESSION`, and `ELEMENTS >= 5`.
+- Never drive a `ChimeIn` instance that was not started by this verification run.
+
+## Driving conventions
+
+- Start every recipe from a verified `doctor` state unless its preconditions state otherwise.
+- Prefer accessibility element tokens (`element_token`) from `cua-driver call get_window_state` over pixel coordinates.
+- Treat every command and quoted accessible name as literal (`CHIMEIN_LANG=en` for reproducible English labels).
+- Drive GUI actions with `cua-driver call click` / `type_text` / `run_steps` using the run's named `session`.
+- Drive CLI probes through `verify-chimein.sh cli "$RUN_DIR" ...` so every probe inherits `CHIMEIN_DATA_DIR="$RUN_DIR/data"`.
+- Clean up test mutations or disposable state with `verify-chimein.sh cleanup "$RUN_DIR"`. Never delete `"$RUN_DIR/artifacts/"` during cleanup.
+
+## Proof and skip reporting
+
+- Capture the user action and the resulting state, not only the final screen.
+- UI proof includes an accessibility tree snapshot (`.ax.txt` / `.json`) and a real window screenshot (`.png`) visually inspected for non-blank rendering and unclipped text.
+- Floating overlay proof includes a live capture of the `ChimeIn HUD` window (`layer > 0`) via `verify-chimein.sh hud-capture`.
+- Mutation proof includes a read-only second view of the persisted file in `"$RUN_DIR/data/"` (`preferences.json`, `dictionary.json`, `connections.json`).
+- CLI proof includes the command, stdout, stderr, and exit code.
+- Report any unreachable path (such as live physical microphone speech in an unattended run, or TCC grants absent on a clean CI host) with the attempted command and the unmet precondition; never report a skipped path as verified through a substitute path.
+
+## Feature entry contract
+
+Each feature file starts with an H1 title and one paragraph describing the user-visible behavior. It then uses exactly four H2 sections in this order:
+
+1. `Sub-features` lists short IDs with one line for each behavior.
+2. `How to get to it (user POV)` lists every user entry point.
+3. `Driving it with verify-chimein & cua-driver` starts with `Preconditions:` and uses labeled bullets that pair each user action with an exact command and observable result.
+4. `Gotchas` lists traps that can waste or invalidate a verification run.
+
+Keep implementation details out of the map. Name only user paths, stable handles, required state, commands, and observable proof.
+
+## Features
+
+- [Dictation and floating voice HUD](./dictation-and-hud.md) covers sample playback, live preview vs wave HUD capsule, non-blocking recovery slots, model switching from the Dictation tab, and Metal ASR CLI probes.
+- [Writing tools and BYOK connections](./writing-and-byok.md) covers Smart Organization, English Proofreading, Explicit Translation target cycling, adding/selecting/testing/deleting BYOK or local Ollama connections via native modal and Keychain, and offline fallback.
+- [Personal dictionary](./personal-dictionary.md) covers adding preferred spellings and aliases via native modal, word-boundary replacement and casing normalization, alias collision protection, removal, and disk persistence.
+- [Models and catalog](./models-and-catalog.md) covers pinned Qwen3-ASR 0.6B and Nemotron 3.5 Streaming 0.6B status, shared cache reuse, active model switching, and SHA-256 catalog verification.
+- [Privacy and cloud consent](./privacy-and-consent.md) covers fail-closed per-feature cloud text consent, destination fingerprint binding, one-click Revoke All, permission status/recheck, and immediate draft purge.
+- [Window lifecycle and menu bar](./window-and-menubar.md) covers closing the main window to the menu bar without surfacing a blank host window, reopening cleanly, Practice window, Cross-App Setup modal, and `ChimeIn Inline` IMK server verification.

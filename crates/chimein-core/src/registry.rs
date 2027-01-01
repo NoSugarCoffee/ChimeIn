@@ -106,7 +106,7 @@ impl ModelRegistry {
     pub fn default_macos() -> Result<Self> {
         let home = PathBuf::from(std::env::var_os("HOME").context("HOME is not set")?);
         Ok(Self::new(
-            home.join("Library/Application Support/com.chimein.macos/models"),
+            crate::app_data_dir()?.join("models"),
             home.join(".cache/huggingface/hub"),
         ))
     }

@@ -549,9 +549,7 @@ fn main() {
                 .capabilities_json(r#"{"application":true,"windows":{"overlay":true}}"#),
         ),
         AppOptions {
-            // Distinct title for the hidden NSH v2 host window so macOS window lookup
-            // can never accidentally surface it instead of the real "ChimeIn" window.
-            title: "__ChimeInHost__".into(),
+            title: "ChimeIn".into(),
             size: (700, 620),
             keep_alive_on_close: true,
             background,

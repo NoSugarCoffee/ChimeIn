@@ -1050,10 +1050,10 @@ public func chimeinPointerLocation(
 @_cdecl("chimein_show_main_window")
 public func chimeinShowMainWindow() {
   DispatchQueue.main.async {
+    // Only activate the app here; the real NSH "main" window is shown and focused
+    // via Message::ShowMainWindow (`main_window().show(); main_window().focus()`),
+    // avoiding the hidden blank NSH v2 host window.
     NSApp.activate(ignoringOtherApps: true)
-    for w in NSApp.windows where w.title == "ChimeIn" && w.level == .normal {
-      w.makeKeyAndOrderFront(nil)
-    }
   }
 }
 

@@ -4,7 +4,7 @@
 //! entries, and applies replacements strictly on word boundaries so unrelated
 //! longer words are never corrupted.
 
-use anyhow::{bail, Context, Result};
+use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashSet,
@@ -26,8 +26,7 @@ pub struct PersonalDictionary {
 
 impl PersonalDictionary {
     pub fn default_path() -> Result<PathBuf> {
-        let home = PathBuf::from(std::env::var_os("HOME").context("HOME is not set")?);
-        Ok(home.join("Library/Application Support/com.chimein.macos/dictionary.json"))
+        Ok(crate::app_data_dir()?.join("dictionary.json"))
     }
 
     pub fn load(path: &Path) -> Result<Self> {

@@ -1,7 +1,7 @@
 //! Versioned local preferences and shortcut binding validation (M93-M102).
 
 use crate::{connections::PrivacyConsent, writing::WritingConfig};
-use anyhow::{bail, Context, Result};
+use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
@@ -156,8 +156,7 @@ impl Default for Preferences {
 
 impl Preferences {
     pub fn default_path() -> Result<PathBuf> {
-        let home = PathBuf::from(std::env::var_os("HOME").context("HOME is not set")?);
-        Ok(home.join("Library/Application Support/com.chimein.macos/preferences.json"))
+        Ok(crate::app_data_dir()?.join("preferences.json"))
     }
 
     pub fn load(path: &Path) -> Result<Self> {
