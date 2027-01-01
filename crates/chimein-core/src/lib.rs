@@ -1,5 +1,6 @@
 pub mod connections;
 pub mod dictionary;
+pub mod edit_learning;
 pub mod i18n;
 pub mod input;
 pub mod processor;

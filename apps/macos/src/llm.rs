@@ -705,8 +705,10 @@ mod tests {
 
     #[test]
     fn auto_space_cjk_applies_offline_with_dictionary_local_rules_and_llm_output() {
-        let mut dict = PersonalDictionary::default();
-        dict.developer_enabled = true;
+        let dict = PersonalDictionary {
+            developer_enabled: true,
+            ..PersonalDictionary::default()
+        };
 
         // 1. Ordinary offline dictation (Smart Organization OFF) + dictionary
         let raw = "用克劳德代码核对20条API日志";
