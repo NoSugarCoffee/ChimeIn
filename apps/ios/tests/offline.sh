@@ -4,7 +4,10 @@ cd "$(dirname "$0")/.."
 app=build/iphonesimulator/Payload/ChimeIn.app
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-ln -s "$PWD/$app/Qwen3-ASR-0.6B-Q8_0.gguf" "$tmp/"
+model="${MODEL:-$HOME/.cache/huggingface/hub/models--handy-computer--Qwen3-ASR-0.6B-gguf/snapshots/e4e16599b900eb0cb36e524514756bb92eb092b7/Qwen3-ASR-0.6B-Q8_0.gguf}"
+mkdir -p "$tmp/models/qwen3-asr-0.6b"
+ln -s "$model" "$tmp/models/qwen3-asr-0.6b/Qwen3-ASR-0.6B-Q8_0.gguf"
+export CHIMEIN_IOS_MODEL_DIR="$tmp"
 for sample in Chinese Mixed; do
     ffmpeg -v error -i "$app/$sample.aiff" -ac 1 -ar 16000 -f f32le "$tmp/$sample.pcm"
 done

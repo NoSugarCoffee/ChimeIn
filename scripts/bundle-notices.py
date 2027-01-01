@@ -118,7 +118,10 @@ def assemble(target: str) -> str:
             texts[license_path.read_text(encoding="utf-8")].append(label)
     else:
         texts[APACHE.read_text(encoding="utf-8")].append(QWEN)
-        for label, license_path in DICTIONARY_NOTICES:
+        texts[
+            "SHA-256: e341598343a0f0f2035bb1aafc34a7f3bb7887deeecb3f60796262aaa2983e6b"
+        ].append("pinyin_simp.dict.yaml (Apache-2.0)")
+        for label, license_path in (*RIME_NOTICES, *DICTIONARY_NOTICES):
             texts[license_path.read_text(encoding="utf-8")].append(label)
     for name, version in sorted(dependencies):
         if name in {"chimein-core", "chimein-ios", "chimein-macos", "chimein-rime"}:
@@ -161,7 +164,9 @@ def verify(text: str, target: str) -> None:
             required.append(license_path.read_text(encoding="utf-8"))
     else:
         required.append(QWEN)
-        for label, license_path in DICTIONARY_NOTICES:
+        required.append("Copyright (c) 2014, RIME Developers")
+        required.append("e341598343a0f0f2035bb1aafc34a7f3bb7887deeecb3f60796262aaa2983e6b")
+        for label, license_path in (*RIME_NOTICES, *DICTIONARY_NOTICES):
             required.append(label)
             required.append(license_path.read_text(encoding="utf-8"))
     for marker in required:

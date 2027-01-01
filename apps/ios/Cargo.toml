@@ -5,21 +5,26 @@ edition = "2021"
 license = "MIT"
 
 [lib]
-crate-type = ["staticlib"]
+crate-type = ["staticlib", "rlib"]
 
 [features]
 default = ["app"]
-app = ["dep:anyhow", "dep:chimein-core", "dep:transcribe-cpp", "dep:nsh-core", "dep:nsh-base", "dep:nsh-platform-ios", "dep:tokio", "dep:objc2-avf-audio", "dep:dispatch2", "objc2-ui-kit/UIApplication", "objc2-ui-kit/UIPasteboard"]
+app = ["dep:transcribe-cpp", "dep:nsh-core", "dep:nsh-base", "dep:nsh-platform-ios", "dep:tokio", "dep:objc2-avf-audio", "dep:dispatch2", "objc2-ui-kit/UIApplication", "objc2-ui-kit/UIPasteboard"]
 keyboard = ["objc2-ui-kit/UIWindow", "objc2-ui-kit/UIInputViewController", "objc2-ui-kit/UIButton", "objc2-ui-kit/UIControl", "objc2-ui-kit/UILabel", "objc2-ui-kit/UIFont", "objc2-ui-kit/UIAccessibility", "objc2-ui-kit/NSParagraphStyle", "objc2-ui-kit/objc2-quartz-core", "dep:objc2-quartz-core"]
 fixture = ["objc2-ui-kit/UIControl", "objc2-ui-kit/UIAccessibilityIdentification", "objc2-ui-kit/UIFont", "objc2-ui-kit/UIApplication", "objc2-ui-kit/UIWindow", "objc2-ui-kit/UIScreen", "objc2-ui-kit/UITextField", "objc2-ui-kit/UITextView", "objc2-ui-kit/UIScrollView"]
 
 [dependencies]
-anyhow = { version = "1", optional = true }
-chimein-core = { path = "../../crates/chimein-core", optional = true }
+anyhow = "1"
+chimein-core = { path = "../../crates/chimein-core" }
 transcribe-cpp = { version = "=0.6.0", default-features = false, optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 uuid = { version = "1", features = ["v4", "serde"] }
+libc = "0.2"
+sha2 = "0.10"
+
+[dev-dependencies]
+tempfile = "3"
 
 [target.'cfg(target_os = "ios")'.dependencies]
 nsh-core = { path = "vendor/nsh/crates/nsh-core", optional = true }
@@ -29,7 +34,8 @@ tokio = { version = "1", features = ["sync"], optional = true }
 objc2 = "0.6.5"
 objc2-foundation = { version = "0.3.2", default-features = false, features = [
     "std", "block2", "NSArray", "NSBundle", "NSData", "NSDate", "NSDictionary", "NSError", "NSFileManager", "NSLocale",
-    "NSNotification", "NSObject", "NSOperation", "NSPathUtilities", "NSProcessInfo", "NSString", "NSTimer", "NSURL", "NSUUID", "NSValue"
+    "NSNotification", "NSObject", "NSOperation", "NSPathUtilities", "NSProcessInfo", "NSString", "NSTimer", "NSURL",
+    "NSURLRequest", "NSURLResponse", "NSURLSession", "NSUUID", "NSValue"
 ] }
 objc2-ui-kit = { version = "0.3.2", default-features = false, features = [
     "std", "block2", "objc2-core-foundation", "objc2-core-graphics", "UIResponder", "UIView", "UIViewController",

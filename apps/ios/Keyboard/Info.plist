@@ -18,7 +18,7 @@
             <key>IsASCIICapable</key><false/>
             <key>PrefersRightToLeft</key><false/>
             <key>PrimaryLanguage</key><string>zh-Hans</string>
-            <key>RequestsOpenAccess</key><false/>
+            <key>RequestsOpenAccess</key><true/>
         </dict>
     </dict>
 </dict>

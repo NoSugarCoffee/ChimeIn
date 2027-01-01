@@ -61,3 +61,27 @@ fn swift_is_confined_to_reviewed_system_adapters() {
     let root = source.parent().unwrap().parent().unwrap();
     visit(root, root);
 }
+
+#[test]
+fn keyboard_stays_free_of_asr_and_requests_open_access_for_local_ipc() {
+    let cargo = include_str!("../Cargo.toml");
+    let keyboard = cargo
+        .split("keyboard = [")
+        .nth(1)
+        .unwrap()
+        .split(']')
+        .next()
+        .unwrap();
+    assert!(
+        !keyboard.contains("transcribe-cpp"),
+        "keyboard must not link transcribe.cpp"
+    );
+    let plist = include_str!("../Keyboard/Info.plist");
+    assert!(plist.contains("<key>RequestsOpenAccess</key><true/>"));
+    let package = include_str!("../package.sh");
+    assert!(
+        !package.contains("cp -cL \"$source_model\""),
+        "the host app must not bundle ASR weights"
+    );
+    assert!(package.contains("crates/chimein-rime/data/pinyin_simp.dict.yaml"));
+}
