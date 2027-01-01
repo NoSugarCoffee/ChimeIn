@@ -2,8 +2,24 @@ name: macOS release checks
 
 on:
   pull_request:
+    paths-ignore: &prose
+      - README.md
+      - README.zh-CN.md
+      - apps/ios/README.md
+      - apps/macos/README.md
+      - docs/architecture.md
+      - docs/comparable.md
+      - docs/linux-ci.md
+      - docs/mac-settings-study.md
+      - docs/product-brief.md
+      - docs/release.md
+      - docs/adr/0001-native-macos-shell-over-electron-and-tauri.md
+      - docs/adr/0002-handy-worker-isolation-with-transcribe-cpp.md
+      - docs/adr/0003-verified-single-write-no-clipboard-fallback.md
+      - docs/adr/0004-contracts-first-no-premature-cross-platform-sdk.md
     types: [opened, synchronize, reopened, edited, ready_for_review]
   push:
+    paths-ignore: *prose
     branches: ['**']
   workflow_dispatch:
     inputs:
@@ -54,7 +70,7 @@ jobs:
       - name: Test semantic version PRs in a local Git fixture
         run: |
           npm ci --prefix tools/release/semantic --ignore-scripts --legacy-peer-deps --no-fund --no-audit
-          node --test tools/release/semantic/auto.test.mjs
+          node --test tools/release/semantic/*.test.mjs
 
   candidate:
     if: >-

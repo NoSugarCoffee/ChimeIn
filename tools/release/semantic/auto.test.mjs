@@ -62,10 +62,15 @@ set -eu
 case "$1 $2" in
   'api repos/NoSugarCoffee/ChimeIn/git/ref/heads/main') echo '{"object":{"sha":"'$REMOTE_HEAD'"}}' ;;
   'api repos/NoSugarCoffee/ChimeIn/actions/runs?'*)
-    printf '{"workflow_runs":['
-    for name in ci release; do
-      printf '{"path":".github/workflows/%s.yml","head_sha":"%s","event":"push","head_branch":"main","status":"completed","conclusion":"%s"}' "$name" "$REMOTE_HEAD" "$RESULT"
-      if [ "$name" = ci ]; then printf ','; fi
+    sha=\${2##*=}
+    if [ -n "$CHECKED_HEAD" ] && [ "$sha" != "$CHECKED_HEAD" ]; then
+      echo '{"total_count":0,"workflow_runs":[]}'
+      exit 0
+    fi
+    printf '{"total_count":%s,"workflow_runs":[' "$COUNT"
+    for name in $WORKFLOWS; do
+      printf '{"path":".github/workflows/%s.yml","head_sha":"%s","event":"push","head_branch":"main","status":"%s","conclusion":"%s"}' "$name" "$sha" "$STATUS" "$RESULT"
+      if [ "$name" = ci ] && [ "$WORKFLOWS" = "ci release" ]; then printf ','; fi
     done
     echo ']}' ;;
   'pr list') if [ -f "$FIXTURE/pr" ]; then cat "$FIXTURE/pr"; else echo '[]'; fi ;;
@@ -78,7 +83,9 @@ esac
 `, {mode: 0o755});
   function run(expected, extra = {}) {
     const output = spawnSync("./scripts/auto-version.sh", [], {
-      cwd, env: {...env, RESULT: "success", REMOTE_HEAD: git("rev-parse", "HEAD"), ...extra}, encoding: "utf8",
+      cwd, env: {...env, RESULT: "success", REMOTE_HEAD: git("rev-parse", "HEAD"),
+        CHIMEIN_ALLOW_DOCS_CI_BASE: "", CHECKED_HEAD: "", COUNT: "2", WORKFLOWS: "ci release",
+        STATUS: "completed", ...extra}, encoding: "utf8",
     });
     assert.equal(output.status, {WAIT: 2, ERROR: 1}[expected] ?? 0, output.stderr);
     assert.ok((output.stdout + output.stderr).includes(expected), output.stderr);
@@ -120,6 +127,29 @@ esac
   commit("docs: rename\n\nBREAKING CHANGE: previous integration removed");
   run("CREATED");
   merge("2.0.0", 7);
+  run("NO_CHANGE");
+  const previous = git("rev-parse", "HEAD");
+  writeFileSync(join(cwd, "app.rs"), "fixed");
+  git("add", "app.rs");
+  commit("fix: recover an unversioned change");
+  const checked = git("rev-parse", "HEAD");
+  for (const file of ["README.md", "README.zh-CN.md"]) {
+    writeFileSync(join(cwd, file), "guide");
+    git("add", file);
+    commit("docs: clarify usage");
+  }
+  const tip = git("rev-parse", "HEAD");
+  const approved = {CHIMEIN_ALLOW_DOCS_CI_BASE: "1", CHECKED_HEAD: checked};
+  run("WAIT", {CHECKED_HEAD: checked});
+  run("WAIT", {...approved, CHECKED_HEAD: previous});
+  run("WAIT", {...approved, STATUS: "in_progress"});
+  run("WAIT", {...approved, WORKFLOWS: "ci", COUNT: "1"});
+  run("ERROR", {...approved, RESULT: "failure"});
+  run("ERROR", {...approved, CHECKED_HEAD: tip, RESULT: "cancelled"});
+  run("CREATED", approved);
+  merge("2.0.1", 8);
+  assert.ok(readFileSync(manifest, "utf8").includes(`through = "${tip}"`));
+  assert.ok(readFileSync(join(cwd, "CHANGELOG.md"), "utf8").includes("recover an unversioned change"));
   run("NO_CHANGE");
   assert.equal(git("tag", "--list"), "");
   assert.equal(git("ls-remote", remote, "refs/heads/main", "refs/tags/*"), "");
