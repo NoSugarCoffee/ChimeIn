@@ -17,7 +17,7 @@ ChimeIn is a clean independent repository ([ADR-0001](../adr/0001-native-macos-s
 | `src-tauri/src/audio_toolkit/vad/*.rs` | `apps/macos/src/audio_toolkit/vad/` | Silero VAD v6.2, Earshot, and Smoothed VAD | Share immutable Silero model weights and create a fresh session per utterance. |
 | `src-tauri/src/audio_toolkit/audio/{sink.rs,sink/*,visualizer.rs,utils.rs}` | `apps/macos/src/audio_toolkit/audio/` | Capture sink, speech-band FFT visualizer, WAV helpers | Signal readiness directly on the first valid chunk and trace onset offsets on request. |
 | `src-tauri/src/memory.rs` | `apps/macos/src/memory.rs` | Worker allocator trim hooks (no-op on macOS) | None (verbatim import) |
-| `src-tauri/src/catalog/catalog.json` (selected entries) | `crates/chimein-core/src/registry.rs` | Pinned `Qwen3-ASR 0.6B` & `Nemotron 3.5 Streaming 0.6B` revision/size/SHA-256 metadata | Extracted into typed `V1_CATALOG` |
+| `src-tauri/src/catalog/catalog.json` (selected entries) | `crates/chimein-core/src/registry.rs` | Pinned `Qwen3-ASR 0.6B`, `Qwen3-ASR 1.7B`, `SenseVoice Small`, `Parakeet TDT 0.6B v2`, & `Nemotron 3.5 Streaming 0.6B` revision/size/SHA-256 metadata | Extracted into typed `V1_CATALOG` |
 
 ### Sync Procedure
 1. Run `bash scripts/sync-handy-upstream.sh <handy-commit-or-local-path>`. The script checks the MIT text, then refreshes the 11 unmodified bodies with attribution headers.

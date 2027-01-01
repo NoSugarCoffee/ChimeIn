@@ -10,12 +10,49 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 EXTRA = ROOT / "docs/upstream/licenses"
 APACHE = EXTRA / "Apache-2.0.txt"
+FUNASR = EXTRA / "FunASR-Model-License-v1.1.md"
+CC_BY_4 = EXTRA / "CC-BY-4.0.txt"
+OPENMDW = EXTRA / "OpenMDW-1.1.txt"
 MAC = "aarch64-apple-darwin"
 HANDY_SHA256 = "3564e8ec14055ed54f896e8660a62627ea4fc3a1b64f72b798593df00e1f4edc"
 QWEN = """Qwen3-ASR-0.6B-Q8_0.gguf — Apache-2.0 (terms below)
 Qwen/Qwen3-ASR-0.6B, quantized by handy-computer
 https://huggingface.co/handy-computer/Qwen3-ASR-0.6B-gguf/tree/e4e16599b900eb0cb36e524514756bb92eb092b7
 SHA-256: f081b2d5e23bd669d92cc331d722a8a0681943b8e6f34b48996fd5c319b5acd8"""
+MAC_MODELS: list[tuple[str, Path]] = [
+    (
+        QWEN,
+        APACHE,
+    ),
+    (
+        """Qwen3-ASR-1.7B-Q8_0.gguf — Apache-2.0 (terms below)
+Qwen/Qwen3-ASR-1.7B, quantized by handy-computer
+https://huggingface.co/handy-computer/Qwen3-ASR-1.7B-gguf/tree/92282af1610a2db19d66f2bef1e260f5deca782d
+SHA-256: 9a0d81792dfea2d5f278b8a63deb3ea6e02139ce42c2301f32ea19c4f77526b7""",
+        APACHE,
+    ),
+    (
+        """SenseVoiceSmall-Q8_0.gguf — FunASR Model Open Source License Agreement v1.1 (terms below)
+SenseVoiceSmall by FunAudioLLM / FunASR, Alibaba Group (https://huggingface.co/FunAudioLLM/SenseVoiceSmall), quantized by handy-computer
+https://huggingface.co/handy-computer/SenseVoiceSmall-gguf/tree/4a08b8e900b38a977e32eb08d5d0697d6e72ba04
+SHA-256: 6c759ee4c9748c9b3f7a5a60ca74f0f7e685fb9d45d1378fce7cfd62f59adf29""",
+        FUNASR,
+    ),
+    (
+        """parakeet-tdt-0.6b-v2-Q8_0.gguf — CC-BY-4.0 (terms below)
+nvidia/parakeet-tdt-0.6b-v2 by NVIDIA Corporation (https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2), quantized to Q8_0 GGUF by handy-computer
+https://huggingface.co/handy-computer/parakeet-tdt-0.6b-v2-gguf/tree/07cee0616125a08ef619729bb47f40ef747e4bc4
+SHA-256: f0d0e99cebb6d3b83f1f7069b82b5d3c2e39a54545b0da039cb4bafd9c4e5caa""",
+        CC_BY_4,
+    ),
+    (
+        """nemotron-3.5-asr-streaming-0.6b-Q8_0.gguf — OpenMDW-1.1 (terms below)
+nvidia/nemotron-3.5-asr-streaming-0.6b by NVIDIA Corporation (https://huggingface.co/nvidia/nemotron-3.5-asr-streaming-0.6b), quantized by handy-computer
+https://huggingface.co/handy-computer/nemotron-3.5-asr-streaming-0.6b-gguf/tree/6d44e540bc31b0de1dbe174a3cea87f53a7f22fb
+SHA-256: b94545b313b3223fda7b2857a52681da813935c2127643d1e9ff0c23d988089c""",
+        OPENMDW,
+    ),
+]
 
 
 def cargo(*args: str) -> str:
@@ -59,6 +96,8 @@ def assemble(target: str) -> str:
     sections: list[str] = []
     if target == MAC:
         sections.append((ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8"))
+        for label, license_path in MAC_MODELS:
+            texts[license_path.read_text(encoding="utf-8")].append(label)
     else:
         texts[APACHE.read_text(encoding="utf-8")].append(QWEN)
     for name, version in sorted(dependencies):
@@ -89,6 +128,9 @@ def verify(text: str, target: str) -> None:
         if hashlib.sha256(handy.encode()).hexdigest() != HANDY_SHA256:
             raise ValueError("Missing or changed Handy MIT license")
         required.extend(["Silero VAD v6.2", "handy-recorder ", "earshot ", "hound ", "rustfft "])
+        for label, license_path in MAC_MODELS:
+            required.append(label)
+            required.append(license_path.read_text(encoding="utf-8"))
     else:
         required.append(QWEN)
     for marker in required:

@@ -56,6 +56,7 @@ pub struct LoadedEngine {
     pub model_id: String,
     pub supervisor: Arc<EngineSupervisor>,
     pub capabilities: AsrCapabilities,
+    pub default_language: Option<&'static str>,
     vad: transcribe_cpp::Model,
 }
 
@@ -81,6 +82,9 @@ pub fn menu_icon_path() -> PathBuf {
 
 pub fn load_model(model_id: &str) -> Result<LoadedEngine> {
     let registry = ModelRegistry::default_macos()?;
+    let default_language = registry
+        .descriptor(model_id)
+        .and_then(|d| d.default_language);
     let status = registry.status(model_id, true)?;
     let path = match status {
         ModelStatus::Ready { path, .. } => path,
@@ -122,6 +126,7 @@ pub fn load_model(model_id: &str) -> Result<LoadedEngine> {
         model_id: model_id.to_owned(),
         supervisor: Arc::new(engine),
         capabilities,
+        default_language,
     })
 }
 
@@ -195,8 +200,17 @@ pub struct Capture {
     engine: Arc<EngineSupervisor>,
     mark: CancelMark,
     vad: transcribe_cpp::Model,
+    default_language: Option<&'static str>,
     stream: Option<(StreamHandle, StreamStart)>,
     notify: Notify,
+}
+
+fn run_options(default_language: Option<&'static str>) -> transcribe_cpp::RunOptions {
+    let mut opts = transcribe_cpp::RunOptions::default();
+    if let Some(lang) = default_language {
+        opts.language = Some(lang.to_owned());
+    }
+    opts
 }
 
 impl Capture {
@@ -205,12 +219,15 @@ impl Capture {
     pub fn prepare(loaded: &LoadedEngine, streaming: bool, notify: Notify) -> Result<Self> {
         let engine = loaded.supervisor.clone();
         let mark = engine.cancel_mark();
+        let default_language = loaded.default_language;
         let stream = if streaming {
             let cb = notify.clone();
             let mut first = true;
             timing!("stream_queued");
-            Some(
-                engine.queue_stream(Default::default(), Default::default(), move |p| {
+            Some(engine.queue_stream(
+                run_options(default_language),
+                Default::default(),
+                move |p| {
                     if let Some(t) = p.text {
                         if first && !(t.committed.is_empty() && t.tentative.is_empty()) {
                             timing!("first_partial");
@@ -218,8 +235,8 @@ impl Capture {
                         }
                         cb(Event::Preview(t.committed, t.tentative))
                     }
-                })?,
-            )
+                },
+            )?)
         } else {
             None
         };
@@ -227,6 +244,7 @@ impl Capture {
             engine,
             mark,
             vad: loaded.vad.clone(),
+            default_language,
             stream,
             notify,
         })
@@ -247,6 +265,7 @@ fn run_with(
         engine,
         mark,
         vad,
+        default_language,
         stream,
         notify,
     } = job;
@@ -431,7 +450,7 @@ fn run_with(
         out.text.display()
     } else {
         engine
-            .transcribe_since(mark, captured.samples, Default::default())?
+            .transcribe_since(mark, captured.samples, run_options(default_language))?
             .text
     };
     timing!("asr_final");
@@ -446,7 +465,7 @@ fn run_with(
     Ok(())
 }
 
-/// CLI `--check-catalog`: verifies byte size & SHA-256 of pinned Milestone 1 models on disk.
+/// CLI `--check-catalog`: verifies byte size & SHA-256 of pinned catalog models on disk.
 pub fn check_catalog() -> Result<()> {
     let reg = ModelRegistry::default_macos()?;
     for desc in reg.list_catalog() {
@@ -458,17 +477,17 @@ pub fn check_catalog() -> Result<()> {
                     ModelOrigin::SharedCache => "shared-hf-cache",
                 };
                 println!(
-                    "OK   {:<28} {:>4} MB  [{tag}]  {} (SHA-256 verified)",
+                    "OK   {:<28} {:>7}  [{tag}]  {} (SHA-256 verified)",
                     desc.id,
-                    desc.decimal_mb(),
+                    desc.formatted_size(),
                     path.display()
                 );
             }
             ModelStatus::NotInstalled { required_bytes } => {
                 println!(
-                    "MISS {:<28} {:>4} MB  not installed ({required_bytes} bytes)",
+                    "MISS {:<28} {:>7}  not installed ({required_bytes} bytes)",
                     desc.id,
-                    desc.decimal_mb()
+                    desc.formatted_size()
                 );
             }
             ModelStatus::Corrupted { path, reason } => {
@@ -479,18 +498,65 @@ pub fn check_catalog() -> Result<()> {
     Ok(())
 }
 
-/// CLI `--probe` (Nemotron streaming) / `--probe --batch` (Qwen3-ASR 0.6B batch).
+/// CLI `--probe` (Nemotron streaming) / `--probe --batch` (Qwen3-ASR 0.6B batch)
+/// or `--probe --model <id> [--wav <path>]`.
 pub fn probe() -> Result<()> {
-    let batch = std::env::args().any(|s| s == "--batch");
-    let model_id = if batch {
-        QWEN_MODEL_ID
-    } else {
-        NEMOTRON_MODEL_ID
-    };
-    let loaded = load_model(model_id)?;
+    let args: Vec<String> = std::env::args().collect();
+    let explicit_model = args
+        .windows(2)
+        .find(|w| w[0] == "--model")
+        .map(|w| w[1].clone());
+    let wav_path = args
+        .windows(2)
+        .find(|w| w[0] == "--wav")
+        .map(|w| PathBuf::from(&w[1]));
+    let batch = args.iter().any(|s| s == "--batch");
+    let model_id = explicit_model.unwrap_or_else(|| {
+        if batch {
+            QWEN_MODEL_ID.to_owned()
+        } else {
+            NEMOTRON_MODEL_ID.to_owned()
+        }
+    });
+    let loaded = load_model(&model_id)?;
+    if let Some(wav) = wav_path {
+        let mut reader = hound::WavReader::open(&wav)
+            .with_context(|| format!("Failed to open WAV: {}", wav.display()))?;
+        ensure!(
+            reader.spec().sample_rate == 16000 && reader.spec().channels == 1,
+            "Expected 16 kHz mono WAV"
+        );
+        let samples = reader
+            .samples::<i16>()
+            .map(|s| Ok(s? as f32 / 32768.0))
+            .collect::<Result<Vec<_>>>()?;
+        let t = Instant::now();
+        let text = if loaded.capabilities.native_streaming {
+            let stream = loaded.supervisor.start_stream(
+                run_options(loaded.default_language),
+                Default::default(),
+                |_| {},
+            )?;
+            for chunk in samples.chunks(512) {
+                stream.feed(chunk.to_vec());
+            }
+            stream
+                .finalize(false)?
+                .context("Lost stream")?
+                .text
+                .display()
+        } else {
+            loaded
+                .supervisor
+                .transcribe(samples, run_options(loaded.default_language))?
+                .text
+        };
+        println!("{}ms Done {{ text: {text:?} }}", t.elapsed().as_millis());
+        return Ok(());
+    }
     let (tx, rx) = mpsc::channel();
     let t = Instant::now();
-    if std::env::args().any(|s| s == "--cancel") {
+    if args.iter().any(|s| s == "--cancel") {
         tx.send(Action::Cancel)?;
     }
     Capture::prepare(

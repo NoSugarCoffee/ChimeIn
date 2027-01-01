@@ -3,7 +3,7 @@ U001,window-close-hide-reopen,M114,Ready,Click the red close control on Settings
 U002,window-navigation,M88,Ready,Open Privacy then press the left Dictation button,Dictation selected with title alone and Start under Setup and help beside Try dictation
 U003,window-navigation,M88,Ready,Press Writing on the left rail,"Show Smart Organization, connections and Add Connection"
 U004,dict-empty-state,M117,Ready,Press Dictionary on the left rail,"Show Personal terms, Add Term and UTF-8 guidance"
-U005,models-catalog-display,M55,Ready,Press Models on the left rail,"Qwen 850 MB Apache-2.0 and Nemotron 751 MB NVIDIA Open Model, correct origins, Live Preview only for Nemotron, 33 vs 14 of 39 English words scoped to the two-speaker 20-sentence test"
+U005,models-catalog-display,M55,Ready,Press Models on the left rail,"On this Mac and Available to download sections list all five curated models with Quality Speed Size metrics, Qwen 0.6B 850 MB Apache-2.0, Qwen 1.7B 2.19 GB Apache-2.0, SenseVoice Small 253 MB FunASR License v1.1, Parakeet TDT 0.6B v2 730 MB CC-BY-4.0, Nemotron 3.5 751 MB OpenMDW-1.1, Live Preview only for Nemotron"
 U006,window-navigation,M88,Ready,Press Privacy on the left rail,"Audio stays on this Mac and Recheck Permissions appear, with no Temporary content group or Clear Drafts button"
 U007,privacy-audio-local-banner,M88,Ready,From each other page use the Privacy rail button,Privacy becomes selected with microphone and Accessibility rows and no duplicate footer link
 U008,dictation-model-switch,M88,Ready,With Qwen active choose Nemotron from Speech model,"Wait for new Nemotron loaded line and Ready, verify selected_model_id and Live remains off"
@@ -315,7 +315,7 @@ R069,privacy-audio-local-banner,M91,Guest,"Inspect local egress counters, storag
 R070,privacy-consent-grant-revoke,M118,Fault,Block preferences.json.tmp during revoke then restart without sending anything,No false persistence claim or silently restored active grant
 R071,models-switch-active,M86,Managed,"Initiate a slow switch and supersede it, then enable Live Preview from Qwen with an unloadable same-size Nemotron copy","No stale activation, Qwen remains usable and Live Preview stays Off in the UI and on disk after the failed switch"
 R072,models-acquisition,M85,Managed,"Cut transfer, fill disposable volume and serve bad bytes separately","Clear failure, prior verified copy usable, staging file gone"
-C001,models-cli-sha256,M84,Probe,Run cli --check-catalog with both weights,Exit 0 and two expected IDs each OK and SHA-256 verified
+C001,models-cli-sha256,M84,Probe,Run cli --check-catalog with cached weights,"Exit 0, all five curated IDs listed; verified local copies show OK and SHA-256 verified, uninstalled copies show MISS"
 C002,models-cli-sha256,M84,Probe,Repeat cli --check-catalog with absent then damaged guest copies,"MISS then FAIL reported, never accept exit status alone"
 C003,dictation-cli-probes,M68,Probe,Run cli --probe --batch,"Exit 0, Qwen on MTL0, nonempty Done"
 C004,dictation-cli-probes,M68,Probe,Run cli --probe,"Exit 0, Nemotron on MTL0, nonempty Done"

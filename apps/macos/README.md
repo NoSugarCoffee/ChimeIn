@@ -31,12 +31,14 @@ cd apps/macos && DYLD_LIBRARY_PATH="$PWD/out" cargo test -- --test-threads=1
 # 4. Verify bundled IMK server registration
 "out/ChimeIn.app/Contents/Resources/ChimeIn Inline.app/Contents/MacOS/ChimeInInline" --verify-server
 
-# 5. Verify pinned local Qwen3-ASR 0.6B and Nemotron 3.5 Streaming SHA-256 digests
+# 5. Verify pinned local five-model catalog SHA-256 digests
+#    (qwen3-asr-0.6b, qwen3-asr-1.7b, sensevoice-small, parakeet-tdt-0.6b-v2, nemotron-3.5-streaming-0.6b)
 "out/ChimeIn.app/Contents/MacOS/chimein" --check-catalog
 
-# 6. Real Metal inference probes on bundled mixed Chinese-English sample.wav
+# 6. Real Metal inference probes on bundled sample.wav or a custom 16 kHz mono WAV fixture
 "out/ChimeIn.app/Contents/MacOS/chimein" --probe --batch
 "out/ChimeIn.app/Contents/MacOS/chimein" --probe
+"out/ChimeIn.app/Contents/MacOS/chimein" --probe --model qwen3-asr-1.7b --wav /path/to/16k-mono.wav
 "out/ChimeIn.app/Contents/MacOS/chimein" --cycles
 ```
 

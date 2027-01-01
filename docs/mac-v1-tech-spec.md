@@ -67,7 +67,7 @@ Every subsystem owns a single concurrency domain; cross-thread state mutation is
 | **AppKit Main Thread** | macOS Main Thread | `NSStatusItem` menu bar, global `NSEvent` monitors, `AVCaptureDevice` checks, inline shortcut capture, Accessibility (`AXUIElement`) snapshot/delivery, `NSPasteboard` explicit copy, `NSWorkspace` Sleep/Lock notifications. | Enqueues typed Rust messages on the UI channel. |
 | **NSH UI Executor** | NSH Event Loop | Owns `SessionEngine`, `RecoveryStore`, `Preferences`, `Hud` overlay state, reactive NSH UI signals, and all state transitions. | Receives `Message` on the Rust channel and dispatches AppKit work to the main queue. |
 | **Capture & VAD Thread** | Per-session OS thread | Runs `handy-recorder` audio callback (or bundled 16 kHz `sample.wav`), `SileroVad` + `SmoothedVad`, 5 s initial silence detector, 50 s warning timer, 60 s duration cap, and `SpeechRecognizer` stream/batch handoff. | Receives `CaptureAction` (`Stop` / `Cancel`) via `std::sync::mpsc`; sends `CaptureEvent` (`Ready`, `Meter`, `Preview`, `DurationWarning`, `Finishing`, `Done`, `Cancelled`, `Failed`) to `AppMsg`. |
-| **Inference Worker** | Child OS Process (`engine_supervisor`) | Loads Metal GGUF weights (`Qwen3-ASR 0.6B` / `Nemotron 3.5 Streaming`) and executes `transcribe.cpp` inference. | Framed stdin/stdout binary protocol managed by `EngineSupervisor`. A Metal crash or OOM terminates only the child process; the host app survives with recovery slots intact. |
+| **Inference Worker** | Child OS Process (`engine_supervisor`) | Loads Metal GGUF weights from the five-model `V1_CATALOG` (`Qwen3-ASR 0.6B` / `1.7B`, `SenseVoice Small`, `Parakeet TDT 0.6B v2`, and `Nemotron 3.5 Streaming 0.6B`) and executes `transcribe.cpp` inference. | Framed stdin/stdout binary protocol managed by `EngineSupervisor`. A Metal crash or OOM terminates only the child process; the host app survives with recovery slots intact. |
 | **Model Download Thread** | Detached OS thread | Streams pinned HuggingFace HTTPS URL via `curl` / HTTP client into `ModelRegistry::stage_from_reader` with SHA-256 verification and `AtomicBool` cancel flag. | Emits `DownloadProgress` / `DownloadFinished` messages to NSH UI executor. |
 
 ### Ordering & Race Invariants
@@ -94,12 +94,15 @@ Every subsystem owns a single concurrency domain; cross-thread state mutation is
 ### 3.3 `ModelRegistry` (`registry.rs`)
 - **Managed directory:** `~/Library/Application Support/com.chimein.macos/models/<model-id>/<filename>`.
 - **Read-only shared cache lookup:** `~/.cache/huggingface/hub/models--<org>--<repo>/snapshots/<revision>/<filename>`.
-- **Pinned Milestone 1 Catalog (`V1_CATALOG`):**
+- **Pinned macOS Catalog (`V1_CATALOG`):**
 
-| Model ID | Filename | Exact Bytes | SHA-256 | Revision | Streaming |
-|---|---|---:|---|---|---|
-| `qwen3-asr-0.6b` | `Qwen3-ASR-0.6B-Q8_0.gguf` | `850,423,456` | `f081b2d5e23bd669d92cc331d722a8a0681943b8e6f34b48996fd5c319b5acd8` | `e4e16599b900eb0cb36e524514756bb92eb092b7` | `false` |
-| `nemotron-3.5-streaming-0.6b` | `nemotron-3.5-asr-streaming-0.6b-Q8_0.gguf` | `751,094,240` | `b94545b313b3223fda7b2857a52681da813935c2127643d1e9ff0c23d988089c` | `6d44e540bc31b0de1dbe174a3cea87f53a7f22fb` | `true` |
+| Model ID | Filename | Exact Bytes | SHA-256 | Revision | Streaming | Default Lang |
+|---|---|---:|---|---|---|---|
+| `qwen3-asr-0.6b` | `Qwen3-ASR-0.6B-Q8_0.gguf` | `850,423,456` | `f081b2d5e23bd669d92cc331d722a8a0681943b8e6f34b48996fd5c319b5acd8` | `e4e16599b900eb0cb36e524514756bb92eb092b7` | `false` | `auto` (`None`) |
+| `qwen3-asr-1.7b` | `Qwen3-ASR-1.7B-Q8_0.gguf` | `2,185,030,624` | `9a0d81792dfea2d5f278b8a63deb3ea6e02139ce42c2301f32ea19c4f77526b7` | `92282af1610a2db19d66f2bef1e260f5deca782d` | `false` | `auto` (`None`) |
+| `sensevoice-small` | `SenseVoiceSmall-Q8_0.gguf` | `252,684,608` | `6c759ee4c9748c9b3f7a5a60ca74f0f7e685fb9d45d1378fce7cfd62f59adf29` | `4a08b8e900b38a977e32eb08d5d0697d6e72ba04` | `false` | `auto` (`None`) |
+| `parakeet-tdt-0.6b-v2` | `parakeet-tdt-0.6b-v2-Q8_0.gguf` | `729,574,912` | `f0d0e99cebb6d3b83f1f7069b82b5d3c2e39a54545b0da039cb4bafd9c4e5caa` | `07cee0616125a08ef619729bb47f40ef747e4bc4` | `false` | `"en"` |
+| `nemotron-3.5-streaming-0.6b` | `nemotron-3.5-asr-streaming-0.6b-Q8_0.gguf` | `751,094,240` | `b94545b313b3223fda7b2857a52681da813935c2127643d1e9ff0c23d988089c` | `6d44e540bc31b0de1dbe174a3cea87f53a7f22fb` | `true` | `auto` (`None`) |
 
 - **Integrity & cleanup:** Downloads stream into `<dest>.part`, compute SHA-256 incrementally, assert `written == desc.bytes && digest == desc.sha256`, and `fs::rename` atomically. `remove_managed` deletes only files under `com.chimein.macos/models/` (`M84–M85`).
 
@@ -177,7 +180,7 @@ Strictly implements [DESIGN.md](../DESIGN.md) with zero `NSGlassEffectView` / Li
   - **Dictation:** Use a title-only header. Keep failed drafts above Input. Give each shortcut its own keycap row. Refresh input devices when the Microphone menu opens. List installed speech models followed by Compare and Download Models…, which opens Models without starting a transfer. Follow with Live Preview and a Writing tools row showing the effective route.
   - **Writing:** Bind separate switches to Smart Organization, English Proofreading and Translate on request. Place the Translate to menu below translation. Mark the active connection with a check and put Use or Stop Using, Edit…, Test and Delete in each connection’s Manage… menu. Render key status from cached state, not a Keychain query.
   - **Dictionary:** Separate the Developer terms switch from personal entries. Show aliases or casing-only status and Remove for each entry. Preview import rows by status and commit only new terms.
-  - **Models:** Use one panel per pinned model. The first row shows the name, purpose, decimal MB, license, Live Preview support, mixed-language result and active check or activation action. The second shows installation or transfer status and file actions. Support progress, cancellation, SHA-256 verification and retry. Offer Remove only for managed copies.
+  - **Models:** Split the five pinned models into up to two flat panels (**On this Mac** and, while any remain uninstalled or corrupted, **Available to download**). Each row shows the model name, compact language/role pills (plus a `Live Preview` waveform pill only on Nemotron), an aligned visual comparison strip of proportional **Quality** and **Speed** bars plus iconized file size, and quiet license attribution (beside the header pills on downloadable rows, and in a compact footer with installation origin and low-chrome `Redownload` / managed-only `Remove` links on installed rows). Support progress, cancellation, SHA-256 verification and retry.
   - **Privacy:** Explain local audio and dictionary processing. Bind each cloud text consent switch to its feature and active destination, defaulting to off. Disable the switches and explain why for missing or loopback destinations. Offer Revoke All. In System permissions, show Microphone and Accessibility status with links to their macOS settings. Recheck Permissions beside the group heading refreshes both and displays feedback.
 
 **Dictation setup:** Only new profiles with no preferences, dictionary or connections start the inline guide. Persist `onboarding_in_progress` only while pending, including across incidental model saves. Finish Setup atomically saves `onboarding_completed: true` and removes the pending marker. Legacy profiles with no marker stay in daily mode regardless of their old completion bit. Dictation Help expands for this visit only. Setup and Help offer Play Sample and Practice when a model is ready.
@@ -204,7 +207,8 @@ Strictly implements [DESIGN.md](../DESIGN.md) with zero `NSGlassEffectView` / Li
 | `cargo test --workspace` | `SessionEngine` (`M01–M04`), `RecoveryStore` (`M66–M67`, `M81–M83`, `M111`), `ModelRegistry` (`M54–M56`, `M84–M86`, `M107`), `TextProcessor` Non-Agent (`M103–M106`), `Preferences`/Shortcut validation (`M93–M102`), `i18n`, composition and virtual prompt readback (`M79–M80`). |
 | `./apps/macos/test-native.sh` | Hold and hands-free shortcuts, shared validation, `Composition` (`24/24` cancel + commit), single-use permits, delivery routing, Unicode events, isolated pasteboard, disposable Keychain and socket authentication. |
 | `ChimeInInline --verify-server` | `IMKServer` startup and `ChimeInInputController` class registration (`M75`, `M78`). |
-| `chimein --check-catalog` | Live byte-length & SHA-256 verification of local `Qwen3-ASR 0.6B` and `Nemotron 3.5 Streaming` weights. |
+| `chimein --check-catalog` | Live byte-length & SHA-256 verification across all five curated catalog models (`OK` for verified local copies, `MISS` for uninstalled, `FAIL` for corrupted). |
 | `chimein --probe --batch` | Real Metal inference on `Qwen3-ASR 0.6B` with bundled mixed Chinese-English `sample.wav`. |
 | `chimein --probe` | Real Metal streaming inference on `Nemotron 3.5 Streaming 0.6B` with partial/final timestamps (`M69`). |
+| `chimein --probe --model <id> [--wav <path>]` | Real Metal inference on any curated catalog model (`qwen3-asr-0.6b`, `qwen3-asr-1.7b`, `sensevoice-small`, `parakeet-tdt-0.6b-v2`, `nemotron-3.5-streaming-0.6b`), optionally targeting a 16 kHz mono WAV fixture. |
 | `chimein --cycles` | 20 alternating cancel / early-finish streaming sessions verifying zero worker leaks or hung streams (`M68`, `M92`). |

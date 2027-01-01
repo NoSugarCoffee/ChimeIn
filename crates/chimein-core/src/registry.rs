@@ -20,13 +20,69 @@ use std::{
 };
 
 pub const QWEN_MODEL_ID: &str = "qwen3-asr-0.6b";
+pub const QWEN_1_7B_MODEL_ID: &str = "qwen3-asr-1.7b";
+pub const SENSEVOICE_SMALL_MODEL_ID: &str = "sensevoice-small";
+pub const PARAKEET_EN_MODEL_ID: &str = "parakeet-tdt-0.6b-v2";
 pub const NEMOTRON_MODEL_ID: &str = "nemotron-3.5-streaming-0.6b";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum LanguageScope {
+    MixedZhEn,
+    PrimarilyZh,
+    EnglishOnly,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModelBenchmark {
+    /// Pinned catalog revision this local benchmark applies to.
+    pub revision: &'static str,
+    /// Relative quality tier (1..=4) derived from local Apple Silicon Q8_0 tests.
+    pub quality_tier: u8,
+    /// Relative speed tier (1..=4) derived from local Apple Silicon median latency.
+    pub speed_tier: u8,
+    /// Local measured accuracy in tenths of a percent (`1000 - error_rate_tenths`, e.g. `924` = 92.4%).
+    pub accuracy_tenths: u16,
+    /// Median post-release inference wait in milliseconds (Apple M5 Metal, Q8_0).
+    pub median_latency_ms: u32,
+    pub quality_note_zh: &'static str,
+    pub quality_note_en: &'static str,
+    pub detail_zh: &'static str,
+    pub detail_en: &'static str,
+}
+
+impl ModelBenchmark {
+    /// Proportional bar fill (`0.10..=1.0`) on `[70%, 100%]` measured accuracy.
+    pub fn quality_bar_ratio(&self) -> f32 {
+        ((self.accuracy_tenths as f32 - 700.0) / 300.0).clamp(0.10, 1.0)
+    }
+
+    /// Proportional log-speed bar fill (`0.15..=1.0`) from `30 ms` (fastest) to `1000 ms`.
+    pub fn speed_bar_ratio(&self) -> f32 {
+        let ln_min = 30.0_f32.ln();
+        let ln_max = 1000.0_f32.ln();
+        let ms = (self.median_latency_ms.max(1)) as f32;
+        (1.0 - (ms.ln() - ln_min) / (ln_max - ln_min)).clamp(0.15, 1.0)
+    }
+
+    pub fn formatted_accuracy(&self) -> String {
+        format!(
+            "{}.{}%",
+            self.accuracy_tenths / 10,
+            self.accuracy_tenths % 10
+        )
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ModelDescriptor {
     pub id: &'static str,
+    pub short_name: &'static str,
     pub display_name_en: &'static str,
     pub display_name_zh: &'static str,
+    pub role_badge_en: Option<&'static str>,
+    pub role_badge_zh: Option<&'static str>,
+    pub tagline_en: &'static str,
+    pub tagline_zh: &'static str,
     pub summary_en: &'static str,
     pub summary_zh: &'static str,
     pub repository: &'static str,
@@ -35,7 +91,11 @@ pub struct ModelDescriptor {
     pub bytes: u64,
     pub sha256: &'static str,
     pub streaming: bool,
+    pub language_scope: LanguageScope,
+    /// Explicit language hint for transcribe.cpp (`None` uses model auto-detection).
+    pub default_language: Option<&'static str>,
     pub license: &'static str,
+    pub benchmark: ModelBenchmark,
 }
 
 impl ModelDescriptor {
@@ -49,36 +109,180 @@ impl ModelDescriptor {
     pub fn decimal_mb(&self) -> u64 {
         (self.bytes + 500_000) / 1_000_000
     }
+
+    pub fn formatted_size(&self) -> String {
+        if self.bytes >= 1_000_000_000 {
+            format!("{:.2} GB", self.bytes as f64 / 1_000_000_000.0)
+        } else {
+            format!("{} MB", self.decimal_mb())
+        }
+    }
+
+    pub fn benchmark_matches_revision(&self) -> bool {
+        self.benchmark.revision == self.revision
+    }
 }
 
 pub const V1_CATALOG: &[ModelDescriptor] = &[
     ModelDescriptor {
         id: QWEN_MODEL_ID,
-        display_name_en: "Qwen3-ASR 0.6B (Batch)",
-        display_name_zh: "千问 Qwen3-ASR 0.6B（整句）",
-        summary_en: "For mixed-language notes with English names and terms.",
-        summary_zh: "适合夹杂英文人名和术语的中文笔记。",
+        short_name: "Qwen3-ASR 0.6B",
+        display_name_en: "Qwen3-ASR 0.6B",
+        display_name_zh: "Qwen3-ASR 0.6B",
+        role_badge_en: Some("Default"),
+        role_badge_zh: Some("默认"),
+        tagline_en: "Default · Balanced ZH–EN",
+        tagline_zh: "默认 · 中英混说均衡",
+        summary_en: "Default choice balancing mixed Chinese–English accuracy, speed and size.",
+        summary_zh: "默认推荐，兼顾中英混说准确度、速度与体积。",
         repository: "handy-computer/Qwen3-ASR-0.6B-gguf",
         revision: "e4e16599b900eb0cb36e524514756bb92eb092b7",
         filename: "Qwen3-ASR-0.6B-Q8_0.gguf",
         bytes: 850_423_456,
         sha256: "f081b2d5e23bd669d92cc331d722a8a0681943b8e6f34b48996fd5c319b5acd8",
         streaming: false,
+        language_scope: LanguageScope::MixedZhEn,
+        default_language: None,
         license: "Apache-2.0",
+        benchmark: ModelBenchmark {
+            revision: "e4e16599b900eb0cb36e524514756bb92eb092b7",
+            quality_tier: 3,
+            speed_tier: 3,
+            accuracy_tenths: 924,
+            median_latency_ms: 170,
+            quality_note_zh: "92.4%",
+            quality_note_en: "92.4%",
+            detail_zh: "英文词 33/39",
+            detail_en: "33/39 English words",
+        },
+    },
+    ModelDescriptor {
+        id: QWEN_1_7B_MODEL_ID,
+        short_name: "Qwen3-ASR 1.7B",
+        display_name_en: "Qwen3-ASR 1.7B",
+        display_name_zh: "Qwen3-ASR 1.7B",
+        role_badge_en: Some("High accuracy"),
+        role_badge_zh: Some("高准度"),
+        tagline_en: "High accuracy · Mixed ZH–EN",
+        tagline_zh: "高准度 · 中英混说",
+        summary_en: "Highest accuracy for mixed speech and technical terms, with larger size and slower finish.",
+        summary_zh: "中英混说与技术术语准确度最高，换取更大体积与稍长等待。",
+        repository: "handy-computer/Qwen3-ASR-1.7B-gguf",
+        revision: "92282af1610a2db19d66f2bef1e260f5deca782d",
+        filename: "Qwen3-ASR-1.7B-Q8_0.gguf",
+        bytes: 2_185_030_624,
+        sha256: "9a0d81792dfea2d5f278b8a63deb3ea6e02139ce42c2301f32ea19c4f77526b7",
+        streaming: false,
+        language_scope: LanguageScope::MixedZhEn,
+        default_language: None,
+        license: "Apache-2.0",
+        benchmark: ModelBenchmark {
+            revision: "92282af1610a2db19d66f2bef1e260f5deca782d",
+            quality_tier: 4,
+            speed_tier: 2,
+            accuracy_tenths: 939,
+            median_latency_ms: 497,
+            quality_note_zh: "93.9%",
+            quality_note_en: "93.9%",
+            detail_zh: "英文词 33/39 · 技术句 14/14",
+            detail_en: "33/39 English · 14/14 tech",
+        },
+    },
+    ModelDescriptor {
+        id: SENSEVOICE_SMALL_MODEL_ID,
+        short_name: "SenseVoice Small",
+        display_name_en: "SenseVoice Small",
+        display_name_zh: "SenseVoice Small",
+        role_badge_en: Some("Ultra-fast"),
+        role_badge_zh: Some("超轻极速"),
+        tagline_en: "Ultra-light & fast · Mainly Chinese",
+        tagline_zh: "超轻极速 · 偏纯中文",
+        summary_en: "Smallest and fastest with Simplified Chinese punctuation; weaker on mixed English words.",
+        summary_zh: "体积最小、出字最快，带全简体标点；混说英文词偏弱。",
+        repository: "handy-computer/SenseVoiceSmall-gguf",
+        revision: "4a08b8e900b38a977e32eb08d5d0697d6e72ba04",
+        filename: "SenseVoiceSmall-Q8_0.gguf",
+        bytes: 252_684_608,
+        sha256: "6c759ee4c9748c9b3f7a5a60ca74f0f7e685fb9d45d1378fce7cfd62f59adf29",
+        streaming: false,
+        language_scope: LanguageScope::PrimarilyZh,
+        default_language: None,
+        license: "FunASR License v1.1",
+        benchmark: ModelBenchmark {
+            revision: "4a08b8e900b38a977e32eb08d5d0697d6e72ba04",
+            quality_tier: 2,
+            speed_tier: 4,
+            accuracy_tenths: 862,
+            median_latency_ms: 37,
+            quality_note_zh: "86.2%",
+            quality_note_en: "86.2%",
+            detail_zh: "全简体标点 · 英文词 21/39（偏弱）",
+            detail_en: "Simplified ZH · 21/39 English (weaker)",
+        },
+    },
+    ModelDescriptor {
+        id: PARAKEET_EN_MODEL_ID,
+        short_name: "Parakeet TDT 0.6B v2",
+        display_name_en: "Parakeet TDT 0.6B v2",
+        display_name_zh: "Parakeet TDT 0.6B v2",
+        role_badge_en: Some("Best EN"),
+        role_badge_zh: Some("英文推荐"),
+        tagline_en: "Best for English · English only",
+        tagline_zh: "纯英文推荐 · 仅英文",
+        summary_en: "Best for English-only dictation with full punctuation, casing and numbers.",
+        summary_zh: "纯英文听写首选，标点、大小写与数字完整；仅支持英文。",
+        repository: "handy-computer/parakeet-tdt-0.6b-v2-gguf",
+        revision: "07cee0616125a08ef619729bb47f40ef747e4bc4",
+        filename: "parakeet-tdt-0.6b-v2-Q8_0.gguf",
+        bytes: 729_574_912,
+        sha256: "f0d0e99cebb6d3b83f1f7069b82b5d3c2e39a54545b0da039cb4bafd9c4e5caa",
+        streaming: false,
+        language_scope: LanguageScope::EnglishOnly,
+        default_language: Some("en"),
+        license: "CC-BY-4.0",
+        benchmark: ModelBenchmark {
+            revision: "07cee0616125a08ef619729bb47f40ef747e4bc4",
+            quality_tier: 4,
+            speed_tier: 4,
+            accuracy_tenths: 983,
+            median_latency_ms: 57,
+            quality_note_zh: "98.3%",
+            quality_note_en: "98.3%",
+            detail_zh: "术语 19/20 · 标点大小写数字全齐",
+            detail_en: "19/20 terms · Punctuation, casing & numbers",
+        },
     },
     ModelDescriptor {
         id: NEMOTRON_MODEL_ID,
+        short_name: "Nemotron 3.5 Streaming",
         display_name_en: "Nemotron 3.5 Streaming 0.6B",
         display_name_zh: "Nemotron 3.5 流式 0.6B",
-        summary_en: "For following your words as you speak.",
-        summary_zh: "适合边说边看转写内容。",
+        role_badge_en: None,
+        role_badge_zh: None,
+        tagline_en: "Supports Live Preview",
+        tagline_zh: "支持实时预览",
+        summary_en: "Shows words as you speak via Live Preview; higher mixed error rate and fewer English words.",
+        summary_zh: "支持边说边出字实时预览；中英混说错误率较高且英文词保留较少。",
         repository: "handy-computer/nemotron-3.5-asr-streaming-0.6b-gguf",
         revision: "6d44e540bc31b0de1dbe174a3cea87f53a7f22fb",
         filename: "nemotron-3.5-asr-streaming-0.6b-Q8_0.gguf",
         bytes: 751_094_240,
         sha256: "b94545b313b3223fda7b2857a52681da813935c2127643d1e9ff0c23d988089c",
         streaming: true,
-        license: "NVIDIA Open Model",
+        language_scope: LanguageScope::MixedZhEn,
+        default_language: None,
+        license: "OpenMDW-1.1",
+        benchmark: ModelBenchmark {
+            revision: "6d44e540bc31b0de1dbe174a3cea87f53a7f22fb",
+            quality_tier: 1,
+            speed_tier: 3,
+            accuracy_tenths: 761,
+            median_latency_ms: 92,
+            quality_note_zh: "76.1%",
+            quality_note_en: "76.1%",
+            detail_zh: "英文词 14/39",
+            detail_en: "14/39 English words",
+        },
     },
 ];
 
@@ -334,8 +538,13 @@ mod tests {
         (
             vec![ModelDescriptor {
                 id: "test-model",
+                short_name: "Test Model",
                 display_name_en: "Test Model",
                 display_name_zh: "测试模型",
+                role_badge_en: None,
+                role_badge_zh: None,
+                tagline_en: "Test",
+                tagline_zh: "测试",
                 summary_en: "Test",
                 summary_zh: "测试",
                 repository: "handy-computer/test-gguf",
@@ -344,10 +553,68 @@ mod tests {
                 bytes: payload.len() as u64,
                 sha256: digest_leaked,
                 streaming: false,
+                language_scope: LanguageScope::MixedZhEn,
+                default_language: None,
                 license: "Apache-2.0",
+                benchmark: ModelBenchmark {
+                    revision: "rev123",
+                    quality_tier: 3,
+                    speed_tier: 3,
+                    accuracy_tenths: 920,
+                    median_latency_ms: 100,
+                    quality_note_zh: "92.0%",
+                    quality_note_en: "92.0%",
+                    detail_zh: "测试",
+                    detail_en: "Test",
+                },
             }],
             payload,
         )
+    }
+
+    #[test]
+    fn curated_catalog_has_five_pinned_models_and_valid_metadata() {
+        assert_eq!(V1_CATALOG.len(), 5);
+        let ids: Vec<&str> = V1_CATALOG.iter().map(|m| m.id).collect();
+        assert_eq!(
+            ids,
+            [
+                QWEN_MODEL_ID,
+                QWEN_1_7B_MODEL_ID,
+                SENSEVOICE_SMALL_MODEL_ID,
+                PARAKEET_EN_MODEL_ID,
+                NEMOTRON_MODEL_ID,
+            ]
+        );
+        let sizes: Vec<String> = V1_CATALOG.iter().map(|m| m.formatted_size()).collect();
+        assert_eq!(sizes, ["850 MB", "2.19 GB", "253 MB", "730 MB", "751 MB"]);
+
+        for m in V1_CATALOG {
+            assert_eq!(m.sha256.len(), 64, "sha256 length for {}", m.id);
+            assert!(
+                m.sha256
+                    .bytes()
+                    .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()),
+                "lowercase hex sha256 for {}",
+                m.id
+            );
+            assert!(
+                m.benchmark_matches_revision(),
+                "benchmark pinned to revision for {}",
+                m.id
+            );
+            assert!((1..=4).contains(&m.benchmark.quality_tier));
+            assert!((1..=4).contains(&m.benchmark.speed_tier));
+            assert!((700..=1000).contains(&m.benchmark.accuracy_tenths));
+            assert!((0.10..=1.0).contains(&m.benchmark.quality_bar_ratio()));
+            assert!((0.15..=1.0).contains(&m.benchmark.speed_bar_ratio()));
+            assert!(m.benchmark.median_latency_ms > 0);
+            assert_eq!(m.streaming, m.id == NEMOTRON_MODEL_ID);
+            assert_eq!(
+                m.default_language,
+                (m.id == PARAKEET_EN_MODEL_ID).then_some("en")
+            );
+        }
     }
 
     #[test]

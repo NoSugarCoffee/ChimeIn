@@ -22,7 +22,7 @@ Milestone 1 ships a lean, ultra-reliable local dictation core with pluggable arc
 
 | Milestone | Included Capabilities | Explicit Exclusions |
 |---|---|---|
-| **Milestone 1 · Mac Private Candidate** | Apple Silicon macOS 14+ native app (Rust + NSH + AppKit via objc2); `SpeechRecognizer` seam with local `Qwen3-ASR 0.6B` default + optional `Nemotron 3.5 Streaming 0.6B` for Live Preview; `TextProcessor` seam wired to `PassthroughProcessor` (zero-latency raw output); custom Hold & Hands-Free shortcut recorder; microphone picker; bilingual `zh-Hans`/`en` UI; Material 3 Expressive Light & Dark HUD + **G-M3 B** menu bar icon; first-use onboarding & practice window; capability-driven single-write delivery (`MacAxShell` + optional `ChimeIn Inline` IMK); non-blocking two-slot recovery; clean install, upgrade & rollback. | Cloud ASR; BYOK LLM connections; Smart Organization; English proofreading; explicit translation; Personal Dictionary; clipboard history; meetings; cross-device sync; Windows/iOS/Android clients. |
+| **Milestone 1 · Mac Private Candidate** | Apple Silicon macOS 14+ native app (Rust + NSH + AppKit via objc2); `SpeechRecognizer` seam with the curated five-model local catalog (`Qwen3-ASR 0.6B` default, `Qwen3-ASR 1.7B`, `SenseVoice Small`, `Parakeet TDT 0.6B v2`, and optional `Nemotron 3.5 Streaming 0.6B` for Live Preview); `TextProcessor` seam wired to `PassthroughProcessor` (zero-latency raw output); custom Hold & Hands-Free shortcut recorder; microphone picker; bilingual `zh-Hans`/`en` UI; Material 3 Expressive Light & Dark HUD + **G-M3 B** menu bar icon; first-use onboarding & practice window; capability-driven single-write delivery (`MacAxShell` + optional `ChimeIn Inline` IMK); non-blocking two-slot recovery; clean install, upgrade & rollback. | Cloud ASR; BYOK LLM connections; Smart Organization; English proofreading; explicit translation; Personal Dictionary; clipboard history; meetings; cross-device sync; Windows/iOS/Android clients. |
 | **Milestone 1.1 · Voice Orca Text Processing** | `Connections` (OpenAI-compatible / Anthropic BYOK keys in Keychain) + per-feature fail-closed `Privacy` consent switches; local LLM `Smart Organization`; English grammar proofreading; explicit translation command; `Personal Dictionary` (preferred spellings & aliases). | Autonomous agent actions; silent cloud fallback; background sync without explicit opt-in. |
 | **Later · Mobile & Sync** | iOS Keyboard Extension + Companion App; Android `InputMethodService`; opt-in preference & dictionary sync (excluding audio, drafts, keys, and permissions). | Shared desktop process assumptions on mobile ([ADR-0004](adr/0004-contracts-first-no-premature-cross-platform-sdk.md)). |
 
@@ -93,7 +93,7 @@ The sidebar keeps all five pages available. Each page has a title and grouped ro
 | **Dictation** | Keep the page title on its own. Show failed drafts above Input. **Input** has separate Hold to speak and Toggle dictation keycaps, both initially unbound (`Set shortcut…`). The Microphone menu lists available devices and initially follows System default. **Recognition and writing** shows the Speech model menu, Live Preview switch and Writing tools row. **Setup and help** includes Try dictation, Cross-App Setup and Dictation Help. |
 | **Writing** | Smart Organization, English Proofreading and Translate on request have independent switches. Choose the target language under Translate to. Add a connection or use its Manage… menu to select, stop using, edit, test or delete it. A check marks the active connection. |
 | **Dictionary** | Toggle Developer terms under Built-in terms. Add or remove personal terms, review aliases and preview imports before adding new terms. |
-| **Models** | Each panel starts with the model name, purpose, size, license, Live Preview support and mixed-language test result. Use Model selects an installed model; a check marks the active one. The lower row shows installation status and download controls. Only managed copies can be removed. |
+| **Models** | Split the five curated local speech models into **On this Mac** (installed) and **Available to download** (not installed or corrupted). Each row shows the model name, compact language/role badges (with a `Live Preview` badge shown only on streaming models), an aligned visual comparison strip of proportional **Quality** and **Speed** bars plus iconized file size, and quiet license attribution. `Use Model` activates an installed model and a check marks the active one; installed rows show a compact footer with origin status, `Redownload` and managed-only `Remove`. Downloadable rows offer `Download` with progress, SHA-256 verification, `Cancel` and `Retry Download`. |
 | **Privacy** | **Audio and dictionary** explains what stays on the Mac and which text authorized tools receive. **Cloud text consent** defaults off for each feature and applies only to the active destination. Without a cloud connection, the switches are disabled and the page explains why. **System permissions** shows Microphone and Accessibility status, links to macOS settings and a Recheck Permissions action beside the heading. |
 
 **Try dictation** uses the microphone without typing into another app. Click **Start**, then **Finish**. The result and any original text appear directly below the trial row and scroll into view. **Play Sample** uses the bundled recording instead and skips Writing. For input in another app, set a shortcut and allow Accessibility.
@@ -181,17 +181,20 @@ Implements [docs/architecture.md](architecture.md) and ADRs [`0001`](adr/0001-na
 |---|---|---|
 | **`SessionEngine` + `RecoveryStore`** | Pure Rust state machine (`Idle → Armed → Capturing → Transcribing → Delivering → Idle`), monotonic `SessionId`, generation-scoped recovery timers. | Deterministic clock, duplicate finals, late receipts, A → cancel → success → D recovery sequence, lock/quit purge. |
 | **`ModelRegistry`** | Pinned `catalog.json` resolver, versioned local preferences, atomic staging download, byte-length + SHA-256 verification, ChimeIn-owned storage cleanup. | Missing/corrupt/interrupted downloads, low disk space, offline cache reuse, failed switch rollback, stale completion drop. |
-| **`SpeechRecognizer`** | `TranscribeCppBatchAdapter` (Qwen3-ASR) & `TranscribeCppStreamAdapter` (Nemotron) behind `engine_supervisor` child worker, Silero VAD, audio framing. | Cold start, onset/tail preservation, 5 s silence, 60 s draft-only cap, mic disconnect, worker crash isolation. |
+| **`SpeechRecognizer`** | `TranscribeCppBatchAdapter` (`Qwen3-ASR 0.6B`, `Qwen3-ASR 1.7B`, `SenseVoice Small`, `Parakeet TDT 0.6B v2`) & `TranscribeCppStreamAdapter` (`Nemotron 3.5 Streaming 0.6B`) behind `engine_supervisor` child worker, Silero VAD, audio framing. | Cold start, onset/tail preservation, 5 s silence, 60 s draft-only cap, mic disconnect, worker crash isolation. |
 | **`TextProcessor`** | `PassthroughProcessor` in Milestone 1 (strictly text-in/text-out interface pre-wired between `RawFinal` and `Delivering` so Milestone 1.1 adapters drop in with zero state-machine rewrite). | Non-agent boundary check (`M103–M106`), passthrough identity preservation. |
 | **`PlatformShell` (AppKit via objc2)** | Focused shortcut recorder, global modifier/chord listener, Accessibility & secure-input checks, `MacAxShell` delivery + optional `ChimeIn Inline` IMK helper. | Left/right modifiers, chords, focus churn, reused empty chats, protected fields, no-receipt uncertainty, untrusted IPC peer. |
 | **`NSH HUD & Menu Bar`** | Material 3 Expressive Light/Dark capsule & Settings views, `chimein-mark-mono.svg` menu bar item, `zh-Hans`/`en` localization, panel lifecycle. | Early release (`<160 ms`), long captions, Reduce Motion, multi-display, fullscreen, panel close/reopen, explicit Quit. |
 
-### Pinned Milestone 1 Local Model Catalog
+### Pinned macOS Local Model Catalog (`V1_CATALOG`, `Q8_0` GGUF)
 
-| Model | Verified Size | Role in Milestone 1 |
-|---|---:|---|
-| **Qwen3-ASR 0.6B (`Q8_0`)** | `850,423,456` bytes (`~850 MB`) | Default accuracy-first local batch recognizer. Reuses verified local file if present before prompting to download. |
-| **Nemotron 3.5 Streaming 0.6B (`Q8_0`)** | `751,094,240` bytes (`~751 MB`) | Optional local streaming recognizer for Live Preview; downloaded only on explicit opt-in after displaying size and accuracy trade-off. |
+| Model | Verified Size | License | Role |
+|---|---:|---|---|
+| **Qwen3-ASR 0.6B** | `850,423,456` bytes (`850 MB`) | Apache-2.0 | Default balanced mixed Chinese–English batch recognizer. Reuses verified local file if present before prompting to download. |
+| **Qwen3-ASR 1.7B** | `2,185,030,624` bytes (`2.19 GB`) | Apache-2.0 | High-accuracy mixed Chinese–English and technical-term batch recognizer. |
+| **SenseVoice Small** | `252,684,608` bytes (`253 MB`) | FunASR License v1.1 | Ultra-light, ultra-fast Chinese-focused batch recognizer with full Simplified Chinese punctuation (weaker on mixed English words). |
+| **Parakeet TDT 0.6B v2** | `729,574,912` bytes (`730 MB`) | CC-BY-4.0 | Recommended English-only batch recognizer with full punctuation, casing and numbers. |
+| **Nemotron 3.5 Streaming 0.6B** | `751,094,240` bytes (`751 MB`) | OpenMDW-1.1 | Optional local streaming recognizer for Live Preview; downloaded only on explicit opt-in after displaying size and accuracy trade-off. |
 
 ### Privacy, Signing & Upgrades
 
@@ -234,13 +237,15 @@ Full case-by-case matrix: [docs/mac-acceptance-register.csv](mac-acceptance-regi
 | **Optional Live Preview** | Median first real character `≤1.5 s` from first audio frame; `≥18/20` appear before release; zero revisions to confirmed prefixes. |
 | **Daily value (14-day trial)** | Paired timing & edit-count comparison against typing, **Handy**, and **Google AI Edge Eloquent**, followed by voluntary 14-day daily use review. |
 
-### Baseline Model Trade-Off (Warm Metal `Q8_0`, 20 Mixed-Language Utterances)
+### Baseline Model Trade-Off (Apple M5 Metal `Q8_0`, `transcribe-cpp 0.6.0`)
 
-| Recognizer | First Text | Release to Final | Mixed Error Rate | English Terms Retained |
-|---|---:|---:|---:|---:|
-| **Qwen3-ASR 0.6B (Batch)** | At completion | `179 ms` | `7.6%` | `33 / 39` |
-| **Nemotron 3.5 Streaming 0.6B** | `1.11 s` | `79 ms` | `23.9%` | `14 / 39` |
-| **Voxtral Mini 4B Realtime** | `2.11 s` | `1,192 ms` | `19.3%` | `30 / 39` |
+| Recognizer | Scope | Median Wait | Error Rate | Terms Retained |
+|---|---|---:|---:|---:|
+| **Qwen3-ASR 0.6B** (Default) | 20 mixed ZH–EN + 6 tech | `170 ms` | `7.6%` MER | `33 / 39` English |
+| **Qwen3-ASR 1.7B** | 20 mixed ZH–EN + 6 tech | `497 ms` | `6.1%` MER | `33 / 39` English (`14 / 14` tech) |
+| **SenseVoice Small** | 20 mixed ZH–EN + 6 tech | `37 ms` | `13.8%` MER | `21 / 39` English (weaker) |
+| **Parakeet TDT 0.6B v2** | 12 English-only sentences | `57 ms` | `1.7%` WER | `19 / 20` tech terms |
+| **Nemotron 3.5 Streaming 0.6B** | 20 mixed ZH–EN (streaming, first text `1.17 s`) | `92 ms` | `23.9%` MER | `14 / 39` English |
 
 Rewriting Nemotron previews with Qwen finals altered confirmed prefixes in `15 / 20` utterances—confirming the single-recognizer-per-utterance rule.
 

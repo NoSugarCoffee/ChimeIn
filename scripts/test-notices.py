@@ -1,4 +1,5 @@
 import hashlib
+import re
 import runpy
 import shutil
 import subprocess
@@ -36,6 +37,63 @@ class Notices(unittest.TestCase):
         self.assertIn(qwen.split("/tree/")[1].splitlines()[0], package)
         self.assertIn(qwen.split("SHA-256: ")[1], package)
         self.assertIn('bundle-notices.py "$target" "$app/Notices.txt"', package)
+
+    def test_macos_catalog_notices_cover_all_five_curated_models(self) -> None:
+        registry = (ROOT / "crates/chimein-core/src/registry.rs").read_text(encoding="utf-8")
+        notices_md = (ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
+
+        catalog_match = re.search(
+            r"pub const V1_CATALOG:\s*&\[ModelDescriptor\]\s*=\s*&\[(?P<body>.*?)\n\];",
+            registry,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(catalog_match, "Could not locate V1_CATALOG in registry.rs")
+        blocks = re.findall(
+            r"ModelDescriptor\s*\{(.*?)\n    \},",
+            catalog_match.group("body"),
+            re.DOTALL,
+        )
+        self.assertEqual(len(blocks), 5)
+
+        def field(block: str, name: str) -> str:
+            m = re.search(rf'\b{name}:\s*"([^"]+)"', block)
+            self.assertIsNotNone(m, f"Missing {name} in ModelDescriptor block")
+            return m.group(1)
+
+        registry_tuples = {
+            (
+                field(block, "repository"),
+                field(block, "revision"),
+                field(block, "filename"),
+                field(block, "sha256"),
+            )
+            for block in blocks
+        }
+        self.assertEqual(len(registry_tuples), 5)
+
+        mac_models = NOTICES["MAC_MODELS"]
+        self.assertEqual(len(mac_models), 5)
+        notice_tuples = set()
+        for label, license_path in mac_models:
+            filename = label.split()[0]
+            url_match = re.search(r"https://huggingface\.co/([^/\s]+/[^/\s]+)/tree/([0-9a-f]+)", label)
+            self.assertIsNotNone(url_match, f"Missing HuggingFace tree URL in notice: {label}")
+            repository, revision = url_match.group(1), url_match.group(2)
+            digest_match = re.search(r"SHA-256:\s*([0-9a-f]{64})", label)
+            self.assertIsNotNone(digest_match, f"Missing SHA-256 in notice: {label}")
+            digest = digest_match.group(1)
+            notice_tuples.add((repository, revision, filename, digest))
+            self.assertIn(f"https://huggingface.co/{repository}/tree/{revision}", notices_md)
+            self.assertTrue(license_path.is_file(), f"Missing license file {license_path}")
+            self.assertTrue(license_path.read_text(encoding="utf-8").strip())
+
+        self.assertEqual(notice_tuples, registry_tuples)
+        self.assertIn("SenseVoiceSmall by FunAudioLLM / FunASR, Alibaba Group", notices_md)
+        self.assertIn("FunASR Model Open Source License Agreement v1.1", notices_md)
+        self.assertIn("Parakeet TDT 0.6B v2", notices_md)
+        self.assertIn("CC-BY-4.0", notices_md)
+        self.assertIn("Qwen3-ASR 1.7B", notices_md)
+        self.assertIn("OpenMDW-1.1", notices_md)
 
     def test_resync_keeps_attribution_and_local_changes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

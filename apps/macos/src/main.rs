@@ -479,12 +479,21 @@ fn localize_app_menu(s: Strings) {
     set_locale(nsh_core::platform::Locale::parse(s.pick("zh-Hans", "en")));
 }
 
+fn resolved_dark() -> bool {
+    match std::env::var("CHIMEIN_APPEARANCE").ok().as_deref() {
+        Some("dark") => true,
+        Some("light") => false,
+        _ => dark(),
+    }
+}
+
 fn surface() -> impl IntoElement {
     let settings = current_window();
     let window = settings.clone();
 
-    let pal = Palette::for_dark_mode(dark());
-    let mark = if dark() {
+    let is_dark = resolved_dark();
+    let pal = Palette::for_dark_mode(is_dark);
+    let mark = if is_dark {
         include_bytes!("../../../assets/brand/chimein-icon-dark-512.png").as_slice()
     } else {
         include_bytes!("../../../assets/brand/chimein-icon-512.png").as_slice()
