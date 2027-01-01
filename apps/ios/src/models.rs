@@ -71,9 +71,14 @@ pub fn resolve_ready_model(root: &Path) -> Result<PathBuf> {
     }
 }
 
+/// Presence check for handshake and launch. Size is enough here; `speech::load`
+/// still verifies the SHA-256 digest before the weights are mapped.
 #[cfg(any(test, feature = "app"))]
 pub fn model_ready(root: &Path) -> bool {
-    resolve_ready_model(root).is_ok()
+    matches!(
+        registry_for(root).status(DEFAULT_MODEL_ID, false),
+        Ok(ModelStatus::Ready { .. })
+    )
 }
 
 #[cfg(any(test, feature = "app"))]

@@ -12,9 +12,9 @@ esac
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 DEST="$ROOT/vendor/librime-ios/$sdk"
 CACHE="${CHIMEIN_RIME_IOS_CACHE:-$ROOT/build/librime-ios-cache}"
-PREFIX="$CACHE/$sdk/prefix"
 JOBS="$(sysctl -n hw.ncpu 2>/dev/null || echo 4)"
 DEPLOYMENT_TARGET="${IPHONEOS_DEPLOYMENT_TARGET:-18.0}"
+PREFIX="$CACHE/$sdk/$DEPLOYMENT_TARGET/prefix"
 # CMake 4 dropped compatibility with projects that still declare cmake_minimum_required < 3.5.
 export CMAKE_POLICY_VERSION_MINIMUM="${CMAKE_POLICY_VERSION_MINIMUM:-3.5}"
 SDKROOT="$(xcrun --sdk "$sdk" --show-sdk-path)"
@@ -45,11 +45,13 @@ fi
 mkdir -p "$CACHE/src" "$PREFIX" "$DEST/lib" "$DEST/include"
 fetch() {
   local url="$1" dest="$2" sha="$3"
-  if [[ ! -f "$dest" ]]; then
-    curl --fail --silent --show-error --location --retry 3 --output "$dest.part" "$url"
-    mv "$dest.part" "$dest"
+  if [[ -f "$dest" ]] && echo "${sha}  ${dest}" | shasum -a 256 -c - >/dev/null 2>&1; then
+    return 0
   fi
-  echo "${sha}  ${dest}" | shasum -a 256 -c -
+  rm -f "$dest" "$dest.part"
+  curl --fail --silent --show-error --location --retry 3 --output "$dest.part" "$url"
+  echo "${sha}  ${dest}.part" | shasum -a 256 -c -
+  mv "$dest.part" "$dest"
 }
 
 fetch "https://github.com/rime/librime/archive/refs/tags/${LIBRIME_VERSION}.tar.gz" \

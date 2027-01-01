@@ -64,18 +64,8 @@ pub struct OfferFile(PathBuf);
 impl OfferFile {
     #[cfg(target_os = "ios")]
     pub fn shared() -> io::Result<Self> {
-        use objc2_foundation::{ns_string, NSBundle, NSFileManager, NSString};
-        let key = NSBundle::mainBundle()
-            .objectForInfoDictionaryKey(ns_string!("CandidateGroup"))
-            .and_then(|key| key.downcast::<NSString>().ok())
-            .ok_or(io::ErrorKind::InvalidInput)?;
-        let root = NSFileManager::defaultManager()
-            .containerURLForSecurityApplicationGroupIdentifier(&key)
-            .and_then(|url| url.path())
-            .ok_or(io::ErrorKind::PermissionDenied)?;
-        Ok(Self(
-            PathBuf::from(root.to_string()).join("Library/Caches/chimein-offer-v1"),
-        ))
+        let root = crate::group::shared_root()?;
+        Ok(Self(root.join("Library/Caches/chimein-offer-v1")))
     }
 
     fn read(&self) -> io::Result<Option<Candidate>> {

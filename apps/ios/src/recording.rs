@@ -55,7 +55,9 @@ pub fn offer(text: Option<&str>) -> i32 {
             None => file.revoke().map(|_| 0),
         })
         .unwrap_or(-1);
-    publish_voice_ipc(text);
+    if remaining >= 0 {
+        publish_voice_ipc(text);
+    }
     remaining
 }
 
@@ -66,16 +68,24 @@ fn publish_voice_ipc(text: Option<&str>) {
     let Ok(bus) = crate::ipc::Bus::open(&root) else {
         return;
     };
-    let pending = bus.read_voice().ok().flatten();
-    let id = pending
-        .as_ref()
-        .map(|message| message.id)
-        .unwrap_or_else(uuid::Uuid::new_v4);
+    let current = bus.read_voice().ok().flatten();
     match text {
         Some(text) => {
+            let id = current
+                .as_ref()
+                .filter(|message| {
+                    message.kind == crate::ipc::VoiceKind::Request
+                        && message.status == crate::ipc::VoiceStatus::Pending
+                })
+                .map(|message| message.id)
+                .unwrap_or_else(uuid::Uuid::new_v4);
             let _ = bus.complete_voice(id, crate::ipc::VoiceStatus::Ready, Some(text.to_owned()));
         }
         None => {
+            let id = current
+                .as_ref()
+                .map(|message| message.id)
+                .unwrap_or_else(uuid::Uuid::new_v4);
             let _ = bus.complete_voice(id, crate::ipc::VoiceStatus::Cancelled, None);
         }
     }

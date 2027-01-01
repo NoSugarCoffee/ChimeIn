@@ -48,6 +48,12 @@ pub fn prepare_group(root: &Path, bundle_rime: &Path) -> Result<()> {
     bus.publish_dictionary(dictionary)?;
     let _ = bus.read_dictionary()?;
     let _ = bus.read_voice()?;
+    refresh_handshake(root)?;
+    Ok(())
+}
+
+pub fn refresh_handshake(root: &Path) -> Result<()> {
+    let bus = Bus::open(root)?;
     bus.publish_handshake(&ipc::host_handshake(
         true,
         prebuilt_ready(&rime_prebuilt_dir(root)),
@@ -58,7 +64,11 @@ pub fn prepare_group(root: &Path, bundle_rime: &Path) -> Result<()> {
 
 fn prebuilt_ready(prebuilt: &Path) -> bool {
     prebuilt.join("chimein_pinyin.prism.bin").is_file()
-        || prebuilt.join("pinyin_simp.table.bin").is_file()
+        && prebuilt.join("pinyin_simp.table.bin").is_file()
+}
+
+fn sibling_dir(path: &Path, name: &str) -> PathBuf {
+    path.with_file_name(name)
 }
 
 fn publish_prebuilt(user: &Path, prebuilt: &Path) -> Result<()> {
@@ -66,10 +76,44 @@ fn publish_prebuilt(user: &Path, prebuilt: &Path) -> Result<()> {
     if !build.is_dir() {
         anyhow::bail!("Rime deployment produced no build directory");
     }
-    if prebuilt.exists() {
-        fs::remove_dir_all(prebuilt)?;
+    let staging = sibling_dir(prebuilt, "prebuilt.staging");
+    if staging.exists() {
+        fs::remove_dir_all(&staging)?;
     }
-    copy_tree(&build, prebuilt)
+    copy_tree(&build, &staging)?;
+    if !prebuilt_ready(&staging) {
+        let _ = fs::remove_dir_all(&staging);
+        anyhow::bail!("Rime deployment produced incomplete prebuilt artifacts");
+    }
+    replace_published_dir(&staging, prebuilt)?;
+    Ok(())
+}
+
+fn replace_published_dir(staging: &Path, dest: &Path) -> Result<()> {
+    if dest.exists() {
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
+        {
+            use std::{ffi::CString, os::unix::ffi::OsStrExt};
+            let from = CString::new(staging.as_os_str().as_bytes())?;
+            let to = CString::new(dest.as_os_str().as_bytes())?;
+            let swapped =
+                unsafe { libc::renamex_np(from.as_ptr(), to.as_ptr(), libc::RENAME_SWAP) } == 0;
+            if swapped {
+                fs::remove_dir_all(staging)?;
+                return Ok(());
+            }
+        }
+        let previous = sibling_dir(dest, "prebuilt.previous");
+        if previous.exists() {
+            fs::remove_dir_all(&previous)?;
+        }
+        fs::rename(dest, &previous)?;
+        fs::rename(staging, dest)?;
+        let _ = fs::remove_dir_all(&previous);
+        return Ok(());
+    }
+    fs::rename(staging, dest)?;
+    Ok(())
 }
 
 fn copy_tree(from: &Path, to: &Path) -> Result<()> {
@@ -114,5 +158,43 @@ mod tests {
         assert!(handshake.dictionary_ready);
         assert!(!handshake.model_ready);
         assert!(bus.read_dictionary().unwrap().is_some());
+    }
+
+    #[test]
+    fn prebuilt_ready_requires_both_compiled_artifacts() {
+        let dir = tempfile::tempdir().unwrap();
+        let prebuilt = dir.path().join("prebuilt");
+        fs::create_dir_all(&prebuilt).unwrap();
+        assert!(!prebuilt_ready(&prebuilt));
+        fs::write(prebuilt.join("chimein_pinyin.prism.bin"), b"prism").unwrap();
+        assert!(!prebuilt_ready(&prebuilt));
+        fs::write(prebuilt.join("pinyin_simp.table.bin"), b"table").unwrap();
+        assert!(prebuilt_ready(&prebuilt));
+    }
+
+    #[test]
+    fn publish_prebuilt_swaps_a_complete_tree_without_exposing_a_partial_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        let user = dir.path().join("user");
+        let build = user.join("build");
+        fs::create_dir_all(&build).unwrap();
+        fs::write(build.join("chimein_pinyin.prism.bin"), b"v1-prism").unwrap();
+        fs::write(build.join("pinyin_simp.table.bin"), b"v1-table").unwrap();
+        let prebuilt = dir.path().join("prebuilt");
+        publish_prebuilt(&user, &prebuilt).unwrap();
+        assert_eq!(
+            fs::read(prebuilt.join("chimein_pinyin.prism.bin")).unwrap(),
+            b"v1-prism"
+        );
+
+        fs::write(build.join("chimein_pinyin.prism.bin"), b"v2-prism").unwrap();
+        fs::write(build.join("pinyin_simp.table.bin"), b"v2-table").unwrap();
+        publish_prebuilt(&user, &prebuilt).unwrap();
+        assert!(prebuilt_ready(&prebuilt));
+        assert_eq!(
+            fs::read(prebuilt.join("pinyin_simp.table.bin")).unwrap(),
+            b"v2-table"
+        );
+        assert!(!dir.path().join("prebuilt.staging").exists());
     }
 }

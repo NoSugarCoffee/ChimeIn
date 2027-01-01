@@ -3,9 +3,9 @@
 use crate::models::{self, DEFAULT_MODEL_ID};
 use anyhow::{bail, Context, Result};
 use chimein_core::registry::ModelStatus;
+#[cfg(test)]
+use std::{fs::File, io::BufReader};
 use std::{
-    fs::File,
-    io::BufReader,
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -41,10 +41,42 @@ pub fn download_model(
         .descriptor(model_id)
         .with_context(|| format!("unknown model id: {model_id}"))?;
     let staged = fetch_to_temp(&desc.download_url(), cancel)?;
-    let file = File::open(&staged)?;
-    let result = registry.stage_from_reader(model_id, BufReader::new(file), cancel, on_progress);
+    let result = install_staged_file(&registry, model_id, &staged, cancel, on_progress);
     let _ = std::fs::remove_file(&staged);
     result
+}
+
+fn install_staged_file(
+    registry: &chimein_core::registry::ModelRegistry,
+    model_id: &str,
+    staged: &Path,
+    cancel: &Arc<AtomicBool>,
+    mut on_progress: impl FnMut(u64, u64),
+) -> Result<PathBuf> {
+    let desc = registry
+        .descriptor(model_id)
+        .with_context(|| format!("unknown model id: {model_id}"))?;
+    chimein_core::registry::verify_file(staged, desc.bytes, desc.sha256, true)?;
+    let dest = registry.managed_path(desc);
+    let parent = dest.parent().context("invalid model destination")?;
+    std::fs::create_dir_all(parent)?;
+    let part = dest.with_extension("gguf.part");
+    let _ = std::fs::remove_file(&part);
+    if cancel.load(Ordering::Relaxed) {
+        bail!("Download cancelled");
+    }
+    let installed = (|| -> Result<PathBuf> {
+        if std::fs::rename(staged, &part).is_err() {
+            std::fs::copy(staged, &part)?;
+        }
+        on_progress(desc.bytes, desc.bytes);
+        std::fs::rename(&part, &dest)?;
+        Ok(dest.clone())
+    })();
+    if installed.is_err() {
+        let _ = std::fs::remove_file(&part);
+    }
+    installed
 }
 
 fn fetch_to_temp(url: &str, cancel: &Arc<AtomicBool>) -> Result<PathBuf> {
@@ -78,7 +110,7 @@ fn ios_download(url: &str, cancel: &Arc<AtomicBool>) -> Result<PathBuf> {
     let staged_for_block = staged.clone();
     let pair = std::sync::Arc::new((Mutex::new(None), Condvar::new()));
     let pair_clone = pair.clone();
-    // NSURLSession deletes the temporary file when the handler returns, so copy it here.
+    // NSURLSession deletes the temporary file when the handler returns, so move it here.
     let block = RcBlock::new(
         move |location: *mut NSURL, _response: *mut NSURLResponse, error: *mut NSError| {
             let outcome = if !error.is_null() {
@@ -88,9 +120,12 @@ fn ios_download(url: &str, cancel: &Arc<AtomicBool>) -> Result<PathBuf> {
             } else {
                 let location = unsafe { &*location };
                 match location.path() {
-                    Some(path) => std::fs::copy(path.to_string(), &staged_for_block)
-                        .map(|_| ())
-                        .map_err(|err| format!("model download copy failed: {err}")),
+                    Some(path) => {
+                        let source = path.to_string();
+                        std::fs::rename(&source, &staged_for_block)
+                            .or_else(|_| std::fs::copy(&source, &staged_for_block).map(|_| ()))
+                            .map_err(|err| format!("model download copy failed: {err}"))
+                    }
                     None => Err("model download returned an empty path".to_owned()),
                 }
             };
@@ -108,6 +143,9 @@ fn ios_download(url: &str, cancel: &Arc<AtomicBool>) -> Result<PathBuf> {
     while guard.is_none() {
         if cancel.load(Ordering::Relaxed) {
             task.cancel();
+            while guard.is_none() {
+                guard = cvar.wait(guard).unwrap_or_else(|e| e.into_inner());
+            }
             let _ = std::fs::remove_file(&staged);
             bail!("Download cancelled");
         }

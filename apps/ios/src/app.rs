@@ -6,6 +6,28 @@ use std::{
     sync::{mpsc, Mutex, OnceLock},
     thread,
 };
+
+static DEPLOY_ERROR: Mutex<Option<String>> = Mutex::new(None);
+
+fn set_deploy_error(error: Option<String>) {
+    *DEPLOY_ERROR.lock().unwrap_or_else(|e| e.into_inner()) = error;
+}
+
+fn deploy_error() -> Option<String> {
+    DEPLOY_ERROR
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+}
+
+fn prepare_host() {
+    let result = crate::models::live_root().and_then(|root| {
+        let bundle = crate::deploy::bundle_rime_dir()?;
+        crate::deploy::prepare_group(&root, &bundle)
+    });
+    set_deploy_error(result.err().map(|err| err.to_string()));
+}
+
 use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
 
 use crate::recording;
@@ -120,6 +142,11 @@ fn worker(rx: mpsc::Receiver<Work>) {
                     continue;
                 }
                 let ready = with_model(|_| Ok(())).is_ok();
+                if ready {
+                    if let Ok(root) = crate::models::live_root() {
+                        let _ = crate::deploy::refresh_handshake(&root);
+                    }
+                }
                 send(Event::State(if ready {
                     Phase::Ready
                 } else {
@@ -154,9 +181,7 @@ fn worker(rx: mpsc::Receiver<Work>) {
 
 #[no_mangle]
 extern "C" fn launch_chimein() {
-    if let (Ok(root), Ok(bundle)) = (crate::models::live_root(), crate::deploy::bundle_rime_dir()) {
-        let _ = crate::deploy::prepare_group(&root, &bundle);
-    }
+    prepare_host();
     run_app(
         AppSource::Rust(Root::of::<Dictation>()),
         AppOptions::default(),
@@ -179,6 +204,7 @@ fn keyboard_voice_pending() -> bool {
         .is_some_and(|message| {
             message.kind == crate::ipc::VoiceKind::Request
                 && message.status == crate::ipc::VoiceStatus::Pending
+                && crate::ipc::voice_is_fresh(&message)
         })
 }
 
@@ -250,6 +276,9 @@ fn status(phase: Phase) -> &'static str {
 }
 
 fn label(phase: Phase, has_text: bool) -> &'static str {
+    if deploy_error().is_some() && !phase.busy() {
+        return tr("重试部署", "Retry setup");
+    }
     match phase {
         Phase::Loading => tr("准备中", "Loading"),
         Phase::Downloading => tr("下载中", "Downloading"),
@@ -302,23 +331,28 @@ fn Dictation() -> impl IntoElement {
     spawn(async move {
         while let Some(event) = rx.recv().await {
             match event {
-                Event::Tap => match phase.get_untracked().action() {
-                    Action::Wait => (),
-                    Action::Load => {
-                        phase.set(Phase::Downloading);
-                        let _ = jobs.send(Work::Download);
+                Event::Tap => {
+                    if deploy_error().is_some() && !phase.get_untracked().busy() {
+                        prepare_host();
                     }
-                    Action::Start => {
-                        revoke();
-                        dismiss_keyboard();
-                        phase.set(Phase::Starting);
-                        recording::begin();
+                    match phase.get_untracked().action() {
+                        Action::Wait => (),
+                        Action::Load => {
+                            phase.set(Phase::Downloading);
+                            let _ = jobs.send(Work::Download);
+                        }
+                        Action::Start => {
+                            revoke();
+                            dismiss_keyboard();
+                            phase.set(Phase::Starting);
+                            recording::begin();
+                        }
+                        Action::Stop => {
+                            phase.set(Phase::Processing);
+                            recording::stop();
+                        }
                     }
-                    Action::Stop => {
-                        phase.set(Phase::Processing);
-                        recording::stop();
-                    }
-                },
+                }
                 Event::State(next) => phase.set(next),
                 Event::OfferChanged => shared.set(recording::remaining()),
                 Event::Audio(pcm) => {
@@ -562,7 +596,19 @@ fn Dictation() -> impl IntoElement {
             .text_color(muted)
             .text_size(px(13.)),
         )
-        .child(text(move || status(phase.get())).text_color(move || {
+        .child(text(move || {
+            if let Some(error) = deploy_error() {
+                format!(
+                    "{} {error}",
+                    tr(
+                        "打字词典部署失败，点按重试。",
+                        "Typing dictionary deployment failed. Tap to retry.",
+                    )
+                )
+            } else {
+                status(phase.get()).to_owned()
+            }
+        }).text_color(move || {
             if matches!(
                 phase.get(),
                 Phase::Ready | Phase::Loading | Phase::Processing | Phase::Starting | Phase::Downloading
@@ -580,7 +626,7 @@ fn Dictation() -> impl IntoElement {
                 .rounded_full()
                 .justify_center()
                 .items_center()
-                .disabled(move || phase.get().action() == Action::Wait)
+                .disabled(move || phase.get().action() == Action::Wait && deploy_error().is_none())
                 .disabled_style(|s| s.opacity(0.65))
                 .active(|s| s.opacity(0.8))
                 .on_press(|| send(Event::Tap))

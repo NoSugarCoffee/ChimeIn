@@ -57,6 +57,16 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
+#[cfg_attr(not(any(test, chimein_rime_linked)), allow(dead_code))]
+fn caret_utf16(preedit: &str, cursor_pos: i32) -> usize {
+    let cursor_bytes = (cursor_pos.max(0) as usize).min(preedit.len());
+    let mut safe_boundary = cursor_bytes;
+    while safe_boundary > 0 && !preedit.is_char_boundary(safe_boundary) {
+        safe_boundary -= 1;
+    }
+    preedit[..safe_boundary].encode_utf16().count()
+}
+
 pub enum Engine {
     #[cfg(chimein_rime_linked)]
     Linked(LinkedEngine),
@@ -207,6 +217,9 @@ impl LinkedEngine {
         if let Some(select) = api.select_schema {
             let ok = unsafe { select(session_id, schema.as_ptr()) };
             if ok == ffi::RIME_FALSE {
+                if let Some(destroy) = api.destroy_session {
+                    unsafe { destroy(session_id) };
+                }
                 bail!("librime failed to select schema");
             }
         }
@@ -297,11 +310,20 @@ impl LinkedEngine {
                             .to_string_lossy()
                             .into_owned()
                     };
-                    candidates.push(Candidate::engine(text, None));
+                    let comment = if cand.comment.is_null() {
+                        None
+                    } else {
+                        Some(
+                            unsafe { CStr::from_ptr(cand.comment) }
+                                .to_string_lossy()
+                                .into_owned(),
+                        )
+                    };
+                    candidates.push(Candidate::engine(text, comment));
                 }
             }
             Some(CompositionState {
-                caret_utf16: preedit.encode_utf16().count(),
+                caret_utf16: caret_utf16(&preedit, ctx.composition.cursor_pos),
                 preedit,
                 raw_input,
                 candidates,
@@ -470,5 +492,12 @@ mod tests {
     fn bundled_dictionary_matches_the_apache_pinyin_simp_digest() {
         let dir = bundled_data_dir(None).unwrap();
         verify_dictionary(&dir).unwrap();
+    }
+
+    #[test]
+    fn caret_uses_rime_cursor_through_utf16() {
+        assert_eq!(caret_utf16("nihao", 2), 2);
+        assert_eq!(caret_utf16("你好", 3), 1);
+        assert_eq!(caret_utf16("你好", 99), 2);
     }
 }

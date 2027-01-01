@@ -16,6 +16,7 @@ use std::{
 use uuid::Uuid;
 
 pub const PROTOCOL_VERSION: u32 = 1;
+pub const VOICE_TTL_MS: u64 = 90_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Role {
@@ -193,11 +194,40 @@ fn validate_voice(message: &VoiceMessage) -> io::Result<()> {
         return Err(io::ErrorKind::InvalidData.into());
     }
     if let Some(text) = message.text.as_deref() {
-        if text.contains("://") || text.chars().any(|c| c.is_control() && c != '\n') {
+        if !voice_text_allowed(text) {
             return Err(io::ErrorKind::InvalidData.into());
         }
     }
     Ok(())
+}
+
+pub fn voice_text_allowed(text: &str) -> bool {
+    text.len() <= 4096
+        && !text.trim().is_empty()
+        && !text.chars().any(|c| {
+            c.is_control() || matches!(c, '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+        })
+        && !contains_url_like(text)
+}
+
+fn contains_url_like(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    if lower.contains("://") || lower.contains("www.") {
+        return true;
+    }
+    lower.split_whitespace().any(|token| {
+        let token = token.trim_matches(|c: char| {
+            matches!(c, ',' | '.' | ';' | '!' | '?' | '"' | '\'' | '。' | '，')
+        });
+        if token.starts_with("mailto:") || token.starts_with("tel:") {
+            return true;
+        }
+        token.contains('.') && token.contains('/') && !token.starts_with('/')
+    })
+}
+
+pub fn voice_is_fresh(message: &VoiceMessage) -> bool {
+    now_ms().saturating_sub(message.updated_at_ms) <= VOICE_TTL_MS
 }
 
 fn write_json(path: &Path, value: &impl Serialize) -> io::Result<()> {
@@ -205,9 +235,9 @@ fn write_json(path: &Path, value: &impl Serialize) -> io::Result<()> {
         fs::create_dir_all(parent)?;
     }
     let bytes = serde_json::to_vec(value)?;
-    let tmp = path.with_extension("pending");
+    let tmp = path.with_extension(format!("{}.pending", Uuid::new_v4()));
     fs::write(&tmp, bytes)?;
-    fs::rename(tmp, path)?;
+    fs::rename(&tmp, path)?;
     Ok(())
 }
 
@@ -315,5 +345,33 @@ mod tests {
             updated_at_ms: now_ms(),
         };
         assert!(bus.write_voice(&message).is_err());
+
+        for text in [
+            "mailto:user@example.invalid",
+            "www.example.invalid",
+            "example.invalid/audio",
+        ] {
+            let blocked = VoiceMessage {
+                text: Some(text.into()),
+                ..message.clone()
+            };
+            assert!(bus.write_voice(&blocked).is_err(), "{text}");
+        }
+        assert!(voice_text_allowed("请 Lisa 确认 API。"));
+        assert!(!voice_text_allowed("yes\n"));
+    }
+
+    #[test]
+    fn concurrent_json_writes_use_unique_temporary_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let bus = Bus::open(dir.path()).unwrap();
+        bus.publish_handshake(&host_handshake(true, true, false))
+            .unwrap();
+        let leftovers: Vec<_> = fs::read_dir(dir.path().join("ipc"))
+            .unwrap()
+            .flatten()
+            .filter(|entry| entry.file_name().to_string_lossy().contains("pending"))
+            .collect();
+        assert!(leftovers.is_empty());
     }
 }

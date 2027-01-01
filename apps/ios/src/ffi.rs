@@ -7,23 +7,19 @@ use crate::{
 };
 use chimein_core::{
     dictionary::PersonalDictionary,
-    typing::{KeyInput, TypingOutcome},
+    typing::{KeyInput, TypingOutcome, UserDictionaryConfig},
 };
 use std::{
     ffi::{CStr, CString},
     os::raw::c_char,
-    path::Path,
+    path::{Path, PathBuf},
     ptr,
-    sync::Mutex,
 };
 
-static LAST_JSON: Mutex<Option<CString>> = Mutex::new(None);
-
-fn store_json(value: String) -> *const c_char {
-    let cstr = CString::new(value).unwrap_or_else(|_| CString::new("{}").unwrap());
-    let ptr = cstr.as_ptr();
-    *LAST_JSON.lock().unwrap_or_else(|e| e.into_inner()) = Some(cstr);
-    ptr
+fn export_json(value: String) -> *const c_char {
+    CString::new(value)
+        .unwrap_or_else(|_| CString::new("{}").unwrap())
+        .into_raw()
 }
 
 fn read_cstr<'a>(ptr: *const c_char) -> Option<&'a str> {
@@ -34,9 +30,19 @@ fn read_cstr<'a>(ptr: *const c_char) -> Option<&'a str> {
     }
 }
 
+/// Releases a string returned by this ABI. Null is ignored.
+#[no_mangle]
+pub extern "C" fn chimein_string_free(ptr: *mut c_char) {
+    if !ptr.is_null() {
+        unsafe {
+            drop(CString::from_raw(ptr));
+        }
+    }
+}
+
 #[no_mangle]
 pub extern "C" fn chimein_model_catalog_json() -> *const c_char {
-    store_json(models::catalog_json().unwrap_or_else(|_| "[]".into()))
+    export_json(models::catalog_json().unwrap_or_else(|_| "[]".into()))
 }
 
 #[no_mangle]
@@ -45,7 +51,12 @@ pub extern "C" fn chimein_shift_tap(pending_down: bool, pending_up: bool) -> boo
     if pending_down {
         session.on_shift_down();
     }
-    pending_up && session.on_shift_up()
+    if !pending_up {
+        return false;
+    }
+    let before = session.mode();
+    let _ = session.finish_shift_tap();
+    session.mode() != before
 }
 
 pub struct TypingHandle {
@@ -68,15 +79,46 @@ pub extern "C" fn chimein_typing_session_destroy(handle: *mut TypingHandle) {
     }
 }
 
+/// Opens the shared Rime artifacts for a typing handle.
+///
+/// `prebuilt_dir` may be null when the host has not published compiled
+/// dictionaries yet. Returns false when the handle or required paths are
+/// missing, or when librime cannot initialize.
+#[no_mangle]
+pub extern "C" fn chimein_typing_session_open_rime(
+    handle: *mut TypingHandle,
+    shared_dir: *const c_char,
+    user_dir: *const c_char,
+    prebuilt_dir: *const c_char,
+) -> bool {
+    let Some(handle) = (unsafe { handle.as_mut() }) else {
+        return false;
+    };
+    let Some(shared) = read_cstr(shared_dir) else {
+        return false;
+    };
+    let Some(user) = read_cstr(user_dir) else {
+        return false;
+    };
+    let mut config = UserDictionaryConfig::new(PathBuf::from(shared), PathBuf::from(user));
+    if let Some(prebuilt) = read_cstr(prebuilt_dir) {
+        config = config.with_prebuilt_dir(PathBuf::from(prebuilt));
+    }
+    handle
+        .session
+        .open_rime(config, PersonalDictionary::default())
+        .is_ok()
+}
+
 #[no_mangle]
 pub extern "C" fn chimein_typing_process_char(handle: *mut TypingHandle, ch: u32) -> *const c_char {
     let Some(handle) = (unsafe { handle.as_mut() }) else {
         return ptr::null();
     };
     let Some(ch) = char::from_u32(ch) else {
-        return store_json("{\"kind\":\"PassThrough\"}".into());
+        return export_json("{\"kind\":\"PassThrough\"}".into());
     };
-    store_json(outcome_json(handle.session.process_char(ch)))
+    export_json(outcome_json(handle.session.process_char(ch)))
 }
 
 #[no_mangle]
@@ -98,7 +140,7 @@ pub extern "C" fn chimein_ipc_read_host_handshake(group_root: *const c_char) -> 
         return ptr::null();
     };
     match Bus::open(Path::new(root)).and_then(|bus| bus.read_handshake(Role::Host)) {
-        Ok(Some(handshake)) => store_json(serde_json::to_string(&handshake).unwrap_or_default()),
+        Ok(Some(handshake)) => export_json(serde_json::to_string(&handshake).unwrap_or_default()),
         _ => ptr::null(),
     }
 }
@@ -109,15 +151,13 @@ fn outcome_json(outcome: TypingOutcome) -> String {
         TypingOutcome::Cancelled => "{\"kind\":\"Cancelled\"}".into(),
         TypingOutcome::Composing(state) => serde_json::json!({
             "kind": "Composing",
-            "preedit": state.preedit,
-            "raw_input": state.raw_input,
-            "candidates": state.candidates.iter().map(|c| &c.text).collect::<Vec<_>>(),
+            "state": state,
         })
         .to_string(),
         TypingOutcome::Commit { text, next } => serde_json::json!({
             "kind": "Commit",
             "text": text,
-            "next": next.map(|state| state.preedit),
+            "next": next,
         })
         .to_string(),
     }
@@ -132,23 +172,51 @@ fn _key_input_stays_in_abi_surface(key: KeyInput) -> KeyInput {
 mod tests {
     use super::*;
 
+    fn take_json(ptr: *const c_char) -> String {
+        assert!(!ptr.is_null());
+        let json = unsafe { CStr::from_ptr(ptr) }.to_str().unwrap().to_owned();
+        chimein_string_free(ptr as *mut c_char);
+        json
+    }
+
     #[test]
     fn catalog_abi_returns_pinned_qwen_digest() {
-        let ptr = chimein_model_catalog_json();
-        let json = unsafe { CStr::from_ptr(ptr) }.to_str().unwrap();
+        let json = take_json(chimein_model_catalog_json());
         assert!(json.contains("qwen3-asr-0.6b"));
         assert!(json.contains("f081b2d5e23bd669d92cc331d722a8a0681943b8e6f34b48996fd5c319b5acd8"));
     }
 
     #[test]
-    fn typing_session_abi_passes_keys_through_until_rime_is_opened() {
+    fn typing_session_abi_requires_open_rime_before_composition() {
         let handle = chimein_typing_session_create();
-        let json = unsafe { CStr::from_ptr(chimein_typing_process_char(handle, 'n' as u32)) }
+        let json = take_json(chimein_typing_process_char(handle, 'n' as u32));
+        assert!(json.contains("PassThrough"));
+        assert!(!chimein_typing_session_open_rime(
+            handle,
+            ptr::null(),
+            ptr::null(),
+            ptr::null()
+        ));
+        chimein_typing_session_destroy(handle);
+        assert!(chimein_shift_tap(true, true));
+        assert!(!chimein_shift_tap(true, false));
+    }
+
+    #[test]
+    fn json_exports_are_caller_owned_and_independent() {
+        let first = chimein_model_catalog_json();
+        let second = chimein_model_catalog_json();
+        assert_ne!(first, second);
+        let a = unsafe { CStr::from_ptr(first) }
             .to_str()
             .unwrap()
             .to_owned();
-        chimein_typing_session_destroy(handle);
-        assert!(json.contains("PassThrough"));
-        assert!(chimein_shift_tap(true, true));
+        let b = unsafe { CStr::from_ptr(second) }
+            .to_str()
+            .unwrap()
+            .to_owned();
+        assert_eq!(a, b);
+        chimein_string_free(first as *mut c_char);
+        chimein_string_free(second as *mut c_char);
     }
 }

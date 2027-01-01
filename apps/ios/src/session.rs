@@ -3,7 +3,7 @@
 //! keyboard.
 
 use crate::rime;
-#[cfg(any(test, feature = "keyboard"))]
+#[cfg(any(test, feature = "app", feature = "keyboard"))]
 use chimein_core::typing::UserDictionaryConfig;
 use chimein_core::{
     dictionary::PersonalDictionary,
@@ -37,7 +37,7 @@ impl TypingSession {
         self
     }
 
-    #[cfg(any(test, feature = "keyboard"))]
+    #[cfg(any(test, feature = "app", feature = "keyboard"))]
     pub fn open_rime(
         &mut self,
         config: UserDictionaryConfig,
@@ -63,7 +63,7 @@ impl TypingSession {
         self.engine.is_some()
     }
 
-    #[cfg(any(test, feature = "keyboard"))]
+    #[cfg(any(test, feature = "app", feature = "keyboard"))]
     pub fn mode(&self) -> TypingMode {
         self.engine
             .as_ref()
@@ -76,11 +76,22 @@ impl TypingSession {
     }
 
     pub fn on_shift_up(&mut self) -> bool {
-        if self.shift.on_shift_up() {
-            self.toggle_mode();
-            true
+        self.shift.on_shift_up()
+    }
+
+    /// Finish a clean Shift tap by committing any active composition, then
+    /// toggling Chinese/English through the engine.
+    pub fn finish_shift_tap(&mut self) -> TypingOutcome {
+        if !self.on_shift_up() {
+            return TypingOutcome::PassThrough;
+        }
+        if let Some(engine) = self.engine.as_mut() {
+            let outcome = engine.process_key(KeyInput::Shift);
+            self.mode = engine.mode();
+            outcome
         } else {
-            false
+            self.toggle_mode();
+            TypingOutcome::PassThrough
         }
     }
 
@@ -96,6 +107,9 @@ impl TypingSession {
     }
 
     pub fn process_key(&mut self, key: KeyInput) -> TypingOutcome {
+        if key != KeyInput::Shift {
+            self.shift.on_other_key();
+        }
         match self.engine.as_mut() {
             Some(engine) => engine.process_key(key),
             None => TypingOutcome::PassThrough,
@@ -134,8 +148,23 @@ mod tests {
         let mut session = TypingSession::new(PersonalDictionary::default());
         assert!(!session.ready());
         session.on_shift_down();
-        assert!(session.on_shift_up());
+        assert!(matches!(
+            session.finish_shift_tap(),
+            TypingOutcome::PassThrough
+        ));
         assert_eq!(session.mode(), TypingMode::English);
         assert_eq!(session.process_char('n'), TypingOutcome::PassThrough);
+    }
+
+    #[test]
+    fn shift_chord_does_not_toggle_mode() {
+        let mut session = TypingSession::new(PersonalDictionary::default());
+        session.on_shift_down();
+        assert_eq!(session.process_char('a'), TypingOutcome::PassThrough);
+        assert!(matches!(
+            session.finish_shift_tap(),
+            TypingOutcome::PassThrough
+        ));
+        assert_eq!(session.mode(), TypingMode::Chinese);
     }
 }

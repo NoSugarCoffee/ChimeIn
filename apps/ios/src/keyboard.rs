@@ -19,15 +19,7 @@ use objc2_ui_kit::*;
 use std::{
     cell::RefCell,
     ffi::{c_char, c_int},
-    time::{SystemTime, UNIX_EPOCH},
 };
-
-fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis() as u64
-}
 
 extern "C" {
     fn NSExtensionMain(argc: c_int, argv: *mut *mut c_char) -> c_int;
@@ -48,6 +40,7 @@ struct State {
     inbox: RefCell<Option<Inbox>>,
     session: RefCell<TypingSession>,
     composing: RefCell<bool>,
+    updating_proxy: RefCell<bool>,
     highlighted: RefCell<usize>,
     chinese: RefCell<bool>,
     voice_text: RefCell<Option<String>>,
@@ -77,6 +70,7 @@ define_class!(
                 inbox: RefCell::default(),
                 session: RefCell::new(TypingSession::new(Default::default())),
                 composing: RefCell::new(false),
+                updating_proxy: RefCell::new(false),
                 highlighted: RefCell::new(0),
                 voice_text: RefCell::new(None),
                 voice_id: RefCell::new(None),
@@ -142,6 +136,9 @@ define_class!(
         }
         #[unsafe(method(selectionDidChange:))]
         fn selection_changed(&self, _input: Option<&AnyObject>) {
+            if !*self.ivars().updating_proxy.borrow() && *self.ivars().composing.borrow() {
+                self.clear();
+            }
             self.refresh();
         }
         #[unsafe(method(chimeArm))]
@@ -227,16 +224,15 @@ impl Controller {
         if !session.ready() {
             return false;
         }
-        let proxy = self.textDocumentProxy();
         if label == "⇧" {
             session.on_shift_down();
-            if session.on_shift_up() {
-                *self.ivars().chinese.borrow_mut() = session.mode() == TypingMode::Chinese;
-                drop(session);
-                self.textDocumentProxy().unmarkText();
-                *self.ivars().composing.borrow_mut() = false;
-                return true;
-            }
+            let outcome = session.finish_shift_tap();
+            let chinese = session.mode() == TypingMode::Chinese;
+            drop(session);
+            *self.ivars().chinese.borrow_mut() = chinese;
+            self.apply_ime_outcome(outcome);
+            self.build_rows();
+            return true;
         }
         if session.mode() == TypingMode::English {
             return false;
@@ -252,26 +248,41 @@ impl Controller {
         };
         match outcome {
             TypingOutcome::PassThrough => false,
+            other => {
+                drop(session);
+                self.apply_ime_outcome(other);
+                true
+            }
+        }
+    }
+
+    fn apply_ime_outcome(&self, outcome: TypingOutcome) {
+        let proxy = self.textDocumentProxy();
+        match outcome {
+            TypingOutcome::PassThrough => (),
             TypingOutcome::Cancelled => {
-                proxy.unmarkText();
+                self.with_proxy_update(|| proxy.unmarkText());
                 *self.ivars().composing.borrow_mut() = false;
-                true
             }
-            TypingOutcome::Composing(state) => {
-                self.show_composition(&state);
-                true
-            }
+            TypingOutcome::Composing(state) => self.show_composition(&state),
             TypingOutcome::Commit { text, next } => {
-                proxy.unmarkText();
-                proxy.insertText(&NSString::from_str(&text));
+                self.with_proxy_update(|| {
+                    proxy.unmarkText();
+                    proxy.insertText(&NSString::from_str(&text));
+                });
                 if let Some(state) = next {
                     self.show_composition(&state);
                 } else {
                     *self.ivars().composing.borrow_mut() = false;
                 }
-                true
             }
         }
+    }
+
+    fn with_proxy_update(&self, update: impl FnOnce()) {
+        *self.ivars().updating_proxy.borrow_mut() = true;
+        update();
+        *self.ivars().updating_proxy.borrow_mut() = false;
     }
 
     fn show_composition(&self, state: &chimein_core::typing::CompositionState) {
@@ -291,9 +302,11 @@ impl Controller {
             )
         };
         let marked = NSString::from_str(&state.preedit);
-        let caret = state.preedit.encode_utf16().count();
-        self.textDocumentProxy()
-            .setMarkedText_selectedRange(&marked, NSRange::new(caret, 0));
+        let caret = state.caret_utf16.min(state.preedit.encode_utf16().count());
+        self.with_proxy_update(|| {
+            self.textDocumentProxy()
+                .setMarkedText_selectedRange(&marked, NSRange::new(caret, 0));
+        });
         *self.ivars().composing.borrow_mut() = true;
         *self.ivars().highlighted.borrow_mut() = state.highlighted_index;
         let strip = &self.ivars().strip;
@@ -336,8 +349,12 @@ impl Controller {
         self.ivars().keys.borrow_mut().show(None);
         *self.ivars().voice_text.borrow_mut() = None;
         *self.ivars().voice_id.borrow_mut() = None;
-        if *self.ivars().composing.borrow() {
+        if *self.ivars().updating_proxy.borrow() {
             return;
+        }
+        if *self.ivars().composing.borrow() {
+            self.with_proxy_update(|| self.textDocumentProxy().unmarkText());
+            *self.ivars().composing.borrow_mut() = false;
         }
         self.ivars().session.borrow_mut().reset();
         let strip = &self.ivars().strip;
@@ -426,7 +443,7 @@ impl Controller {
         else {
             return Some(request.into());
         };
-        if now_ms().saturating_sub(voice.updated_at_ms) > 90_000 {
+        if !ipc::voice_is_fresh(&voice) {
             return Some(request.into());
         }
         match voice.status {
@@ -518,9 +535,28 @@ impl Controller {
             .borrow()
             .as_ref()
             .is_some_and(|inbox| inbox.claim(&item).unwrap_or(false));
+        if claimed {
+            self.cancel_ready_voice();
+        }
         if claimed && self.document().as_ref() == Some(&doc) && item.remaining() > 0 {
             self.textDocumentProxy()
                 .insertText(&NSString::from_str(&item.text));
+        }
+    }
+
+    fn cancel_ready_voice(&self) {
+        *self.ivars().voice_text.borrow_mut() = None;
+        *self.ivars().voice_id.borrow_mut() = None;
+        let Ok(root) = group::shared_root() else {
+            return;
+        };
+        let Ok(bus) = Bus::open(&root) else {
+            return;
+        };
+        if let Ok(Some(current)) = bus.read_voice() {
+            if current.status == ipc::VoiceStatus::Ready {
+                let _ = bus.complete_voice(current.id, ipc::VoiceStatus::Cancelled, None);
+            }
         }
     }
 

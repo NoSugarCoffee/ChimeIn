@@ -32,11 +32,11 @@ class Notices(unittest.TestCase):
 
     def test_ios_notice_matches_bundled_weights(self) -> None:
         package = (ROOT / "apps/ios/package.sh").read_text()
-        download = (ROOT / "apps/ios/src/models.rs").read_text()
+        registry = (ROOT / "crates/chimein-core/src/registry.rs").read_text(encoding="utf-8")
         qwen = NOTICES["QWEN"]
         self.assertNotIn('cp -cL "$source_model"', package)
-        self.assertIn(qwen.split("SHA-256: ")[1], download)
-        self.assertIn("e4e16599b900eb0cb36e524514756bb92eb092b7", download)
+        self.assertIn(qwen.split("SHA-256: ")[1], registry)
+        self.assertIn("e4e16599b900eb0cb36e524514756bb92eb092b7", registry)
         self.assertIn('bundle-notices.py "$target" "$app/Notices.txt"', package)
         self.assertIn("pinyin_simp.dict.yaml", package)
 

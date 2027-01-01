@@ -11,7 +11,7 @@ mod deploy;
 mod download;
 #[cfg(any(test, feature = "app", feature = "keyboard"))]
 mod ffi;
-#[cfg(any(test, feature = "app", feature = "keyboard"))]
+#[cfg(any(test, feature = "app", feature = "keyboard", feature = "fixture"))]
 mod group;
 #[cfg(all(target_os = "ios", feature = "fixture"))]
 mod host;
