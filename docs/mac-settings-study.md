@@ -10,13 +10,15 @@ The nine visible destinations are Voice Input, Keyboard Input, Predictive Input,
 
 | Observed surface | Interaction | Product decision |
 |---|---|---|
-| Voice Input → Shortcuts | Hold and hands-free have separate triggers and short descriptions of what ends recording. | Keep one Shortcuts row. Add hands-free inside the shortcut editor. Do not import competitor key bindings. |
+| Voice Input → Shortcuts | Hold and hands-free have separate triggers and short descriptions of what ends recording. | Display one editable keycap and clear action per mode. Keep the existing single-press toggle behavior. |
 | Voice Input → Input Mode | The selector presented Real-time and Immersive, with selected state and Done. | Present the two listening experiences in ordinary language. Our choice can require a different model, so explain the download before changing it. |
 | Voice Input → Microphone | Automatic detection displays the resolved device name. | Show the actual device, an on-demand meter and how to recover after disconnect. |
 | Voice Input → Global Activation | The page describes cross-input-method access and a continuous mode. | Make hold-to-talk available with the existing keyboard. Avoid a persistent open microphone. |
 | Voice Input → Punctuation and Spacing | Separate rows control punctuation and spaces near numbers and English. | Track real corrections in user-approved examples. Raw ASR output remains the baseline. No normalization switch in this build. |
 | Voice Input → Offline Voice | A download-and-enable action sits beside its explanation. | Attach size and offline state to the decision that requires it. Cache hits must not require another download. |
 | Smart Organization | Selected text actions and automatic cleanup after speech are separate from ordinary dictation. | Keep the future grammar and translation flow separate from capture. Require original-text recovery before automatic rewriting. |
+
+A [published screenshot of the Mac settings](https://finance.sina.com.cn/wm/2026-05-14/doc-inhxwenf6802188.shtml) shows a side-specific modifier and a clear control beside each mode. It describes a double press for hands-free input. The screenshot does not establish when an edit is saved. ChimeIn previews the gesture in place and saves on release to avoid a second confirmation step.
 
 The app’s system input source and text composition interfaces are visible in the local interface inspection (archived locally). That evidence does not disclose how every host is handled.
 

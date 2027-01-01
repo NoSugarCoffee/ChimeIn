@@ -164,6 +164,9 @@ pub fn setup(icon: PathBuf, strings: crate::Strings, choice: Option<crate::Local
                     NSApplicationWillTerminateNotification,
                     |_| emit(Key::Purge),
                 ),
+                Observer::new(local.clone(), NSWindowDidResignKeyNotification, |_| {
+                    shortcuts::blur()
+                }),
                 Observer::new(local, AVCaptureDeviceWasDisconnectedNotification, |_| {
                     emit(Key::MicLost)
                 }),

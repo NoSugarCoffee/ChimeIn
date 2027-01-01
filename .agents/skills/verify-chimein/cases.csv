@@ -47,29 +47,29 @@ U045,dictation-recovery-slot,M111,Dual,Click recent slot Dismiss,Failure and ori
 U046,dictation-recovery-slot,M117,Changed,Click Copy Original then paste in scratch,"Exact original with Lisa, no replacement term"
 U047,dictation-recovery-slot,M83,Fault,With Changed fixture force pasteboard write failure then click Copy Original,"Failure shown without false Copied, original remains retrievable"
 U048,dictation-recovery-slot,M111,Dual,"Create a long changed success alongside draft, scroll recovery panel top to bottom","All three texts and corresponding actions reachable, correct slot labels"
-U049,dictation-bindings,M93,Ready,Press Hold under Shortcuts before and after saving a binding,Set Hold-to-Speak Shortcut opens showing Not set then saved label
-U050,dictation-bindings,M93,Ready,Press Toggle under Shortcuts before and after saving a binding,Set Hands-Free Shortcut opens showing Not set then saved label
-U051,dictation-bindings,M94,Recorder,Click Record then tap a previously bound key,"Press key… first, key captured without starting capture"
-U052,dictation-bindings,M94,Recorder,Press Record then Press key… before typing,"Record title returns, candidate and saved bindings unchanged"
+U049,dictation-bindings,M93,Ready,Activate Hold to speak before and after setting it,"The same keycap shows Press keys… without a new window, Esc restores its previous label"
+U050,dictation-bindings,M93,Ready,Activate Toggle dictation before and after setting it,"Only the toggle keycap enters capture, Esc restores its previous label"
+U051,dictation-bindings,M94,Recorder,Select a saved binding and press that key again,Pressed label appears in place and release confirms without audio or HUD
+U052,dictation-bindings,M94,Recorder,"Tab to a shortcut, activate with Space and press Tab again",Focus moves and editing ends with both values unchanged
 U053,dictation-bindings,M94,Recorder,"Record and release left Option, repeat with right Option","Correct side on each label, no microphone activation"
 U054,dictation-bindings,M94,Recorder,Record an OS-exposed F6 and release,Function key accepted with matching label
-U055,dictation-bindings,M95,Recorder,Record Option+D then change to Option+F,Candidate reflects only last chord and allows test press
-U056,dictation-bindings,M97,Recorder,Record plain D and Return separately,"Each rejected with feedback, previous binding unchanged"
+U055,dictation-bindings,M95,Recorder,Record Option+D then change it to Option+F,Only the last chord persists and the old one is inactive
+U056,dictation-bindings,M97,Recorder,"Try plain D, Shift+D and Return separately","Each rejected inline, previous binding unchanged"
 U057,dictation-bindings,M97,Recorder,Set Toggle to Option+D then try that chord and Command+Q in Hold,"Both refused with feedback, old Hold remains and app stays alive"
-U058,dictation-bindings,M98,Recorder,Press Esc after Record,"Recording cancelled, original candidate and disk bindings intact"
-U059,dictation-bindings,M98,Recorder,Choose Quick presets placeholder after a valid choice,No change to candidate or bindings
-U060,dictation-bindings,M94,Recorder,Select Left Shift preset and test both sides,Only left triggers Pressed and Released
-U061,dictation-bindings,M94,Recorder,Select Right Shift preset and test both sides,Only right triggers Pressed and Released
-U062,dictation-bindings,M99,Recorder,"Select Fn preset, test on Fn-capable keyboard and repeat on one without events","Label changes, feedback only on emitted events, can select Shift instead"
-U063,dictation-bindings,M97,Recorder,Save Left Shift for Hold then select Left Shift in Toggle presets,"Conflict shown, second binding unchanged"
-U064,dictation-bindings,M94,Recorder,Select Left Shift and hold then release without recording,Pressed then Released shown and no audio or HUD
-U065,dictation-bindings,M95,Recorder,"Record F6 and Option+D in turn, test down and up after each",Matching feedback for each and no audio or HUD
+U058,dictation-bindings,M98,Recorder,Press Esc while holding a new modifier then release it,"Recording cancelled, original keycap and disk bindings intact"
+U059,dictation-bindings,M98,Recorder,Press a key while editing and navigate to another tab before release,No change when returning to Dictation or on a late release
+U060,dictation-bindings,M94,Recorder,Record Left Shift and compare the preview with Right Shift,"Preview distinguishes the two sides, Esc restores Left Shift"
+U061,dictation-bindings,M94,Recorder,Record Right Shift and compare the preview with Left Shift,"Preview distinguishes the two sides, Esc restores Right Shift"
+U062,dictation-bindings,M99,Recorder,Record Fn on a keyboard that emits it and on one that does not,"Only emitted events change the label, fallback guidance available and Shift selectable"
+U063,dictation-bindings,M97,Recorder,Save Left Shift for Hold then try Left Shift for Toggle,"Inline conflict, original toggle unchanged"
+U064,dictation-bindings,M94,Recorder,Hold Left Shift during inline editing then release,"Side shown while held, saved only after release with no audio or HUD"
+U065,dictation-bindings,M95,Recorder,"Record F6 and Option+D, releasing modifiers first and last",One commit per gesture after all keys are up and no audio or HUD
 U066,dictation-bindings,M95,Recorder,Save Hold as Left Shift then relaunch,"Only hold_shortcut changes, restored label and binding"
 U067,dictation-bindings,M96,Recorder,Save Toggle as Option+D then relaunch,"Only hands_free_shortcut changes, Hold still works"
-U068,dictation-bindings,M101,Recorder,With both bound click Clear in Hold then relaunch,"Null hold_shortcut, Toggle intact and Hold shows setup"
-U069,dictation-bindings,M101,Recorder,With both bound click Clear in Toggle then relaunch,"Null hands_free_shortcut, Hold intact and Toggle shows Not set"
-U070,dictation-bindings,M98,Recorder,Choose a different preset then click Cancel,No saved change and prior shortcut responds again
-U071,dictation-bindings,M98,Recorder,"Start recording a shortcut, switch to scratch, return and dismiss",No binding change or inadvertent global capture
+U068,dictation-bindings,M101,Recorder,With both bound click Clear hold shortcut then relaunch,"Null hold_shortcut, Toggle intact and Hold shows setup"
+U069,dictation-bindings,M101,Recorder,With both bound click Clear toggle shortcut then relaunch,"Null hands_free_shortcut, Hold intact and Toggle shows setup"
+U070,dictation-bindings,M98,Recorder,Close settings during capture and reopen,No saved change and prior shortcut responds again
+U071,dictation-bindings,M98,Recorder,"Start recording a shortcut, switch to scratch, return",Editing automatically ends with no binding change or inadvertent capture
 U072,dictation-record,M87,Voice,Hold the left modifier for 400 ms then speak,"No listening before 250 ms, then one capture for initial target"
 U073,dictation-record,M87,Voice,"Tap under 200 ms, type a shifted letter and try a chord during arming separately","Text case intact, no recording or writes"
 U074,dictation-record,M87,Voice,"Clear Toggle first. Set Hold to F6 then Option+D in separate runs. Speak through key repeat. Release the trigger first, then try releasing the modifier first without further input","One start per hold. Matching repeats during the unchanged hold preserve single delivery. Any subsequent input invalidates the target"
@@ -310,7 +310,7 @@ R067,privacy-consent-fail-closed,M118,Guest,Save an actual non-loopback fixture 
 R068,writing-local-fallback,M118,Remote,"Test authorized translation with 500, empty body and timeout separately","No new destination or late insertion, local fallback notice on error, compare raw in recovery if available"
 R069,privacy-audio-local-banner,M91,Guest,"Inspect local egress counters, storage and sanitized logs during sample and dictation","Zero audio or unauthorized requests, no transcript or key in persistent diagnostics"
 R070,privacy-consent-grant-revoke,M118,Fault,Block preferences.json.tmp during revoke then restart without sending anything,No false persistence claim or silently restored active grant
-R071,models-switch-active,M86,Managed,"Initiate a slow switch and supersede it, repeat with load failure","No stale activation, last valid engine remains usable"
+R071,models-switch-active,M86,Managed,"Initiate a slow switch and supersede it, then enable Live Preview from Qwen with an unloadable same-size Nemotron copy","No stale activation, Qwen remains usable and Live Preview stays Off in the UI and on disk after the failed switch"
 R072,models-acquisition,M85,Managed,"Cut transfer, fill disposable volume and serve bad bytes separately","Clear failure, prior verified copy usable, staging file gone"
 C001,models-cli-sha256,M84,Probe,Run cli --check-catalog with both weights,Exit 0 and two expected IDs each OK and SHA-256 verified
 C002,models-cli-sha256,M84,Probe,Repeat cli --check-catalog with absent then damaged guest copies,"MISS then FAIL reported, never accept exit status alone"
@@ -348,3 +348,7 @@ D013,dict-import,M117,Dictionary,"Confirm the forty-term preview, use Next and P
 D014,dict-import,M117,Dictionary,"Choose invalid UTF-8, a file above 1 MiB and 2001 lines separately","Each rejected with feedback, saved dictionary unchanged"
 D015,dict-import,M117,Guest,Change guest dictionary after preview and confirm import,"No overwrite of newer contents, conflict reported"
 D016,dict-import,M118,Remote,"Import CanaryTerm with CanaryAlias from CanaryFile.txt, enable pack and translation, revoke all then authorize only translation and dictate unrelated explicit source","Only authorized corrected source in request, no aliases, glossary or file path. Stub shows canary false"
+S001,dictation-bindings,M102,Recorder,"Block preferences.json.tmp as in Faults and try replacing and clearing Hold","Inline failure, saved file and both active bindings unchanged, retry succeeds after removing fault"
+S002,dictation-bindings,M95,Recorder,Hold F6 and Option+D through system repeats while editing each row,"Stable preview, no early writes or dictation, one final binding on release"
+S003,dictation-bindings,M94,Recorder,Set a multi-modifier chord by keyboard in both languages at 480 pt width,"Visible focus and accessible labels for both modes and clear actions, no clipping"
+S004,dictation-bindings,M94,Recorder,Bind Toggle to Left Shift then type Shift+D outside the recorder in a guest scratch field,"Uppercase D intact, no toggle or permission prompt on modifier release"

@@ -11,6 +11,7 @@ mod mac;
 #[allow(dead_code)]
 mod memory;
 mod permissions;
+mod shortcut_ui;
 mod theme;
 
 use capture::{Action, Event, Input, LoadedEngine};
@@ -21,7 +22,7 @@ use chimein_core::{
     recovery::{DraftReason, RecoverySlotKind, RecoveryStore},
     registry::{ModelRegistry, ModelStatus, NEMOTRON_MODEL_ID, QWEN_MODEL_ID},
     session::{SessionEngine, StopReason},
-    settings::{Preferences, ShortcutBinding},
+    settings::Preferences,
 };
 use dictation::Availability;
 use hud::{Hud, Overlay, Phase};
@@ -146,7 +147,7 @@ enum Message {
     HandsFreeToggle(u64),
     Timeout(u64),
     ExpireSlot(RecoverySlotKind, u64),
-    Loaded(u64, Result<LoadedEngine, String>),
+    Loaded(u64, bool, Result<LoadedEngine, String>),
     Audio(u64, Event),
     TextProcessed {
         ticket: u64,
@@ -159,13 +160,7 @@ enum Message {
     SwitchModel(String),
     ToggleLivePreview,
     CycleMicrophone,
-    RecordShortcut {
-        is_hands_free: bool,
-    },
-    ShortcutSaved {
-        is_hands_free: bool,
-        binding: Option<ShortcutBinding>,
-    },
+    Shortcut(shortcut_ui::Action),
     CopySlot(RecoverySlotKind, u64),
     CopyOriginalRaw,
     DismissSlot(RecoverySlotKind, u64),
@@ -267,10 +262,10 @@ fn schedule(after: Duration, msg: Message) {
     });
 }
 
-fn spawn_model_load(load_gen: u64, model_id: String) {
+fn spawn_model_load(load_gen: u64, model_id: String, preview_requested: bool) {
     thread::spawn(move || {
         let res = capture::load_model(&model_id).map_err(|e| e.to_string());
-        send(Message::Loaded(load_gen, res));
+        send(Message::Loaded(load_gen, preview_requested, res));
     });
 }
 
@@ -410,7 +405,6 @@ fn localize_app_menu(s: Strings) {
 fn surface() -> impl IntoElement {
     let settings = current_window();
     let window = settings.clone();
-    settings.on_close_press(move |_| window.hide());
 
     let pal = Palette::for_dark_mode(dark());
     let mark = if dark() {
@@ -454,18 +448,11 @@ fn surface() -> impl IntoElement {
 
     let selected_model = signal(initial_prefs.selected_model_id.clone());
     let live_preview = signal(initial_prefs.live_preview);
-    let hold_label = signal(
-        initial_prefs
-            .hold_shortcut
-            .as_ref()
-            .map(|b| b.label.clone()),
-    );
-    let hands_free_label = signal(
-        initial_prefs
-            .hands_free_shortcut
-            .as_ref()
-            .map(|b| b.label.clone()),
-    );
+    let shortcuts = shortcut_ui::Panel::new(&initial_prefs);
+    settings.on_close_press(move |_| {
+        shortcuts.cancel();
+        window.hide();
+    });
     let mic_label = signal(s.system_default_mic().to_owned());
 
     let writing = signal(initial_prefs.writing.clone());
@@ -496,7 +483,7 @@ fn surface() -> impl IntoElement {
     });
 
     let startup_model = initial_prefs.selected_model_id.clone();
-    spawn_model_load(1, startup_model);
+    spawn_model_load(1, startup_model, initial_prefs.live_preview);
 
     let showcase_mode = std::env::args().any(|a| a == "--showcase");
 
@@ -557,6 +544,17 @@ fn surface() -> impl IntoElement {
                 | Message::RevokeAllCloudConsent) {
                 authorization.store(false, Ordering::Release);
                 authorization = Arc::new(AtomicBool::new(true));
+            }
+            if matches!(
+                msg,
+                Message::SelectTab(_)
+                    | Message::SetLanguage(_)
+                    | Message::Demo
+                    | Message::PracticeSample
+                    | Message::Toggle
+                    | Message::Key(Key::Purge | Key::Cancel)
+            ) {
+                shortcuts.cancel();
             }
             match msg {
                 Message::SetLanguage(next) => {
@@ -759,23 +757,22 @@ fn surface() -> impl IntoElement {
                     sync_v11_ui(&prefs, &conns);
                 }
 
-                Message::Loaded(gen, res) => {
+                Message::Loaded(gen, preview_requested, res) => {
                     if gen != load_gen {
                         continue;
                     }
                     model_loading.set(false);
                     model_status_sig.set(compute_model_statuses());
+                    dictation::apply_model_load(
+                        &mut prefs,
+                        preview_requested,
+                        res.as_ref().ok().map(|engine| &engine.capabilities),
+                    );
                     match res {
                         Ok(loaded) => {
-                            let id_loaded = loaded.model_id.clone();
-                            let can_stream = loaded.capabilities.native_streaming;
                             current = Some(loaded);
-                            selected_model.set(id_loaded.clone());
-                            prefs.selected_model_id = id_loaded;
-                            if !can_stream {
-                                prefs.live_preview = false;
-                                live_preview.set(false);
-                            }
+                            selected_model.set(prefs.selected_model_id.clone());
+                            live_preview.set(prefs.live_preview);
                             if let Some(p) = &prefs_path {
                                 let _ = prefs.save_atomic(p);
                             }
@@ -849,7 +846,7 @@ fn surface() -> impl IntoElement {
                                 model_loading.set(true);
                                 ready.set(false);
                                 status.set(UiText::label(Strings::switching_model));
-                                spawn_model_load(load_gen, next_id);
+                                spawn_model_load(load_gen, next_id, prefs.live_preview);
                             }
                             _ => {
                                 tab.set(NavTab::Models);
@@ -872,15 +869,19 @@ fn surface() -> impl IntoElement {
                                 reg.status(NEMOTRON_MODEL_ID, false),
                                 Ok(ModelStatus::Ready { .. })
                             ) {
-                                prefs.live_preview = true;
-                                live_preview.set(true);
-                                if prefs.selected_model_id != NEMOTRON_MODEL_ID {
+                                if !current.as_ref().is_some_and(|engine| {
+                                    engine.model_id == NEMOTRON_MODEL_ID
+                                        && engine.capabilities.native_streaming
+                                }) {
                                     load_gen += 1;
                                     model_loading.set(true);
                                     ready.set(false);
                                     status.set(UiText::label(Strings::switching_model));
-                                    spawn_model_load(load_gen, NEMOTRON_MODEL_ID.into());
+                                    spawn_model_load(load_gen, NEMOTRON_MODEL_ID.into(), true);
+                                    continue;
                                 }
+                                prefs.live_preview = true;
+                                live_preview.set(true);
                                 if let Some(p) = &prefs_path {
                                     let _ = prefs.save_atomic(p);
                                 }
@@ -908,7 +909,7 @@ fn surface() -> impl IntoElement {
                                     model_loading.set(true);
                                     ready.set(false);
                                     status.set(UiText::label(Strings::switching_model));
-                                    spawn_model_load(load_gen, QWEN_MODEL_ID.into());
+                                    spawn_model_load(load_gen, QWEN_MODEL_ID.into(), false);
                                 }
                             }
                         }
@@ -936,27 +937,10 @@ fn surface() -> impl IntoElement {
                         let _ = prefs.save_atomic(p);
                     }
                 }
-                Message::RecordShortcut { is_hands_free } if !running => {
-                    mac::shortcuts::record(is_hands_free, is_zh);
-                }
-                Message::ShortcutSaved {
-                    is_hands_free,
-                    binding: parsed,
-                } if !running => {
-                    let update_res = if is_hands_free {
-                        prefs.set_hands_free_shortcut(parsed)
-                    } else {
-                        prefs.set_hold_shortcut(parsed)
-                    };
-                    if update_res.is_ok() {
-                        if let Some(p) = &prefs_path {
-                            let _ = prefs.save_atomic(p);
-                        }
-                        apply_shortcuts_to_shell(&prefs);
-                        hold_label.set(prefs.hold_shortcut.as_ref().map(|b| b.label.clone()));
-                        hands_free_label
-                            .set(prefs.hands_free_shortcut.as_ref().map(|b| b.label.clone()));
-                    }
+                Message::Shortcut(action)
+                    if !running && tab.get_untracked() == NavTab::Dictation =>
+                {
+                    shortcuts.handle(action, &mut prefs, prefs_path.as_deref());
                 }
                 Message::StartDownload(model_id) => {
                     if dl_cancel.is_none() {
@@ -988,7 +972,7 @@ fn surface() -> impl IntoElement {
                             if current.is_none() {
                                 load_gen += 1;
                                 model_loading.set(true);
-                                spawn_model_load(load_gen, model_id);
+                                spawn_model_load(load_gen, model_id, prefs.live_preview);
                             }
                         }
                         Err(e) => {
@@ -1632,7 +1616,7 @@ fn surface() -> impl IntoElement {
         let any_installed =
             move || model_status_sig.with(|models| models.values().any(|m| m.installed()));
 
-        let shortcut_bound = move || hold_label.get().is_some() || hands_free_label.get().is_some();
+        let shortcut_bound = move || shortcuts.bound();
         let example = s.pick("嗯，明天开会。", "Um, I agree.");
         let cleaned = chimein_core::writing::LocalRuleOrganizer::organize(example);
         scroll().flex_1().child(
@@ -2019,75 +2003,7 @@ fn surface() -> impl IntoElement {
                         .text_size(px(12.5)).text_color(rgb(pal.text_secondary)))
                     .child(text(s.pick("如果写入前切换了焦点，未写入的文字会保留为草稿 5 分钟。", "If focus moves before insertion, ChimeIn keeps a draft for 5 minutes."))
                         .text_size(px(12.5)).text_color(rgb(pal.text_secondary)))
-                    .child(
-                        view()
-                            .flex_row()
-                            .flex_wrap()
-                            .items_center()
-                            .justify_between()
-                            .child(
-                                text(s.shortcuts_row())
-                                    .text_size(px(13.0))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(rgb(pal.text_primary)),
-                            )
-                            .child(
-                                view()
-                                    .flex_row()
-                                    .flex_wrap()
-                                    .gap_2()
-                                    .child(
-                                        button()
-                                            .on_press(|| {
-                                                send(Message::RecordShortcut {
-                                                    is_hands_free: false,
-                                                })
-                                            })
-                                            .disabled(move || active.get())
-                                            .px_3()
-                                            .py_1()
-                                            .rounded_lg()
-                                            .bg(rgb(pal.accent_tonal))
-                                            .child(
-                                                text(move || {
-                                                    format!(
-                                                        "{}: {}",
-                                                        s.pick("长按", "Hold"),
-                                                        hold_label.get().unwrap_or_else(|| s.set_shortcut().into())
-                                                    )
-                                                })
-                                                .text_size(px(12.0))
-                                                .text_color(rgb(pal.accent_on_tonal)),
-                                            ),
-                                    )
-                                    .child(
-                                        button()
-                                            .on_press(|| {
-                                                send(Message::RecordShortcut {
-                                                    is_hands_free: true,
-                                                })
-                                            })
-                                            .disabled(move || active.get())
-                                            .px_3()
-                                            .py_1()
-                                            .rounded_lg()
-                                            .bg(rgb(pal.surface_card_elevated))
-                                            .border_1()
-                                            .border_color(rgb(pal.border_subtle))
-                                            .child(
-                                                text(move || {
-                                                    format!(
-                                                        "{}: {}",
-                                                        s.pick("免提", "Toggle"),
-                                                        hands_free_label.get().unwrap_or_else(|| s.pick("未绑定", "Not set").into())
-                                                    )
-                                                })
-                                                .text_size(px(12.0))
-                                                .text_color(rgb(pal.text_primary)),
-                                            ),
-                                    ),
-                            ),
-                    )
+                    .child(shortcuts.render(s, pal, active))
                     .child(
                         view()
                             .flex_row()

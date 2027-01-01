@@ -91,7 +91,7 @@ First dictation works immediately without opening Settings. When opened, the **D
 | Section | Milestone 1 Default State | Behavior When Opened |
 |---|---|---|
 | **Model Routing Cards** (Top Twin Tiles) | **Speech (ASR):** `Qwen3-ASR 0.6B · Local` (or `Nemotron 3.5 Streaming · Local`) <br>**Text (LLM):** `Raw Passthrough · Local` | Click **Speech (ASR)** to inspect or switch verified local models / open Manage Downloads. **Text (LLM)** displays `Raw Passthrough` and notes that BYOK & Writing Tools unlock in Milestone 1.1—never shows dead sliders or fake toggles. |
-| **Shortcuts** | Unbound (`Set shortcut…`) | Opens the shared Hold + optional Hands-Free shortcut recorder and live test pad. |
+| **Shortcuts** | Unbound (`Set shortcut…`) | Select either keycap to record and preview a gesture inline. Release to save or use the adjacent clear action. |
 | **Microphone** | System default (resolved device name) | Select an input device, check live RMS level on demand, or return to System default; surfaces disconnected devices clearly. |
 | **Live Preview** | Off | Explains the streaming accuracy trade-off and exact download size (`~751 MB`) before enabling. Hidden in builds compiled without streaming support. |
 
@@ -104,7 +104,7 @@ A persistent read-only trust line states **"Audio stays on this Mac"** next to a
 - **Hold to speak:** Accepts a side-specific solo modifier (`250 ms` initial arming delay so normal typing/Shift-capitalization and chords cancel cleanly), an OS-exposed function key, or modifier + non-modifier chord.
 - **Hands-free toggle:** Independent optional binding; press once to start, press again to stop (key repeat ignored). Cannot duplicate the hold binding.
 - **Cancel (`Esc`):** Always cancels active capture, pending transcription, or shortcut recording (without altering saved bindings).
-- **Validation & Safety:** Rejects unmodified text keys, Return, Esc, internal duplicates, and known reserved system shortcuts. Reports unverifiable third-party conflicts transparently and offers an in-dialog **Test press** pad (visual down/up feedback with microphone off). Saves atomically while idle; if a keyboard emits no `Fn` event, guides choosing another key without remapping hardware.
+- **Validation & Safety:** Rejects unmodified text keys, Return, Esc, internal duplicates, and known reserved system shortcuts. The recorder also rejects Shift-only text chords. Select a keycap again to check the gesture without audio. Press previews it, release saves it atomically while idle, and Esc or focus loss cancels. Inline feedback explains that other apps may use the same shortcut. Failed saves retain both active bindings. On hardware without Fn events, choose another key.
 
 ### Visual & Motion Contract (Aligned with `DESIGN.md`)
 
