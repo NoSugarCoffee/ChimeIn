@@ -64,7 +64,11 @@ def main():
         assert home.count(f'AXStaticText = "v{version}"') == 1
         assert "Milestone" not in home
         assert "Optional Writing → Off" in home and "Sample transcript" not in home
+        assert home.index("Hold to speak:") < home.index("Speech to text ⇄") < home.index("Optional Writing →")
+        assert "AXButton (Practice)" in home and "AXButton (Finish Setup)" in home
+        assert "Tidy up (optional)" not in home and "API key" not in home
         initial = json.loads(prefs.read_text())
+        assert initial["onboarding_in_progress"] and not initial["onboarding_completed"]
         assert not any(initial["privacy_consent"].values())
         assert not any(v for v in initial["writing"].values() if isinstance(v, bool))
         press("Optional Writing →")
@@ -87,7 +91,20 @@ def main():
         assert json.loads(prefs.read_text()) == initial
         assert not (run / "data/connections.json").exists()
         (run / "artifacts/first-dictation.ax.txt").write_text(result)
-        print("First dictation passed")
+        press("Finish Setup)")
+        daily = wait_for("AXButton (Dictation Help)")["tree_markdown"]
+        assert "AXButton (Practice)" not in daily and "AXButton (Try Sample)" not in daily
+        completed = dict(initial, onboarding_completed=True)
+        del completed["onboarding_in_progress"]
+        assert json.loads(prefs.read_text()) == completed
+        press("Dictation Help)")
+        help_view = wait_for("AXButton (Practice)")["tree_markdown"]
+        assert help_view.count("AXButton (Practice)") == 1
+        press("Hide Help)")
+        assert "AXButton (Practice)" not in wait_for("AXButton (Dictation Help)")["tree_markdown"]
+        assert json.loads(prefs.read_text()) == completed
+        (run / "artifacts/daily-dictation.ax.txt").write_text(daily)
+        print("First dictation and setup completion passed")
     finally:
         verify("cleanup", run)
 

@@ -146,6 +146,21 @@ pub fn writing_summary(
     lines.join("\n")
 }
 
+/// Never infer first use from missing shortcuts, permissions or models.
+/// Legacy profiles have no progress marker, even when completion reads false.
+pub fn guide_pending(prefs: &mut Preferences, paths: [Option<&std::path::Path>; 3]) -> bool {
+    if prefs.onboarding_completed {
+        return false;
+    }
+    if paths
+        .iter()
+        .all(|path| path.is_some_and(|p| matches!(p.try_exists(), Ok(false))))
+    {
+        prefs.onboarding_in_progress = true;
+    }
+    prefs.onboarding_in_progress
+}
+
 pub fn permission_hint(s: Strings, access: Permissions, bound: bool) -> String {
     let mic = match access.mic {
         MicAccess::Granted => s.pick(
@@ -328,6 +343,47 @@ mod tests {
         assert!(!summary(&writing, Some(&conn), &consent).contains("Cloud"));
         conn.base_url = "http://127.0.0.1:11434/v1".into();
         assert!(summary(&writing, Some(&conn), &consent).contains("Local · Example"));
+    }
+
+    #[test]
+    fn guide_survives_intermediate_saves_but_never_replays_for_legacy_profiles() {
+        let dir = std::env::temp_dir().join(format!("chimein-guide-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let file = dir.join("preferences.json");
+        let dict = dir.join("dictionary.json");
+        let connections = dir.join("connections.json");
+        let paths = [
+            Some(file.as_path()),
+            Some(dict.as_path()),
+            Some(connections.as_path()),
+        ];
+        let mut prefs = Preferences::default();
+        assert!(!guide_pending(&mut prefs, [None; 3]));
+        std::fs::write(&dict, "{}").unwrap();
+        assert!(!guide_pending(&mut prefs, paths));
+        std::fs::remove_file(&dict).unwrap();
+        assert!(guide_pending(&mut prefs, paths));
+        prefs.save_ui_language(&file, Some(Locale::En)).unwrap();
+        prefs = Preferences::load(&file).unwrap();
+        assert!(guide_pending(&mut prefs, paths));
+        let pending = prefs.clone();
+        assert!(prefs.finish_onboarding(&dir).is_err());
+        assert_eq!(prefs, pending);
+        prefs.finish_onboarding(&file).unwrap();
+        prefs = Preferences::load(&file).unwrap();
+        assert!(prefs.onboarding_completed);
+        assert_eq!(prefs.ui_language, Some(Locale::En));
+        assert!(!guide_pending(&mut prefs, paths));
+        prefs.onboarding_completed = false;
+        prefs.save_atomic(&file).unwrap();
+        let old = std::fs::read_to_string(&file).unwrap();
+        assert!(!old.contains("onboarding_in_progress"));
+        assert!(!guide_pending(
+            &mut Preferences::load(&file).unwrap(),
+            paths
+        ));
+        assert_eq!(old, std::fs::read_to_string(&file).unwrap());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

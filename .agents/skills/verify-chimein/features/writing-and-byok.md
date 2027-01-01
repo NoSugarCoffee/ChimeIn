@@ -13,7 +13,7 @@ Writing tools let a user toggle Smart Organization, English Grammar Proofreading
 ## How to get to it (user POV)
 
 - Choose `Writing` in the left navigation rail.
-- Choose the `Optional Writing →` routing card on the `Dictation` tab (navigates directly to `Writing`).
+- Choose the `Optional Writing →` row on the `Dictation` tab (navigates directly to `Writing`).
 
 ## Driving it with verify-chimein & cua-driver
 

@@ -69,15 +69,15 @@ ChimeIn ships with complete **Simplified Chinese (`zh-Hans`)** and **English (`e
 
 1. **Resolve local model:** Verify any existing managed `Qwen3-ASR 0.6B` weights locally. If valid, proceed straight to practice; otherwise show exact decimal size, destination path, and a single Download action. Never fetch the optional streaming model implicitly.
 2. **Practice before permissions:** A bundled sample button exercises local recognition without microphone access. Request microphone permission only on the first live dictation attempt.
-3. **Optional shortcut setup:** Offer the shortcut recorder alongside "Use button for now." Never bind a global shortcut silently or require a specific key layout.
+3. **Optional shortcut setup:** Keep Start Dictation available without a binding. Never bind a global shortcut silently or require a specific key layout.
 4. **Explain Accessibility:** Show why Accessibility is required before opening System Settings, and display live recheck status. Denying Accessibility leaves local practice and explicit copy usable.
-5. **Disposable scratch check:** Offer a quick test in a scratch field, then enter menu-bar mode on subsequent launches (reopening onboarding only if a required step breaks).
+5. **Disposable scratch check:** Practice offers an optional scratch field. Finish Setup dismisses the guide without requiring permissions, a shortcut or a recording. Later, open Dictation Help to practice again. A missing permission or model shows its own next action without restarting setup.
 
 ### Regular Daily Surfaces
 
 | Surface | Visible Behavior | Deliberately Absent |
 |---|---|---|
-| **Menu Bar** | Monochrome **G-M3 B** template icon (`chimein-mark-mono.svg`) reflecting state (ready, listening, finishing, downloading, attention needed). Menu exposes Start/Stop, Practice, Recovery slots (when present), Settings, Language, Manage Downloads, About, and Quit. | Transcript snippets in menu bar title, unread counters, repeated success banners. |
+| **Menu Bar** | Monochrome **G-M3 B** template icon with status, Start/Stop, available recovery actions, Settings, Language and Quit. | Practice, transcript snippets in the menu bar title, unread counters and repeated success banners. |
 | **Practice Window** | Local scratch editor, bundled sample button, live microphone meter, active shortcut pill, and Settings link. | Automatic delivery to previously focused external apps. |
 | **Recovery** | Explicitly opened from the menu bar, showing separate entries for `latest_failed` (5 min) and `latest_succeeded` (60 s), each with independent Copy and Dismiss actions. | Blocking modal dialogs, auto-reinsertion, disk history, or silent clipboard takeover. |
 | **Floating Capsule** | Single non-activating Material 3 Expressive pill (Light or Dark adaptive). Never duplicates text when inline caret preview is active. | Provider marketing, token counts, persistent checkmarks, or "Done" popups. |
@@ -90,8 +90,8 @@ First dictation works immediately without opening Settings. When opened, the **D
 
 | Section | Milestone 1 Default State | Behavior When Opened |
 |---|---|---|
-| **Model Routing Cards** (Top Twin Tiles) | **Speech (ASR):** `Qwen3-ASR 0.6B · Local` (or `Nemotron 3.5 Streaming · Local`) <br>**Text (LLM):** `Raw Passthrough · Local` | Click **Speech (ASR)** to inspect or switch verified local models / open Manage Downloads. **Text (LLM)** displays `Raw Passthrough` and notes that BYOK & Writing Tools unlock in Milestone 1.1—never shows dead sliders or fake toggles. |
-| **Shortcuts** | Unbound (`Set shortcut…`) | Select either keycap to record and preview a gesture inline. Release to save or use the adjacent clear action. |
+| **Speech and writing** | Current local model and effective writing route in separate rows, with shortcuts and microphone above them. | Switch installed speech models directly or open Models for an explicit download. Optional Writing opens Writing with Smart Organization first. Return to Dictation to see the updated route. |
+| **Shortcuts** | Unbound (`Set shortcut…`) | Select a keycap or Set toggle shortcut… to record and preview a gesture inline. Release to save or use the adjacent clear action. |
 | **Microphone** | System default (resolved device name) | Select an input device, check live RMS level on demand, or return to System default; surfaces disconnected devices clearly. |
 | **Live Preview** | Off | Explains the streaming accuracy trade-off and exact download size (`~751 MB`) before enabling. Hidden in builds compiled without streaming support. |
 
@@ -204,7 +204,7 @@ Work through the six checkpoints sequentially—each must compile, pass its seam
 | **1 · Non-blocking recovery** | Implement `SessionEngine` + dual-slot `RecoveryStore`; remove any "clear failed draft before next hold" blocker. | `M66–M67`, `M81–M83`, `M111` (deterministic A → cancel → success → D + stale timer + copy failure). |
 | **2 · Install identity & signing** | Lock ChimeIn bundle/helper IDs, signing identity, path independence, and staged upgrade/rollback flow early. | `M70`, `M90` (two upgrades + rollback with verified post-launch OS permissions). |
 | **3 · First-use & `ModelRegistry`** | Catalog verification, atomic download/SHA-256, offline reuse, practice window with bundled sample, mic & Accessibility guidance. | `M54–M58`, `M84–M86`, `M107`, `M109`. |
-| **4 · Bilingual M3 UI, Settings & Shortcuts** | Material 3 Expressive Light/Dark NSH HUD & Settings (with twin Model Routing Cards), `G-M3 B` menu bar icon, `zh-Hans`/`en` strings, Hold + Hands-Free shortcut recorder, silence/60 s caps. | `M59–M65`, `M68`, `M87–M89`, `M93–M102`, `M108`, `M112–M114`. |
+| **4 · Bilingual M3 UI, Settings & Shortcuts** | Material 3 Expressive Light/Dark NSH HUD & Settings with editable rows, `G-M3 B` menu bar icon, `zh-Hans`/`en` strings, Hold + Hands-Free shortcut recorder, silence/60 s caps. | `M59–M65`, `M68`, `M87–M89`, `M93–M102`, `M108`, `M112–M114`. |
 | **5 · Cross-app delivery safety** | Verify `MacAxShell` + web editor readback + optional `ChimeIn Inline` across TextEdit, Chrome textarea, and Feishu chat (including reused empty chats & focus switches). | `M01–M53`, `M73–M80`, `M110`. |
 | **6 · Candidate packaging & owner walkthrough** | Package installable app, run full release gate checklist, run paired benchmark vs. typing / Handy / Eloquent, deliver rollback instructions, begin 14-day daily trial. | `M69–M72`, `M91–M92`, `M103–M106`. |
 
@@ -283,7 +283,7 @@ One active session owns the floating capsule on the display containing the activ
 Show menu bar copy guidance only when the final did not reach the host. When a write may have landed, ask the user to check the original field before pasting. The original transcript of a processed result shares its slot's generation and deadline. Lock or Quit purges both slots and pending results without altering the system clipboard.
 
 ### `F5` · Daily Surfaces, Settings & Privacy
-Menu bar click opens a lightweight menu without forcing the main window open. Closing Settings or Practice hides the window while keeping hotkeys and recovery active; explicit Quit tears down capture and worker processes. Settings exposes top Model Routing Cards (`Speech (ASR)` active + `Text (LLM)` passthrough notice), Shortcuts, Microphone, optional Live Preview, and the permanent Privacy link. Disconnecting a microphone mid-session stops safely and surfaces the fallback device before the next recording.
+Menu bar click opens a lightweight menu without forcing the main window open. Closing Settings or Practice hides the window while keeping hotkeys and recovery active; explicit Quit tears down capture and worker processes. Settings shows shortcuts, microphone, local recognition, Live Preview and writing as rows, plus a persistent Privacy link. Practice belongs to setup and Dictation Help. Disconnecting a microphone mid-session stops safely and surfaces the fallback device before the next recording.
 
 ### `F6` · Material 3 Expressive Presentation & Accessibility
 Follow [DESIGN.md](../DESIGN.md) semantic Light & Dark tokens, WCAG AA contrast (`≥4.5:1` body, `≥3:1` controls), `zh-Hans`/`en` system-locale switching, full keyboard tab order, and VoiceOver announcements (announce session start, failure, completion, or recovery once—never per-frame or per-token chatter). Honor OS Reduce Motion and dynamic text scaling across long device names, shortcut labels, and permission guidance.

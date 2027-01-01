@@ -46,8 +46,8 @@ See [Design System — Settings & "Voice Orca" Architecture](../DESIGN.md#62-set
 
 | Entry | Default | What opens from here |
 |---|---|---|
-| Speech to text | One local speech model. | Open Models to download one explicitly, or switch installed models on the speech tile. Try Sample shows a real local result without microphone access, writing services or external insertion. |
-| Optional writing | Off. Local dictionary corrections still apply. | Compare the labeled examples, open Writing for cleanup or translation, and return to Dictation. Selecting a provider alone grants no consent. |
+| Speech to text | One local speech model. | Open Models to download one explicitly, or switch installed models in the speech row. During setup or in Dictation Help, Try Sample shows a real local result without microphone access, writing services or external insertion. |
+| Optional writing | Off. Local dictionary corrections still apply. | Open Writing to compare the local rule example with cleanup on or off, then return to Dictation. Selecting a provider alone grants no consent. |
 | Shortcuts | Use a button until a shortcut is chosen. Preserve an existing user choice. | Record, test, change or clear hold and hands-free bindings independently. Explain conflicts, unsupported keys and cancellation. On mobile, use the keyboard microphone. |
 | Microphone | Follow the system device. | Show its actual name, test input, choose another available device and restore the system default. On disconnect, stop safely and explain the change. |
 | Live Preview | Off. Prioritize the final transcript. | Explain the accuracy and download cost before activation. Show words at the caret when a verified client is ready, otherwise on the overlay. Turning it off keeps the downloaded files. |

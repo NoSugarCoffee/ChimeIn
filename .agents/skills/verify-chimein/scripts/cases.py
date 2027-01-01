@@ -8,7 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 FIELDS = ["id", "feature", "gate", "fixture", "action", "expect"]
 BASELINE = {f"{series}{n:03}" for series, count in
-            (("U", 218), ("R", 72), ("C", 8), ("N", 35), ("D", 16)) for n in range(1, count + 1)}
+            (("U", 218), ("R", 72), ("C", 8), ("N", 38), ("D", 16)) for n in range(1, count + 1)}
 
 
 def load_cases(root, gates):
