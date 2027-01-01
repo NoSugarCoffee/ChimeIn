@@ -17,23 +17,26 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
 
-# CHIMEIN_CI_SHA opts one reviewed head into single-job Linux runners.
-# Verify the queue and merge commit before registration. macOS stays hosted.
+# Only the private repository owner can route same-repository work to Colima.
+# The runner also checks the event before checkout. Apple jobs stay hosted.
 jobs:
   core:
     name: Core (Linux · fmt, clippy, test)
     runs-on: &linux >-
       ${{ github.event.repository.id == 1519694742 && github.event.repository.private &&
-          github.actor == github.repository_owner &&
-          (github.event_name == 'push' || github.event.pull_request.head.repo.id == 1519694742) &&
-          vars.CHIMEIN_CI_SHA == (github.event.pull_request.head.sha || github.sha) &&
-          format('chimein-linux-{0}', vars.CHIMEIN_CI_SHA) || 'ubuntu-latest' }}
+          github.actor_id == '25247325' && github.triggering_actor == github.repository_owner &&
+          github.event.sender.id == 25247325 &&
+          (github.event_name == 'push' ||
+           (github.event_name == 'pull_request' && github.event.pull_request.head.repo.id == 1519694742 &&
+            github.event.pull_request.user.id == 25247325 && github.base_ref == 'main')) &&
+          'chimein-linux-arm64' || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
 
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        if: runner.environment == 'github-hosted'
         with:
           components: rustfmt, clippy
 
