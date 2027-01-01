@@ -1,0 +1,54 @@
+apps/ios/src/speech.rs
+  s_e28630477ae525::t_3072c6bbaf816b 1-18,20-41
+apps/ios/README.md
+  s_e28630477ae525::t_b8f346cad9fd61 1-84
+.agents/skills/verify-chimein/SKILL.md
+  s_e28630477ae525::t_b8f346cad9fd61 8-9
+apps/ios/main.swift
+  s_e28630477ae525::t_e7b9ec4523f445 19-249
+DESIGN.md
+  s_e28630477ae525::t_b8f346cad9fd61 4,15,135
+apps/ios/Capture.swift
+  s_e28630477ae525::t_51417eab197aff 1-44
+.gitignore
+  s_e28630477ae525::t_b8f346cad9fd61 49
+apps/ios/Info.plist
+  s_e28630477ae525::t_51417eab197aff 8
+apps/ios/sign.py
+  s_e28630477ae525::t_b9d027d50523d3 1-27
+PRODUCT.md
+  s_e28630477ae525::t_b8f346cad9fd61 11,34
+apps/ios/package.sh
+  s_e28630477ae525::t_b9d027d50523d3 42
+  s_e28630477ae525::t_51417eab197aff 35
+.agents/skills/verify-chimein/features/README.md
+  s_e28630477ae525::t_b8f346cad9fd61 3-4
+apps/ios/src/lib.rs
+  s_e28630477ae525::t_3072c6bbaf816b 1-2,4-48,50-79,81-100
+docs/architecture.md
+  s_e28630477ae525::t_b8f346cad9fd61 34,57,77,223
+apps/ios/tests/main.swift
+  s_e28630477ae525::t_51417eab197aff 1-24
+apps/ios/Cargo.toml
+  s_e28630477ae525::t_580d4c7ee52416 14-18
+README.md
+  s_e28630477ae525::t_b8f346cad9fd61 36
+apps/ios/Cargo.lock
+  s_e28630477ae525::t_23bda8fe33f25e 1-2363
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "4838cc462cf17d5d315914408f4de3b774ce4311",
+  "prompts": {},
+  "sessions": {
+    "s_e28630477ae525": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2cfc7-9a0f-7da0-9cee-bfbfcc5a1fb1",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "NoSugarCoffee <25247325+NoSugarCoffee@users.noreply.github.com>"
+    }
+  }
+}
