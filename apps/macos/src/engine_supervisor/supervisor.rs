@@ -442,31 +442,49 @@ impl EngineSupervisor {
         stream: StreamOptions,
         on_progress: impl FnMut(StreamProgress) + Send + 'static,
     ) -> Result<StreamHandle, EngineError> {
+        let (handle, started) = self.queue_stream(run, stream, on_progress)?;
+        started.recv().map_err(|_| engine_stopped())??;
+        Ok(handle)
+    }
+
+    /// Queue the begin command in gesture order. Feeds on the returned handle
+    /// follow it on the same FIFO, including while a worker is reloading.
+    pub fn queue_stream(
+        &self,
+        run: RunOptions,
+        stream: StreamOptions,
+        on_progress: impl FnMut(StreamProgress) + Send + 'static,
+    ) -> Result<(StreamHandle, mpsc::Receiver<Result<(), EngineError>>), EngineError> {
         let id = self.shared.next_id();
         // The stream is one piece of cancellable work: a cancel from here on
         // stops its feeds and its finalize.
         let epoch = self.shared.epoch();
         let closed = Arc::new(AtomicBool::new(false));
-        self.ask(|reply| Command::StreamBegin {
-            active: ActiveStream {
+        let (reply, started) = mpsc::channel();
+        self.commands
+            .send(Command::StreamBegin {
+                active: ActiveStream {
+                    id,
+                    epoch,
+                    closed: Arc::clone(&closed),
+                    on_progress: Box::new(on_progress),
+                    pending_ms: 0,
+                },
+                run,
+                stream,
+                reply,
+            })
+            .map_err(|_| engine_stopped())?;
+        Ok((
+            StreamHandle {
                 id,
                 epoch,
-                closed: Arc::clone(&closed),
-                on_progress: Box::new(on_progress),
-                pending_ms: 0,
+                closed,
+                commands: self.commands.clone(),
+                finished: false,
             },
-            run,
-            stream,
-            reply,
-        })
-        .unwrap_or_else(|| Err(engine_stopped()))?;
-        Ok(StreamHandle {
-            id,
-            epoch,
-            closed,
-            commands: self.commands.clone(),
-            finished: false,
-        })
+            started,
+        ))
     }
 
     /// Stop the transcription or stream in progress, and any queued behind
@@ -916,6 +934,10 @@ impl Owner {
         run: &RunOptions,
         epoch: u64,
     ) -> Result<Transcript, EngineError> {
+        // A stale batch must not reset the retry's stream.
+        if self.shared.cancelled_since(epoch) {
+            return Err(EngineError::Cancelled);
+        }
         // A stream left open would make the worker refuse the run.
         self.end_stream();
         let request = Request::Run {
@@ -964,10 +986,10 @@ impl Owner {
         run: &RunOptions,
         stream: &StreamOptions,
     ) -> Result<(), EngineError> {
-        self.end_stream();
-        if self.shared.cancelled_since(active.epoch) {
+        if active.closed.load(Ordering::Acquire) || self.shared.cancelled_since(active.epoch) {
             return Err(EngineError::Cancelled);
         }
+        self.end_stream();
         self.ensure_worker()?;
         let worker = self.worker.as_mut().expect("worker was just ensured");
         let request = Request::StreamBegin {
@@ -976,6 +998,7 @@ impl Owner {
         };
         match worker.call(&request, None, CALL_FLOOR) {
             Ok(Response::Ok) => {
+                timing!("stream_started id={}", active.id);
                 self.stream = Some(active);
                 Ok(())
             }
@@ -1513,6 +1536,46 @@ fn forward_worker_log(line: &str) {
 #[cfg(test)]
 mod unit_tests {
     use super::*;
+
+    #[test]
+    fn delayed_begin_preserves_first_feed_and_scopes_cancel_to_its_stream() {
+        let (commands, queue) = mpsc::channel();
+        let engine = EngineSupervisor {
+            commands,
+            shared: Arc::default(),
+        };
+        let begin = || {
+            engine
+                .queue_stream(Default::default(), Default::default(), |_| {})
+                .unwrap()
+        };
+        let (old, _) = begin();
+        old.feed(vec![-1.0]);
+        drop(old);
+        let (retry, started) = begin();
+        retry.feed(vec![0.01, 0.25]);
+        retry.feed(vec![0.5]);
+
+        // Simulate a stalled worker that only begins draining after the retry.
+        let Command::StreamBegin { active: old, .. } = queue.try_recv().unwrap() else {
+            panic!()
+        };
+        assert!(old.closed.load(Ordering::Acquire));
+        assert!(matches!(queue.try_recv(), Ok(Command::Feed {id, ..}) if id == old.id));
+        assert!(matches!(queue.try_recv(), Ok(Command::StreamReset {id}) if id == old.id));
+        let Command::StreamBegin { active, reply, .. } = queue.try_recv().unwrap() else {
+            panic!()
+        };
+        assert_ne!(old.id, active.id);
+        assert!(!active.closed.load(Ordering::Acquire));
+        reply.send(Ok(())).unwrap();
+        started.try_recv().unwrap().unwrap();
+        for expected in [vec![0.01, 0.25], vec![0.5]] {
+            assert!(
+                matches!(queue.try_recv(), Ok(Command::Feed {id, pcm}) if id == active.id && pcm == expected)
+            );
+        }
+    }
 
     #[test]
     fn deadlines_scale_with_the_audio_above_a_floor() {

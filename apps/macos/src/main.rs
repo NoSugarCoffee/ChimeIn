@@ -1,3 +1,21 @@
+// Opt-in diagnostics use the same uptime clock as NSEvent timestamps.
+// Only fixed event names, durations, session IDs and sample counts belong here.
+fn timing_enabled() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| std::env::var_os("CHIMEIN_TRACE_TIMING").is_some())
+}
+
+macro_rules! timing {
+    ($($arg:tt)*) => {
+        if crate::timing_enabled() {
+            let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+            if unsafe { libc::clock_gettime(libc::CLOCK_UPTIME_RAW, &mut ts) } == 0 {
+                eprintln!("chimein: uptime_us={} {}", ts.tv_sec * 1_000_000 + ts.tv_nsec / 1000, format_args!($($arg)*));
+            }
+        }
+    };
+}
+
 #[allow(dead_code, unused_imports)]
 mod audio_toolkit;
 mod capture;
@@ -1131,6 +1149,7 @@ fn surface() -> impl IntoElement {
                         }
                         continue;
                     }
+                    timing!("receipt session={ticket} result={result:?}");
                     let Some((text, draft_only)) = session.ack(ticket) else {
                         continue;
                     };
@@ -1224,6 +1243,7 @@ fn surface() -> impl IntoElement {
                     if !session.stop(StopReason::UserRelease, now) {
                         continue;
                     }
+                    timing!("stop session={id}");
                     if let Some(tx) = &controller {
                         let _ = tx.send(Action::Stop);
                     }
@@ -1239,12 +1259,16 @@ fn surface() -> impl IntoElement {
                     if !running =>
                 {
                     debug_assert!(recovery.can_start_next_session());
-                    let Some(loaded) = current.as_ref() else {
-                        status.set(if model_loading.get_untracked() {
-                            UiText::label(Strings::loading_model)
+                    let loading = model_loading.get_untracked();
+                    let Some(loaded) = current.as_ref().filter(|_| !loading) else {
+                        let (label, phase): (fn(&Strings) -> &'static str, Phase) = if loading {
+                            (Strings::loading_model, Phase::Loading)
                         } else {
-                            UiText::label(Strings::model_missing)
-                        });
+                            (Strings::model_missing, Phase::Missing)
+                        };
+                        status.set(UiText::label(label));
+                        hud.phase(phase, dark_now);
+                        update_menu(label(&s), false, &recovery);
                         continue;
                     };
                     let practice_sample = matches!(msg, Message::PracticeSample);
@@ -1291,7 +1315,7 @@ fn surface() -> impl IntoElement {
                     fallback.set(false);
                     active.set(true);
                     status.set(UiText::label(Strings::preparing));
-                    update_menu(s.listening(), true, &recovery);
+                    update_menu(s.preparing(), true, &recovery);
 
                     delivery::start(
                         new_id,
@@ -1299,18 +1323,18 @@ fn surface() -> impl IntoElement {
                         token,
                         practice_sample,
                     );
-                    route = PreviewRoute::start(overlay_mode, external_or_practice);
-                    hud.begin(route.layout(), dark_now);
-
-                    let sup = loaded.supervisor.clone();
+                    timing!("accepted session={new_id}");
                     let streaming = overlay_mode == Overlay::Live;
                     let source = if demo { Input::Demo } else { Input::Microphone };
+                    let notify = Arc::new(move |ev| send(Message::Audio(new_id, ev)));
+                    let capture = capture::Capture::prepare(loaded, streaming, notify);
                     thread::spawn(move || {
-                        let notify = Arc::new(move |ev| send(Message::Audio(new_id, ev)));
-                        if let Err(e) = capture::run(&sup, streaming, source, control, notify) {
+                        if let Err(e) = capture.and_then(|job| job.run(source, control)) {
                             send(Message::Audio(new_id, Event::Failed(e.to_string())));
                         }
                     });
+                    route = PreviewRoute::start(overlay_mode, external_or_practice);
+                    hud.begin(route.layout(), dark_now);
                 }
                 Message::TextProcessed {
                     ticket,
@@ -1353,11 +1377,12 @@ fn surface() -> impl IntoElement {
                         }
                     } else {
                         status.set(UiText::label(Strings::verifying_write));
+                        timing!("write_request session={id}");
                         delivery::finish(id, submitted.to_owned(), deadline);
                     }
                 }
                 Message::Audio(ticket, ev) if session.accepts_audio(ticket) => match ev {
-                    Event::Ready => {
+                    Event::Ready if session.recording() => {
                         hud.ready();
                         let lbl: fn(&Strings) -> &'static str = if demo {
                             Strings::sample_playback
@@ -1365,7 +1390,10 @@ fn surface() -> impl IntoElement {
                             Strings::listening
                         };
                         status.set(UiText::label(lbl));
+                        update_menu(lbl(&s), true, &recovery);
+                        timing!("ready_ui session={ticket}");
                     }
+                    Event::Ready => {}
                     Event::Meter(v) if session.recording() => {
                         hud.meter(v);
                         if tab.get_untracked() == NavTab::Dictation
@@ -1417,6 +1445,7 @@ fn surface() -> impl IntoElement {
                         let consent_snap = prefs.privacy_consent.clone();
                         let valid = authorization.clone();
                         thread::spawn(move || {
+                            timing!("writing_begin session={ticket}");
                             let out = dictation::process(
                                 demo,
                                 &raw_text,
@@ -1430,6 +1459,7 @@ fn surface() -> impl IntoElement {
                                     Ok(key)
                                 },
                             );
+                            timing!("writing_end session={ticket}");
                             send(Message::TextProcessed {
                                 ticket,
                                 output: out,
@@ -1437,15 +1467,20 @@ fn surface() -> impl IntoElement {
                             });
                         });
                     }
-                    Event::SilentExit => {
+                    Event::SilentExit | Event::NotReady => {
                         session.cancel();
                         held = false;
                         controller = None;
                         delivery::cancel(id);
                         active.set(false);
-                        status.set(UiText::label(Strings::no_speech));
-                        hud.phase(Phase::SilentExit, dark_now);
-                        update_menu(s.ready(), false, &recovery);
+                        let (label, phase): (fn(&Strings) -> &'static str, Phase) = if matches!(ev, Event::NotReady) {
+                            (Strings::mic_not_ready, Phase::NotReady)
+                        } else {
+                            (Strings::no_speech, Phase::SilentExit)
+                        };
+                        status.set(UiText::label(label));
+                        hud.phase(phase, dark_now);
+                        update_menu(label(&s), false, &recovery);
                     }
                     Event::Failed(reason) => {
                         session.cancel();

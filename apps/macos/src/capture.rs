@@ -6,7 +6,9 @@
 //! - Pinned `ModelRegistry` resolution (managed or shared HF cache) with zero implicit download
 
 use crate::audio_toolkit::{sink::*, vad::*};
-use crate::engine_supervisor::{DeviceSelector, EngineSupervisor, LoadSpec};
+use crate::engine_supervisor::{
+    CancelMark, DeviceSelector, EngineError, EngineSupervisor, LoadSpec, StreamHandle,
+};
 use anyhow::{bail, ensure, Context, Result};
 use chimein_core::{
     recognizer::{AsrCapabilities, Locality},
@@ -38,6 +40,7 @@ pub enum Action {
 #[derive(Debug)]
 pub enum Event {
     Ready,
+    NotReady,
     Meter(f32),
     Preview(String, String),
     DurationWarning,
@@ -53,6 +56,7 @@ pub struct LoadedEngine {
     pub model_id: String,
     pub supervisor: Arc<EngineSupervisor>,
     pub capabilities: AsrCapabilities,
+    vad: transcribe_cpp::Model,
 }
 
 pub fn resources_dir() -> PathBuf {
@@ -91,12 +95,16 @@ pub fn load_model(model_id: &str) -> Result<LoadedEngine> {
         }
     };
 
+    timing!("vad_load");
+    let vad = SileroVad::load(resources_dir().join("silero.gguf"))?;
+    timing!("asr_load");
     let engine = EngineSupervisor::new(true);
     let loaded = engine.load(LoadSpec {
         path,
         backend: Backend::Auto,
         device: DeviceSelector::Auto,
     })?;
+    timing!("asr_loaded");
     eprintln!(
         "chimein: loaded model={} variant={} backend={} streaming={}",
         model_id, loaded.variant, loaded.backend, loaded.capabilities.supports_streaming
@@ -110,14 +118,15 @@ pub fn load_model(model_id: &str) -> Result<LoadedEngine> {
     };
 
     Ok(LoadedEngine {
+        vad,
         model_id: model_id.to_owned(),
         supervisor: Arc::new(engine),
         capabilities,
     })
 }
 
-fn detector() -> Result<CaptureVad> {
-    let raw = SileroVad::new(resources_dir().join("silero.gguf"), 0.3)?;
+fn detector(model: &transcribe_cpp::Model) -> Result<CaptureVad> {
+    let raw = SileroVad::from_model(model, 0.3)?;
     let n = raw.frame_samples();
     let frames = |ms| frames_for_duration_ms(ms, n);
     let offline = frames(VAD_OFFLINE_HANGOVER_MS);
@@ -136,34 +145,119 @@ fn detector() -> Result<CaptureVad> {
 
 pub type Notify = Arc<dyn Fn(Event) + Sync + Send>;
 
-pub fn run(
-    engine: &EngineSupervisor,
-    streaming: bool,
+#[cfg(test)]
+mod tests;
+
+fn start_microphone(
+    n: usize,
+    sink: CaptureSink,
+    actions: &mpsc::Receiver<Action>,
+    notify: &Notify,
+    open: impl FnOnce(RecorderConfig) -> Result<Recorder<CaptureSink>, handy_recorder::Error>,
+) -> Result<Option<Recorder<CaptureSink>>> {
+    let interrupted = || match actions.try_recv() {
+        Err(mpsc::TryRecvError::Empty) => false,
+        result => {
+            notify(if matches!(result, Ok(Action::Stop)) {
+                Event::NotReady
+            } else {
+                Event::Cancelled
+            });
+            true
+        }
+    };
+    if interrupted() {
+        return Ok(None);
+    }
+    timing!("device_open");
+    let recorder = open(RecorderConfig {
+        frames_per_chunk: Some(n),
+        ..RecorderConfig::speech()
+    })?;
+    timing!(
+        "device_opened rate={}",
+        recorder.info().device_format.sample_rate
+    );
+    if interrupted() {
+        return Ok(None);
+    }
+    recorder
+        .start(sink)
+        .map_err(|_| anyhow::anyhow!("Microphone unavailable"))?;
+    timing!("capture_start_queued");
+    Ok(Some(recorder))
+}
+
+type StreamStart = mpsc::Receiver<Result<(), EngineError>>;
+
+pub struct Capture {
+    engine: Arc<EngineSupervisor>,
+    mark: CancelMark,
+    vad: transcribe_cpp::Model,
+    stream: Option<(StreamHandle, StreamStart)>,
+    notify: Notify,
+}
+
+impl Capture {
+    // Queue only. Doing this before spawning the capture thread preserves
+    // gesture order even when a cancelled thread is scheduled after its retry.
+    pub fn prepare(loaded: &LoadedEngine, streaming: bool, notify: Notify) -> Result<Self> {
+        let engine = loaded.supervisor.clone();
+        let mark = engine.cancel_mark();
+        let stream = if streaming {
+            let cb = notify.clone();
+            let mut first = true;
+            timing!("stream_queued");
+            Some(
+                engine.queue_stream(Default::default(), Default::default(), move |p| {
+                    if let Some(t) = p.text {
+                        if first && !(t.committed.is_empty() && t.tentative.is_empty()) {
+                            timing!("first_partial");
+                            first = false;
+                        }
+                        cb(Event::Preview(t.committed, t.tentative))
+                    }
+                })?,
+            )
+        } else {
+            None
+        };
+        Ok(Self {
+            engine,
+            mark,
+            vad: loaded.vad.clone(),
+            stream,
+            notify,
+        })
+    }
+
+    pub fn run(self, source: Input, actions: mpsc::Receiver<Action>) -> Result<()> {
+        run_with(self, source, actions, Recorder::open)
+    }
+}
+
+fn run_with(
+    job: Capture,
     source: Input,
     actions: mpsc::Receiver<Action>,
-    notify: Notify,
+    open: impl FnOnce(RecorderConfig) -> Result<Recorder<CaptureSink>, handy_recorder::Error>,
 ) -> Result<()> {
-    let mark = engine.cancel_mark();
-    let vad = detector()?;
+    let Capture {
+        engine,
+        mark,
+        vad,
+        stream,
+        notify,
+    } = job;
+    let (stream, mut pending) = stream.map(|(s, rx)| (Arc::new(s), rx)).unzip();
+    let streaming = stream.is_some();
+    let start = Instant::now();
+    let vad = detector(&vad)?;
+    timing!("vad_session_ready");
     let n = vad.frame_samples();
-    let cb = notify.clone();
     let saw_speech = Arc::new(AtomicBool::new(false));
     let saw_speech_audio = saw_speech.clone();
     let saw_speech_meter = saw_speech.clone();
-
-    let stream = if streaming {
-        Some(Arc::new(engine.start_stream(
-            Default::default(),
-            Default::default(),
-            move |p| {
-                if let Some(t) = p.text {
-                    cb(Event::Preview(t.committed, t.tentative))
-                }
-            },
-        )?))
-    } else {
-        None
-    };
 
     let policy = if streaming {
         VadPolicy::Streaming
@@ -173,6 +267,7 @@ pub fn run(
     let feed = stream.clone();
     let meter = notify.clone();
     let (ready, rx) = mpsc::channel();
+    let on_ready = notify.clone();
     let mut sink = CaptureSink::new(
         vad,
         policy,
@@ -192,10 +287,12 @@ pub fn run(
                 s.feed(audio.to_vec())
             }
         }),
-        ready,
+        move || {
+            let _ = ready.send(Instant::now());
+            on_ready(Event::Ready);
+        },
     );
 
-    let start = Instant::now();
     let mut cancelled = false;
     let mut duration_capped = false;
     let mut silent_exit = false;
@@ -226,35 +323,34 @@ pub fn run(
                 channels: 1,
                 valid_frames: p.len(),
             });
-            if rx.try_recv().is_ok() {
-                notify(Event::Ready);
-            }
         }
     } else {
-        let recorder = Recorder::open(RecorderConfig {
-            frames_per_chunk: Some(n),
-            ..RecorderConfig::speech()
-        })?;
-        recorder
-            .start(sink)
-            .map_err(|_| anyhow::anyhow!("Microphone unavailable"))?;
-        let mut started = false;
+        let Some(recorder) = start_microphone(n, sink, &actions, &notify, open)? else {
+            return Ok(());
+        };
         let mut ready_at: Option<Instant> = None;
         let mut warned_50s = false;
         loop {
-            if !started && rx.try_recv().is_ok() {
-                started = true;
-                ready_at = Some(Instant::now());
-                notify(Event::Ready);
+            if let Some(reply) = &pending {
+                match reply.try_recv() {
+                    Ok(result) => {
+                        result?;
+                        pending = None;
+                    }
+                    Err(mpsc::TryRecvError::Disconnected) => bail!("Stream worker disconnected"),
+                    Err(mpsc::TryRecvError::Empty) => {}
+                }
             }
-            if !started && start.elapsed() > Duration::from_secs(4) {
+            if ready_at.is_none() {
+                ready_at = rx.try_recv().ok();
+            }
+            if ready_at.is_none() && start.elapsed() > Duration::from_secs(4) {
                 let _ = recorder.stop();
                 bail!("Microphone not ready within 4 seconds");
             }
             if let Some(t_ready) = ready_at {
                 // M64: exit quietly after 5 s of initial silence without creating a failed draft
-                if !saw_speech.load(Ordering::Relaxed)
-                    && t_ready.elapsed() >= INITIAL_SILENCE_LIMIT
+                if !saw_speech.load(Ordering::Relaxed) && t_ready.elapsed() >= INITIAL_SILENCE_LIMIT
                 {
                     silent_exit = true;
                     break;
@@ -279,7 +375,20 @@ pub fn run(
                 }
             }
         }
+        // Recheck the signal in case it raced the last control wait.
+        // stop() requests another device block. If nothing had arrived by
+        // release, close instead of accepting the first block after release.
+        if cancelled || (ready_at.is_none() && rx.try_recv().is_err()) {
+            drop(recorder);
+            notify(if cancelled {
+                Event::Cancelled
+            } else {
+                Event::NotReady
+            });
+            return Ok(());
+        }
         let stopped = recorder.stop()?;
+        timing!("capture_stop dropped_frames={}", stopped.dropped_frames);
         ensure!(stopped.is_complete(), "Incomplete audio capture");
         sink = stopped.sink;
     }
@@ -305,6 +414,9 @@ pub fn run(
         return Ok(());
     }
 
+    if let Some(reply) = pending {
+        reply.recv()??;
+    }
     let text = if let Some(stream) = stream {
         let out = Arc::into_inner(stream)
             .context("Audio still streaming")?
@@ -316,6 +428,7 @@ pub fn run(
             .transcribe_since(mark, captured.samples, Default::default())?
             .text
     };
+    timing!("asr_final");
     if text.trim().is_empty() {
         notify(Event::SilentExit);
         return Ok(());
@@ -374,17 +487,16 @@ pub fn probe() -> Result<()> {
     if std::env::args().any(|s| s == "--cancel") {
         tx.send(Action::Cancel)?;
     }
-    run(
-        &loaded.supervisor,
+    Capture::prepare(
+        &loaded,
         loaded.capabilities.native_streaming,
-        Input::Demo,
-        rx,
         Arc::new(move |ev| {
             if !matches!(ev, Event::Meter(_)) {
                 println!("{}ms {ev:?}", t.elapsed().as_millis());
             }
         }),
-    )
+    )?
+    .run(Input::Demo, rx)
 }
 
 /// CLI `--cycles`: 20 alternating cancel / finish streaming rounds (M68, M92).
@@ -399,15 +511,14 @@ pub fn cycles() -> Result<()> {
             std::thread::sleep(Duration::from_millis(if cancel { 360 } else { 1600 }));
             tx.send(if cancel { Action::Cancel } else { Action::Stop })
         });
-        run(
-            &loaded.supervisor,
+        Capture::prepare(
+            &loaded,
             true,
-            Input::Demo,
-            rx,
             Arc::new(move |ev| {
                 let _ = record.send(ev);
             }),
-        )?;
+        )?
+        .run(Input::Demo, rx)?;
         driver.join().unwrap()?;
         let events = events.try_iter().collect::<Vec<_>>();
         let count =

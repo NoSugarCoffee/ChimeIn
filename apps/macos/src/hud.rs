@@ -9,7 +9,7 @@
 use crate::theme::rgba_hex;
 use chimein_core::i18n::{Locale, Strings};
 use nsh_core::{
-    canvas::{CanvasTextBaseline, LineCap},
+    canvas::{CanvasTextAlign, CanvasTextBaseline, LineCap},
     desktop::{WindowAttributes, WindowKind, WindowLevel, WindowPosition},
     element::desktop::{displays, open_window, window},
     prelude::*,
@@ -48,6 +48,9 @@ const BAR_STEP: f32 = 5.6;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Phase {
     Listening,
+    Loading,
+    Missing,
+    NotReady,
     Finishing,
     Done,
     Cancelled,
@@ -67,6 +70,9 @@ impl Phase {
     pub fn notice(self, locale: Locale) -> Option<&'static str> {
         let s = Strings::new(locale);
         Some(match self {
+            Self::Loading => s.loading_model(),
+            Self::Missing => s.model_missing(),
+            Self::NotReady => s.mic_not_ready(),
             Self::Copied => s.copied(),
             Self::CopyFailed => s.copy_failed(),
             Self::Protected => s.protected_input(),
@@ -225,6 +231,7 @@ struct Band {
     caption: Caption,
     layout: Option<Overlay>,
     ready: bool,
+    painted: std::cell::Cell<bool>,
     revised: f32,
     old_offset: f32,
     width_from: f32,
@@ -248,6 +255,7 @@ impl Band {
             caption: Caption::default(),
             layout,
             ready: false,
+            painted: std::cell::Cell::new(false),
             revised: 0.0,
             old_offset: 0.0,
             width_from: LIVE_MIN,
@@ -384,6 +392,9 @@ impl Band {
         if alpha <= 0.0 || self.layout.is_none() {
             return Painter::new();
         }
+        if !self.painted.replace(true) {
+            timing!("hud_first_paint ready={}", self.ready);
+        }
         let p = Painter::new().translate(WIDTH * 0.5, HEIGHT * 0.5);
 
         if let Some(title) = self.phase.notice(self.locale) {
@@ -407,6 +418,23 @@ impl Band {
             .text_baseline(CanvasTextBaseline::Middle)
             .fill_color(text_col)
             .fill_text(title, -self.notice_width / 2.0, 0.0);
+        }
+
+        if self.phase == Phase::Listening && !self.ready && self.layout == Some(Overlay::Wave) {
+            return body(
+                p,
+                WAVE_WIDTH,
+                WAVE_HEIGHT,
+                WAVE_HEIGHT / 2.0,
+                self.dark,
+                false,
+                alpha,
+            )
+            .font(LABEL)
+            .text_align(CanvasTextAlign::Center)
+            .text_baseline(CanvasTextBaseline::Middle)
+            .fill_color(self.secondary_ink(alpha))
+            .fill_text(strings.preparing(), 0.0, 0.0);
         }
 
         let cancelling = self.phase == Phase::Cancelled;
@@ -801,6 +829,8 @@ mod tests {
     #[test]
     fn wave_renders_seven_bars_and_responds_to_audio() {
         let mut b = Band::new(false, false, Locale::En, Some(Overlay::Wave));
+        assert_eq!(texts(&b.paint(0.3).finish()), ["Preparing…"]);
+        b.ready = true;
         let quiet = b.paint(0.5).finish();
         let line_count = quiet
             .ops

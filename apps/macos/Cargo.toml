@@ -71,3 +71,6 @@ path = "src/bin/inline.rs"
 name = "native"
 path = "tests/native.rs"
 harness = false
+
+[dev-dependencies]
+handy-recorder = { version = "=0.1.2", features = ["test-backend"] }

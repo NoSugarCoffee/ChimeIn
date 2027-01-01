@@ -63,7 +63,9 @@ fn harness(policy: VadPolicy) -> Harness {
         policy,
         on_levels,
         on_audio,
-        ready_tx,
+        move || {
+            let _ = ready_tx.send(());
+        },
     );
     Harness {
         sink,
@@ -86,6 +88,7 @@ fn chunk(samples: &[f32], valid_frames: usize) -> AudioChunk<'_> {
 #[test]
 fn readiness_fires_once_on_the_first_chunk() {
     let mut h = harness(VadPolicy::Disabled);
+    h.sink.process_chunk(chunk(&[0.0; FRAME], 0));
     assert!(h.ready.try_recv().is_err());
 
     h.sink.process_chunk(chunk(&[0.0; FRAME], FRAME));
