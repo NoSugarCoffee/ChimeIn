@@ -1,18 +1,19 @@
 # Models and catalog
 
-Models lets a user inspect the five curated pinned local speech models (`Qwen3-ASR 0.6B`, `Qwen3-ASR 1.7B`, `SenseVoice Small`, `Parakeet TDT 0.6B v2`, and `Nemotron 3.5 Streaming 0.6B`) split into **On this Mac** (installed) and **Available to download** (not installed or corrupted), compare locally measured Quality, Speed and Size, confirm reuse of verified local HuggingFace cache weights, switch the active speech model, and verify cryptographic integrity via `--check-catalog`.
+Models unifies local speech models and text-model connections on one page: the five curated pinned local speech models (`Qwen3-ASR 0.6B`, `Qwen3-ASR 1.7B`, `SenseVoice Small`, `Parakeet TDT 0.6B v2`, and `Nemotron 3.5 Streaming 0.6B`) split into **Speech Models · On this Mac** (installed) and **Speech Models · Available to download** (not installed or corrupted) with locally measured Quality, Speed and Size bars, plus **Text Models · BYOK / Ollama** for managing local Ollama and cloud BYOK endpoints.
 
 ## Sub-features
 
-- `models-catalog-display` lists all five curated models split into `On this Mac` and `Available to download` even on an empty Mac. Compare Quality, Speed, Size, license, Live Preview support and scoped local Apple Silicon test results.
+- `models-catalog-display` lists all five curated models split into `Speech Models · On this Mac` and `Speech Models · Available to download` even on an empty Mac, alongside `Text Models · BYOK / Ollama`. Compare Quality, Speed, Size, license, Live Preview support and scoped local Apple Silicon test results.
 - `models-switch-active` switches the active speech engine across any installed catalog models and persists `selected_model_id`.
 - `models-cli-sha256` verifies exact byte length and SHA-256 digests of all five pinned GGUF models on disk via `--check-catalog`.
-- `models-acquisition` downloads, cancels, retries and removes only managed copies, moving verified models cleanly between `Available to download` and `On this Mac`.
+- `models-acquisition` downloads, cancels, retries and removes only managed copies, moving verified models cleanly between `Speech Models · Available to download` and `Speech Models · On this Mac`.
 
 ## How to get to it (user POV)
 
-- Choose `Models` in the left navigation rail. In Dictation, use `Download Speech Model` before the first installation or `Compare and Download Models…` at the end of `Speech model`. These open the catalog without starting a transfer.
-- Choose `Use Model` on a non-active model row under `On this Mac` to switch engines, `Download` under `Available to download` to acquire a model, or `Redownload` to refresh an installed copy. Only managed copies offer `Remove`.
+- Choose `Models` in the left navigation rail. In `Voice Input`, use `Download Speech Model` before the first installation or `Compare and Download Models…` at the end of `Speech model`. In `Smart Organization`, click `Add Text Model →`, `Switch Model →`, or inline `Configure`. These open Models without starting a transfer.
+- Choose `Use Model` on a non-active model row under `Speech Models · On this Mac` to switch engines, `Download` under `Speech Models · Available to download` to acquire a model, or `Redownload` to refresh an installed copy. Only managed copies offer `Remove`.
+- Under `Text Models · BYOK / Ollama`, click `Add Connection` or open `Manage…` on a saved row.
 - Run `ChimeIn --check-catalog` in a terminal to verify exact SHA-256 digests across all five curated models.
 
 ## Driving it with verify-chimein & cua-driver
@@ -22,7 +23,7 @@ Preconditions:
 - `verify-chimein.sh doctor "$RUN_DIR"` reports `DOCTOR OK`.
 - No dictation session is currently active.
 
-- **Open Models tab.** Click `AXButton (Models)` by its fresh `element_token`. Verify the two section headings (`On this Mac` and `Available to download`). Cached models (`Qwen3-ASR 0.6B` `850 MB · Apache-2.0`, `Nemotron 3.5 Streaming 0.6B` `751 MB · OpenMDW-1.1`) appear under `On this Mac` reporting `"Installed · Shared local cache"` (or `"Installed · Managed locally"`), while missing models (`Qwen3-ASR 1.7B` `2.19 GB · Apache-2.0`, `SenseVoice Small` `253 MB · FunASR License v1.1`, `Parakeet TDT 0.6B v2` `730 MB · CC-BY-4.0`) appear under `Available to download` with `Download`. Capture `$RUN_DIR/artifacts/models-and-catalog/models-initial.png`.
+- **Open Models tab.** Click `AXButton (Models)` by its fresh `element_token`. Verify the speech sections (`Speech Models · On this Mac` and `Speech Models · Available to download`) plus `Text Models · BYOK / Ollama` and `AXButton (Add Connection)`. Cached models (`Qwen3-ASR 0.6B` `850 MB · Apache-2.0`, `Nemotron 3.5 Streaming 0.6B` `751 MB · OpenMDW-1.1`) appear under `Speech Models · On this Mac` reporting `"Installed · Shared local cache"` (or `"Installed · Managed locally"`), while missing models (`Qwen3-ASR 1.7B` `2.19 GB · Apache-2.0`, `SenseVoice Small` `253 MB · FunASR License v1.1`, `Parakeet TDT 0.6B v2` `730 MB · CC-BY-4.0`) appear under `Speech Models · Available to download` with `Download`. Capture `$RUN_DIR/artifacts/models-and-catalog/models-initial.png`.
 - **Compare and acquire.** At 480×420, 560 and 700 pt in both languages and appearances, check that only Nemotron displays the `Live Preview` badge (no `No Live Preview` noise on non-streaming models), every row displays aligned visual Quality and Speed comparison bars plus iconized size (reflecting 20 mixed ZH–EN + 6 technical sentences for multilingual models and 12 English sentences for Parakeet), and narrow windows wrap and scroll without clipping. From a Qwen-only fixture, choose the comparison menu item. Verify no request before `Download`, `Cancel` during transfer and `Retry Download` on the affected row after failure. After successful verification the newly downloaded model appears under `On this Mac` while Qwen stays active until `Use Model`.
 - **Switch active model.** Click `AXButton (Use Model)` on a non-active installed row. Wait until `chimein.log` appends a new `chimein: loaded model=` line for the target model (~1–2 s on Metal) and re-read `get_window_state`. The target row now displays a checkmark and `AXStaticText (Active)` and the previous row displays `AXButton (Use Model)`. Capture `$RUN_DIR/artifacts/models-and-catalog/models-switched.png`.
 - **Cross-check on disk.** Read `"$RUN_DIR/data/preferences.json"` and confirm `"selected_model_id"` matches the newly active model (`qwen3-asr-0.6b`, `qwen3-asr-1.7b`, `sensevoice-small`, `parakeet-tdt-0.6b-v2`, or `nemotron-3.5-streaming-0.6b`).
