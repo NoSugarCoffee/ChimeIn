@@ -1,0 +1,45 @@
+assets/brand/chimein-mark-light.svg
+  s_35d133ec8ac24a::t_6ae28a1014f749 1
+assets/brand/chimein-mark-dark.svg
+  s_35d133ec8ac24a::t_6ae28a1014f749 1
+README.md
+  s_35d133ec8ac24a::t_6ae28a1014f749 4
+apps/macos/README.md
+  s_35d133ec8ac24a::t_6ae28a1014f749 11
+assets/brand/chimein-lockup-dark.svg
+  s_35d133ec8ac24a::t_6ae28a1014f749 3-7
+apps/macos/package.sh
+  s_35d133ec8ac24a::t_6ae28a1014f749 28
+docs/mac-v1-spec.md
+  s_35d133ec8ac24a::t_6ae28a1014f749 25,80,114,207
+AGENTS.md
+  s_35d133ec8ac24a::t_6ae28a1014f749 8
+docs/mac-v1-tech-spec.md
+  s_35d133ec8ac24a::t_6ae28a1014f749 18,183
+apps/macos/tests/native.rs
+  s_35d133ec8ac24a::t_6ae28a1014f749 3,12,152-197
+assets/brand/chimein-lockup-light.svg
+  s_35d133ec8ac24a::t_6ae28a1014f749 3-7
+DESIGN.md
+  s_35d133ec8ac24a::t_6ae28a1014f749 22,27,29,32-45
+assets/brand/chimein-mark-mono.svg
+  s_35d133ec8ac24a::t_6ae28a1014f749 1
+apps/macos/generate-icons.sh
+  s_35d133ec8ac24a::t_6ae28a1014f749 1-21
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "12d05d1f67df501630d4419a3dcbd6a5b804eb88",
+  "prompts": {},
+  "sessions": {
+    "s_35d133ec8ac24a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2cf42-a6b0-7243-a1aa-8f9e972e2b99",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "NoSugarCoffee <25247325+NoSugarCoffee@users.noreply.github.com>"
+    }
+  }
+}
