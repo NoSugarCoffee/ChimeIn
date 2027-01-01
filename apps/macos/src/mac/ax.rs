@@ -331,7 +331,7 @@ impl Host for Editor {
 
 #[derive(Default)]
 pub struct Changes {
-    pub invalid: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    pub invalid: std::sync::Arc<std::sync::OnceLock<&'static str>>,
     pub composing: Cell<bool>,
 }
 pub struct Watch {
@@ -359,9 +359,7 @@ unsafe extern "C-unwind" fn changed(
             )
         })
     {
-        state
-            .invalid
-            .store(true, std::sync::atomic::Ordering::Relaxed)
+        let _ = state.invalid.set("ax-change");
     }
 }
 impl Watch {
