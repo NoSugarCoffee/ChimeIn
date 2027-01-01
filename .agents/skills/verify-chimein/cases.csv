@@ -4,8 +4,8 @@ U002,window-navigation,M88,Ready,Open Privacy then press the left Dictation butt
 U003,window-navigation,M88,Ready,Press Writing on the left rail,"Show Smart Organization, connections and Add Connection"
 U004,dict-empty-state,M117,Ready,Press Dictionary on the left rail,"Show Personal terms, Add Term and UTF-8 guidance"
 U005,models-catalog-display,M55,Ready,Press Models on the left rail,"Qwen 850 MB Apache-2.0 and Nemotron 751 MB NVIDIA Open Model, correct origins, Live Preview only for Nemotron, 33 vs 14 of 39 English words scoped to the two-speaker 20-sentence test"
-U006,window-navigation,M88,Ready,Press Privacy on the left rail without using the footer,"Audio stays on this Mac, Recheck Permissions and Clear Drafts appear"
-U007,privacy-audio-local-banner,M88,Ready,From each other page press Privacy and Cloud Consent,Privacy becomes selected with microphone and Accessibility rows
+U006,window-navigation,M88,Ready,Press Privacy on the left rail,"Audio stays on this Mac and Recheck Permissions appear, with no Temporary content group or Clear Drafts button"
+U007,privacy-audio-local-banner,M88,Ready,From each other page use the Privacy rail button,Privacy becomes selected with microphone and Accessibility rows and no duplicate footer link
 U008,dictation-model-switch,M88,Ready,With Qwen active choose Nemotron from Speech model,"Wait for new Nemotron loaded line and Ready, verify selected_model_id and Live remains off"
 U009,dictation-model-switch,M88,Ready,"Choose Nemotron from Speech model, wait for Ready, then choose Qwen","New Qwen load, Qwen ID on disk and Live off"
 U010,dictation-model-switch,M109,Batch,With only Qwen installed verify Nemotron is absent from Speech model then choose Compare and Download Models…,"Models opens, missing status, Qwen still selected and zero downloads"
@@ -123,7 +123,7 @@ U121,window-close-hide-reopen,M114,Ready,Close Settings then choose Open ChimeIn
 U122,window-close-hide-reopen,M114,Ready,With status menu open use Command+comma,"Settings gains focus, no duplicate window"
 U123,window-close-hide-reopen,M60,Dual,Start another recording then select Quit ChimeIn,"App and owned worker exit, scratch and slots absent after relaunch"
 U124,window-close-hide-reopen,M60,Dual,With status menu open press Command+Q then relaunch,"Same purge and exit as explicit Quit, sentinel intact"
-U125,writing-toggles,M115,Writing,Turn on Smart Organization without a connection,"Organize on this Mac, On and only smart_organization true after relaunch"
+U125,writing-toggles,M115,Writing,Turn on Smart Organization without a connection,"Organize on this Mac in Dictation, switch on and only smart_organization true after relaunch"
 U126,writing-toggles,M115,Writing,Turn Smart Organization on then turn it off,Off and smart_organization false after relaunch
 U127,writing-toggles,M115,Writing,Turn on English Proofreading,On and only english_proofread true after relaunch
 U128,writing-toggles,M115,Writing,Enable English Proofreading then turn it off,Off and english_proofread false after relaunch
@@ -209,9 +209,9 @@ U207,privacy-consent-grant-revoke,M118,Ready,Click Revoke All twice without gran
 U208,privacy-permissions-recheck,M112,Grants,Click Open Settings in microphone row,Microphone privacy pane opens without starting recording
 U209,privacy-permissions-recheck,M112,Grants,Click Open Accessibility in Accessibility row,Accessibility pane opens without changing any grant
 U210,privacy-permissions-recheck,M112,Grants,"Compare rows to guest grants, change one in guest then click Recheck Permissions","Both states match new grants, fresh guidance and no prompt or automatic recording"
-U211,privacy-clear-drafts,M111,Ready,Press Clear Drafts then inspect Dictation and menu,"Empty slots remain empty, no errors"
-U212,privacy-clear-drafts,M111,Dual,With changed success and failure press Clear Drafts,"Both cards empty, no original or menu recovery, clipboard unchanged"
-U213,privacy-audio-local-banner,M88,Ready,"Narrow Settings, scroll Privacy from Audio and dictionary to bottom",Audio stays on this Mac readable and Clear Drafts reachable
+U211,privacy-clear-drafts,M111,Ready,Visit Privacy then return to Dictation and inspect the menu,"Empty slots remain empty, no errors"
+U212,privacy-clear-drafts,M111,Dual,With changed success and failure lock the guest then unlock,"Both cards empty, no original or menu recovery, clipboard unchanged"
+U213,privacy-audio-local-banner,M88,Ready,"Narrow Settings, scroll Privacy from Audio and dictionary to bottom",Audio stays on this Mac readable and Recheck Permissions reachable inside System permissions
 U214,window-practice,M114,Pad,Paste 30 numbered scratch lines and scroll to last,"Line 30 editable, first line intact"
 U215,privacy-permissions-recheck,M112,Grants,On first Start grant microphone then wait before starting again,"No automatic capture, second attempt listens"
 U216,privacy-permissions-recheck,M112,Grants,On first Start deny microphone then play sample,"Denied shown, no recording, bundled transcript still available"
@@ -225,7 +225,7 @@ N005,window-language,M88,Ready,Choose current language twice,"No preference drif
 N006,window-language,M88,Ready,"Close Settings, switch language and reopen Settings","Current page retained and relocalized, no blank panel"
 N007,window-language,M88,Ready,Block preferences.json.tmp as in language recipe and change locale,"Save error, old locale and checkmark retained, retry succeeds after removing blocker"
 N008,window-language,M88,Playing,"Choose Simplified Chinese during playback, then switch to English after completion","HUD and menu update, result appears once with same transcript"
-N009,window-version,M88,Ready,Resize Settings to 700 and 560 pt in both locales and Tab through the controls,One static v-prefixed full app version matching C008 beside the privacy link with no milestone or build number and no tab stop. All five rail labels fit
+N009,window-version,M88,Ready,Resize Settings to 700 and 560 pt in both locales and Tab through the controls,One static v-prefixed full app version matching C008 alone in the footer with no milestone or build number and no tab stop. All five rail labels fit
 N010,privacy-permissions-recheck,M112,Grants,Press Recheck Permissions without changing granted permissions,"Just checked and both granted, identical JSON, no prompts"
 N011,privacy-permissions-recheck,M112,Grants,"Press Recheck Permissions twice two seconds apart, inspect at seven and nine seconds","Count 2 survives first expiry, latest notice clears, access rows remain"
 N012,privacy-permissions-recheck,M112,Grants,Focus Recheck Permissions with Tab then press Space in each locale,"Focus visible, localized check feedback appears exactly once"
@@ -297,7 +297,7 @@ R051,window-cross-app-and-inline,M78,Inline,Change active input client during ma
 R052,window-cross-app-and-inline,M78,Inline,Press Esc on active marked range,"Own mark cancelled, Esc consumed and neighbors intact"
 R053,window-cross-app-and-inline,M78,Inline,Type X over active composition then repeat committing input source,"Lease invalidated, X handled by editor, no delayed replacement"
 R054,window-cross-app-and-inline,M78,Inline,Disconnect helper mid-composition then repeat with mismatched peer fixture,No duplicate or cross-process delivery and no stale lease accepted
-R055,writing-toggles,M115,Remote,"Inspect Writing tools with tools off, organizer only, local and granted cloud fixtures, then revoke","Off, Organize on this Mac, Local, Cloud and corresponding fallback lines match enabled tools"
+R055,writing-toggles,M115,Remote,"Inspect Writing tools in Dictation with tools off, organizer only, local and granted cloud fixtures, then revoke","Off, Organize on this Mac, Local, Cloud and corresponding fallback lines match enabled tools"
 R056,writing-toggles,M115,Voice,Disable all writing and clear dictionary then dictate the reference,"Output exactly equals raw transcript, no request"
 R057,writing-local-fallback,M115,Voice,"Enable Smart Organization with no connection and dictate correction, list, names and negation fixtures","Corrected time and numbered tasks, names remain prose, negation retained, no network"
 R058,writing-toggles,M115,Remote,Authorize only proofreading and dictate the English fixture,"Only English corrected, names and numbers unchanged, original recoverable"
@@ -325,12 +325,12 @@ C007,window-cross-app-and-inline,M114,Probe,Run verify-inline,Exit 0 and IMKServ
 C008,window-version,M88,Probe,Run cli --version,"ChimeIn followed by the exact apps/macos/Cargo.toml package version including any prerelease suffix"
 N024,window-navigation,M88,Ready,From Writing press Dictation in the rail,"Dictation selected, saved switches unchanged, actual writing route visible"
 N025,window-navigation,M88,Ready,From Models press Dictation in the rail,"Dictation selected, engine and preference unchanged"
-N026,window-navigation,M88,Ready,Inspect left rail at 480 and 700 pt and activate each label,"Dictation, Writing, Dictionary, Models, Privacy in order, one selected and footer remains reachable"
+N026,window-navigation,M88,Ready,Inspect left rail at 480 and 700 pt and activate each label,"Dictation, Writing, Dictionary, Models, Privacy in order, one selected and version visible"
 N027,models-acquisition,M107,Missing,Choose Compare and Download Models… from Speech model without a usable model,Models opens with Download controls and no automatic transfer
 N028,models-acquisition,M107,Missing,Install only Nemotron in a fresh guest with Qwen selected and relaunch window-only. Click Choose Speech Model,"Models opens, installed Nemotron offers Use Model without transfer"
 N029,models-acquisition,M107,Missing,"Start first download, navigate to Dictation and press View Download","Returns to the same transfer and progress, no second request"
 N030,models-switch-active,M86,Ready,"While loading another engine attempt Speech model, Live Preview and Use Model","All three disabled until load settles, no second selection"
-N031,dictation-sample-wave,M91,Remote,Enable all tools and authorize A. Replay Try Sample in Settings then Practice with Cedar alias Lisa,"Cedar in final each time, no key use, HTTP hits, microphone or external insert, the local rule example stays in Writing"
+N031,dictation-sample-wave,M91,Remote,Enable all tools and authorize A. Replay Try Sample in Settings then Practice with Cedar alias Lisa,"Cedar in final each time, no key use, HTTP hits, microphone or external insert, no organizer example in Writing"
 N032,models-acquisition,M84,Managed,Inspect managed row then Redownload and inspect Remove during transfer,"Installed · Managed locally before transfer, Cancel replaces Redownload, Remove disabled until settled"
 N033,dictation-sample-wave,M54,Fault,Play a guest sample from a disposable test bundle missing sample.wav,"Sample failed and retry guidance, no false microphone warning"
 N034,privacy-permissions-recheck,M112,Grants,"With and without a binding, inspect Dictation before and after granting guest Accessibility","Guidance distinguishes missing shortcut, missing AX, both and ready, no capture"

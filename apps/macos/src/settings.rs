@@ -9,9 +9,14 @@ const CONTROL: Points = px(13.);
 const NOTE: Points = px(12.);
 const RADIUS: Points = px(7.);
 const HEIGHT: Points = px(28.);
+const DISABLED_SWITCH_OPACITY: f32 = 0.66;
 
 pub fn label(p: Palette, value: impl IntoReactive<SharedString>) -> Text {
     text(value).text_size(BODY).text_color(rgb(p.text_primary))
+}
+
+pub fn row_title(p: Palette, title: &'static str) -> Text {
+    label(p, title).font_weight(FontWeight::SEMIBOLD)
 }
 
 pub fn note(p: Palette, value: impl IntoReactive<SharedString>) -> Text {
@@ -45,9 +50,23 @@ pub fn page(p: Palette, title: &'static str, action: impl IntoElement) -> View {
 }
 
 pub fn group(p: Palette, title: impl IntoReactive<SharedString>, rows: impl IntoElement) -> View {
+    group_with_action(p, title, view(), rows)
+}
+
+pub fn group_with_action(
+    p: Palette,
+    title: impl IntoReactive<SharedString>,
+    action: impl IntoElement,
+    rows: impl IntoElement,
+) -> View {
     view()
         .gap(px(6.))
-        .child(note(p, title).font_weight(FontWeight::SEMIBOLD))
+        .child(
+            actions()
+                .justify_between()
+                .child(note(p, title).font_weight(FontWeight::SEMIBOLD))
+                .child(action),
+        )
         .child(rows)
 }
 
@@ -184,12 +203,14 @@ pub fn toggle(
     press: impl Fn() + 'static,
 ) -> impl IntoElement {
     let track = format!(
-        "w-9 h-5 p-0.5 rounded-full bg-[#{:06x}] checked:bg-[#{:06x}] hover:opacity-90 active:opacity-75",
-        p.text_secondary, p.accent_primary
+        "w-9 h-5 p-px rounded-full border bg-[#{:06x}] border-[#{:06x}] \
+         checked:bg-[#{:06x}] checked:border-[#{:06x}] disabled:border-[#{:06x}]",
+        p.switch_off, p.switch_edge, p.accent_primary, p.accent_primary, p.switch_disabled_edge
     );
     let thumb = format!(
-        "size-4 rounded-full bg-[#{:06x}] checked:translate-x-4",
-        p.surface_card
+        "size-4 rounded-full border bg-[#{:06x}] border-[#{:06x}] \
+         checked:border-[#{:06x}] checked:translate-x-4 disabled:border-[#{:06x}]",
+        p.surface_card, p.switch_thumb_edge, p.surface_card, p.switch_disabled_edge
     );
     switch()
         .checked(checked)
@@ -201,7 +222,9 @@ pub fn toggle(
         .border_1()
         .border_color(rgb(p.surface_card))
         .focus_visible(|st| st.border_color(rgb(p.accent_primary)))
-        .disabled_style(|st| st.opacity(0.45))
+        .hover(|st| st.border_color(rgb(p.switch_edge)))
+        .active(|st| st.opacity(0.92))
+        .disabled_style(|st| st.opacity(DISABLED_SWITCH_OPACITY))
         .track_class(SharedString::from(track))
         .thumb_class(SharedString::from(thumb))
 }
@@ -384,4 +407,28 @@ pub fn local(p: Palette, s: Strings) -> View {
         .gap_1()
         .child(icon(p.status_local, "M2 3h12v9H2zM6 14h4"))
         .child(value(p, s.pick("在本机处理", "On this Mac")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn switch_boundaries_keep_non_text_contrast_in_both_appearances() {
+        for p in [Palette::light(), Palette::dark()] {
+            let panel = rgb(p.surface_card).to_hsla();
+            let disabled = |color| panel.blend(rgb(color).opacity(DISABLED_SWITCH_OPACITY).into());
+            let off = rgb(p.switch_off).to_hsla();
+            let off_thumb = rgb(p.switch_thumb_edge).to_hsla();
+            assert!(panel.contrast_ratio(rgb(p.switch_edge).into()) >= 3.0);
+            assert!(off.contrast_ratio(off_thumb) >= 3.0);
+            assert!(panel.contrast_ratio(rgb(p.accent_primary).into()) >= 3.0);
+            assert!(panel.contrast_ratio(disabled(p.accent_primary)) >= 3.0);
+            let edge = disabled(p.switch_disabled_edge);
+            assert!(panel.contrast_ratio(edge) >= 3.0);
+            // The dark thumb contrasts directly with the track; the light one uses its rim.
+            let track = disabled(p.switch_off);
+            assert!(track.contrast_ratio(panel).max(track.contrast_ratio(edge)) >= 3.0);
+        }
+    }
 }

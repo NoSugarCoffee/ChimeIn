@@ -94,7 +94,7 @@ Use the system sans family with PingFang SC for Chinese. Keep four sizes across 
 | Role | Points | Weight |
 |---|---:|---|
 | Page title | 20 | Bold |
-| Row label, body, transcript | 14 | Regular; semibold for the app name |
+| Row label, body, transcript | 14 | Regular; semibold for model names and the app name |
 | Control, current value, shortcut | 13 | Regular; semibold for the primary action and selected options |
 | Group title, navigation, explanation, footer | 12 | Semibold for titles and navigation; regular for explanations and footer |
 
@@ -138,15 +138,15 @@ Never steals keyboard focus (`NSWindow` non-activating panel on macOS). Displays
 
 ### 6.2 macOS settings
 
-The ChimeIn mark and five labeled SVG destinations stay visible beside the current page. Start each page with its title on the left and at most one primary action on the right. Place small group headings outside panels. Rows have a left label and optional explanation with the value or control aligned right. Use an SVG chevron for a row that opens another page. Keep the version in the footer and link to Privacy from the other four pages.
+The ChimeIn mark and five labeled SVG destinations stay visible beside the current page. Start each page with its title on the left and at most one primary action on the right. Place small group headings outside panels. Rows have a left label and optional explanation with the value or control aligned right. Use an SVG chevron for a row that opens another page. The footer shows only the app version. Use the rail for Privacy.
 
-Use blue for the primary action, selected navigation, enabled switches, links and keyboard focus. Use neutral secondary ink for status, metadata and values, amber for action needed, red for errors and destructive actions, and teal only for the local-processing mark. Show the active connection and model with a check and label. Use NSH switches, popup selectors with paired chevrons, and menus. Tab traverses enabled controls; Space or Return activates, arrows navigate choices and Escape dismisses.
+Use blue for the primary action, selected navigation, on switches, links and keyboard focus. Use neutral secondary ink for status, metadata and values, amber for action needed, red for errors and destructive actions, and teal only for the local-processing mark. Use neutral gray switch tracks when off and reduced opacity when disabled. Keep the track outline and thumb distinguishable at 3:1 or better in both appearances. Show the active connection and model with a check and label. Use NSH switches, popup selectors with paired chevrons, and menus. Tab traverses enabled controls; Space or Return activates, arrows navigate choices and Escape dismisses.
 
 - **Dictation:** Start or finish dictation from the header. Show results, original text and recoverable drafts only when available. Give each shortcut a keycap row. List the system default and devices under Microphone. List installed speech models only, then a catalog link. Follow with Live Preview and a row opening Writing. Keep Try Sample and Practice together in setup and Help, outside the status menu and navigation rail.
-- **Writing:** Group organization, English proofreading, translation and its language selector. Show the effective route and one row per connection, with selection, editing, testing and deletion in Manage. Keys live in Keychain; saving a key sends nothing.
+- **Writing:** Group organization, English proofreading, translation and its language selector. Keep the effective route in Dictation. Show one row per connection, with selection, editing, testing and deletion in Manage. Keys live in Keychain; saving a key sends nothing.
 - **Dictionary:** Separate built-in and personal terms. Preview imports before committing new entries; show aliases and removal on each saved row.
-- **Models:** Give each model a group with use case, size, license, preview support, scoped test result and installation status. Keep activation and file operations in consistent positions. Distinguish progress, verification, cancellation, failure and retry.
-- **Privacy:** Separate local processing, per-feature cloud text consent, system access and temporary content. Consent defaults off and binds to the active destination. Disable switches and explain why when no cloud connection is selected. Keep both system links visually equivalent.
+- **Models:** Start each panel with the model name at row-label size. Combine use case, size, license, preview support and scoped test result in that row. Put installation status and file actions below. Keep activation and file operations in consistent positions. Distinguish progress, verification, cancellation, failure and retry.
+- **Privacy:** Separate local processing, per-feature cloud text consent and system access. Place Recheck Permissions beside the System permissions heading. Consent defaults off and binds to the active destination. Disable switches and explain why when no cloud connection is selected. Keep both system links visually equivalent.
 
 ---
 

@@ -212,52 +212,50 @@ impl Panel {
                         .is_some_and(|t| t.id != id || t.cancelling)
                 }),
             );
-        group(
-            pal,
-            title,
-            panel(pal)
-                .child(row(
-                    detail(pal, summary, details),
-                    view()
-                        .child(when(in_use, move || current(pal, s)))
-                        .child(when(
-                            move || availability().installed() && !in_use(),
-                            move || {
-                                action(
-                                    pal,
-                                    Secondary,
-                                    move || {
-                                        if matches!(failure(), Some(Failure::Load | Failure::Save))
-                                        {
-                                            s.pick("重试载入", "Retry Load")
-                                        } else {
-                                            s.pick("切换使用", "Use Model")
-                                        }
-                                    },
-                                    move || send(Message::SwitchModel(id.into())),
-                                )
-                                .disabled(move || {
-                                    self.active.get() || self.loading.get() || transfer().is_some()
-                                })
-                            },
-                        )),
-                ))
-                .child(divider(pal))
-                .child(row(value(pal, comparison(model, s)), view()))
-                .child(divider(pal))
-                .child(row(
-                    value(pal, status).text_color(move || {
-                        rgb(
-                            if failure().is_some() || availability() == Availability::Corrupt {
-                                pal.status_error
-                            } else {
-                                pal.text_secondary
-                            },
-                        )
-                    }),
-                    controls,
-                )),
-        )
+        panel(pal)
+            .child(row(
+                view()
+                    .gap_1()
+                    .child(row_title(pal, title))
+                    .child(note(pal, summary))
+                    .child(note(pal, details))
+                    .child(note(pal, comparison(model, s))),
+                view()
+                    .child(when(in_use, move || current(pal, s)))
+                    .child(when(
+                        move || availability().installed() && !in_use(),
+                        move || {
+                            action(
+                                pal,
+                                Secondary,
+                                move || {
+                                    if matches!(failure(), Some(Failure::Load | Failure::Save)) {
+                                        s.pick("重试载入", "Retry Load")
+                                    } else {
+                                        s.pick("切换使用", "Use Model")
+                                    }
+                                },
+                                move || send(Message::SwitchModel(id.into())),
+                            )
+                            .disabled(move || {
+                                self.active.get() || self.loading.get() || transfer().is_some()
+                            })
+                        },
+                    )),
+            ))
+            .child(divider(pal))
+            .child(row(
+                value(pal, status).text_color(move || {
+                    rgb(
+                        if failure().is_some() || availability() == Availability::Corrupt {
+                            pal.status_error
+                        } else {
+                            pal.text_secondary
+                        },
+                    )
+                }),
+                controls,
+            ))
     }
 }
 

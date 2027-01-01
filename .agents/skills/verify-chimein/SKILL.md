@@ -87,7 +87,7 @@ Drive the live GUI through `cua-driver` using accessibility element tokens (`ele
    - Writing tab: `Add Connection`, `Smart Organization` / `English Proofreading` / `Translate on request` switches, `Translate to` menu (English / Simplified Chinese / Japanese), `Manage…` (AX name `Manage connection: <name>`) with `Use` or `Stop Using`, `Edit…`, `Test` and `Delete`
    - Dictionary tab: `Add Term`, per-entry `Remove`, `Developer terms` switch, `Import…`, `Previous` / `Next`, `Cancel` and `Import new terms`
    - Models tab: `Use Model` or a noninteractive `Active` checkmark, `Download` / `Redownload` / `Retry Download` / `Cancel` / `Retry Load`, managed-only `Remove`
-   - Privacy tab: `Revoke All`, three consent switches, `Recheck Permissions`, `Clear Drafts`, `Open Settings`, `Open Accessibility`
+   - Privacy tab: `Revoke All`, three consent switches, `Recheck Permissions` under System permissions, `Open Settings`, `Open Accessibility`
    - Read switches as `AXCheckBox` (`AXSwitch`, value 0/1), selection menus as `AXComboBox`. Use the rail to return to Dictation.
    - Menu bar status item: `AXMenuBarItem [help="ChimeIn"]`. Verify [live language switching](./features/window-and-menubar.md) under `语言 / Language` with both languages and Follow System.
 4. Shortcut buttons under Dictation start with `Hold to speak:` and `Toggle dictation:`. Capture and clear them [inline](./features/dictation-and-hud.md) in the main window. Native AppKit windows (`Add Term`, `Add Connection`, `Practice`, `Cross-App Setup`) open as separate windows under the same `$PID`. Discover their `window_id` with `cua-driver call list_windows "{\"pid\":$PID,\"session\":\"$SESSION\"}"`, then fill fields and click `Add` / `Save` / `Cancel` via `element_token`.

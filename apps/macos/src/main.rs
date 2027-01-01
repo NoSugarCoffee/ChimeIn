@@ -235,7 +235,6 @@ enum Message {
     DeleteManagedModel(String),
     RecheckPermissions,
     ExpirePermissionCheck(u64),
-    PurgeAllDrafts,
     SelectTab(NavTab),
     SetLanguage(Option<Locale>),
     ShowMainWindow,
@@ -718,12 +717,6 @@ fn surface() -> impl IntoElement {
                 Message::ExpirePermissionCheck(generation) => {
                     check.update(|state| state.expire(generation));
                 }
-                Message::PurgeAllDrafts => {
-                    recovery.purge_all();
-                    pending_original = None;
-                    sync_recovery_signals(&recovery, status.get_untracked().render(s), running);
-                }
-
                 Message::ToggleSmartOrg => {
                     prefs.writing.smart_organization = !prefs.writing.smart_organization;
                     if let Some(p) = &prefs_path {
@@ -1982,26 +1975,13 @@ fn surface() -> impl IntoElement {
                 .map(|(id, name)| SelectItem::new(id, name))
                 .to_vec(),
         );
-        let example = move || {
-            let input = s.pick("呃，明天开会。", "Um, I agree.");
-            let description = s.pick(
-                "去口癖、处理改口和列表。",
-                "Clean up fillers, corrections and lists.",
-            );
-            let sample = if writing.get().smart_organization {
-                chimein_core::writing::LocalRuleOrganizer::organize(input)
-            } else {
-                input.to_owned()
-            };
-            if s.is_zh() {
-                format!("{description}本机示例：「{sample}」")
-            } else {
-                format!("{description} Local example: “{sample}”")
-            }
-        };
+        let organization = s.pick(
+            "去口癖、处理改口和列表。",
+            "Clean up fillers, corrections and lists.",
+        );
         let tools = panel(pal)
             .child(row(
-                detail(pal, s.smart_org_label(), example),
+                detail(pal, s.smart_org_label(), organization),
                 toggle(
                     pal,
                     s.smart_org_label(),
@@ -2086,7 +2066,6 @@ fn surface() -> impl IntoElement {
                 }),
             )
             .child(group(pal, s.pick("写作工具", "Writing tools"), tools))
-            .child(value(pal, move || writing_route(s)))
             .child(group(pal, s.connections_heading(), connections))
             .child(when(
                 move || !test_status.get().render(s).is_empty(),
@@ -2253,69 +2232,36 @@ fn surface() -> impl IntoElement {
                         .pb_2()
                 },
             ));
-        let retention = s.pick(
-            "失败草稿在内存中保留 5 分钟，最近结果保留 60 秒。锁屏或退出时立即清空。",
-            "Memory only: failed drafts for 5 minutes, results for 60 seconds. Lock or quit to clear both.",
+        let recheck = action(
+            pal,
+            Secondary,
+            s.pick("重新检查权限", "Recheck Permissions"),
+            || send(Message::RecheckPermissions),
         );
-        let drafts = panel(pal).child(row(
-            note(pal, retention),
-            action(
-                pal,
-                Danger,
-                s.pick("立即清空草稿", "Clear Drafts"),
-                || send(Message::PurgeAllDrafts),
-            ),
-        ));
         scroll().flex_1().child(
-            page(
-                pal,
-                s.privacy_tab(),
-                action(
+            page(pal, s.privacy_tab(), view())
+                .child(group(
                     pal,
-                    Secondary,
-                    s.pick("重新检查权限", "Recheck Permissions"),
-                    || send(Message::RecheckPermissions),
-                ),
-            )
-            .child(group(
-                pal,
-                s.pick("音频与词典", "Audio and dictionary"),
-                processing,
-            ))
-            .child(group(
-                pal,
-                s.pick(
-                    "云端文字授权 · 默认关闭",
-                    "Cloud text consent · Off by default",
-                ),
-                cloud,
-            ))
-            .child(group(pal, s.pick("系统权限", "System permissions"), access))
-            .child(group(pal, s.pick("临时内容", "Temporary content"), drafts)),
+                    s.pick("音频与词典", "Audio and dictionary"),
+                    processing,
+                ))
+                .child(group(
+                    pal,
+                    s.pick(
+                        "云端文字授权 · 默认关闭",
+                        "Cloud text consent · Off by default",
+                    ),
+                    cloud,
+                ))
+                .child(group_with_action(
+                    pal,
+                    s.pick("系统权限", "System permissions"),
+                    recheck,
+                    access,
+                )),
         )
     };
 
-    let footer = dynamic(move || {
-        let (_, s) = ui.get();
-        view()
-            .flex_row()
-            .items_center()
-            .justify_between()
-            .child(settings::note(pal, concat!("v", env!("CARGO_PKG_VERSION"))))
-            .child(when(
-                move || tab.get() != NavTab::Privacy,
-                move || {
-                    settings::action(
-                        pal,
-                        settings::Link,
-                        s.pick("隐私与云端授权", "Privacy and Cloud Consent"),
-                        || send(Message::SelectTab(NavTab::Privacy)),
-                    )
-                    .bg(rgb(pal.surface_canvas))
-                    .border_color(rgb(pal.surface_canvas))
-                },
-            ))
-    });
     view()
         .flex_1()
         .bg(rgb(pal.surface_canvas))
@@ -2357,7 +2303,7 @@ fn surface() -> impl IntoElement {
                     move || tab.get() == NavTab::Privacy,
                     move || dynamic(make_privacy_view),
                 ))
-                .child(footer),
+                .child(settings::note(pal, concat!("v", env!("CARGO_PKG_VERSION")))),
         )
 }
 

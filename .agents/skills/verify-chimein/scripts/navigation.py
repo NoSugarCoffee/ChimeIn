@@ -14,7 +14,6 @@ ROUTE = [
     ("U005", "Models", "Use Model"),
     ("U006", "Privacy", "Recheck Permissions"),
     ("U002", "Dictation", "Start Dictation"),
-    ("U007", "Privacy and Cloud Consent", "Clear Drafts"),
 ]
 
 

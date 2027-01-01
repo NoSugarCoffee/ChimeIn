@@ -63,6 +63,7 @@ def main():
         assert 'AXStaticText = "Ready"' in home
         version = verify("cli", run, "--version").strip().removeprefix("ChimeIn ")
         assert home.count(f'AXStaticText = "v{version}"') == 1
+        assert "Privacy and Cloud Consent" not in home
         assert "Milestone" not in home
         assert "AXButton (Writing tools Off" in home and "Sample transcript" not in home
         assert home.index("Hold to speak:") < home.index("Toggle dictation:") < home.index("(Microphone)")
@@ -75,7 +76,8 @@ def main():
         assert not any(initial["privacy_consent"].values())
         assert not any(v for v in initial["writing"].values() if isinstance(v, bool))
         press("Writing tools")
-        wait_for("Smart Organization")
+        writing = wait_for("Smart Organization")["tree_markdown"]
+        assert "Local example" not in writing and "Dictionary still applies" not in writing
         press("Dictation)")
         wait_for("Try Sample")
         press("Models)")
@@ -85,7 +87,9 @@ def main():
         press("Dictionary)")
         wait_for("Add Term")
         press("Privacy)")
-        wait_for("Recheck Permissions")
+        privacy = wait_for("Recheck Permissions")["tree_markdown"]
+        assert privacy.index("System permissions") < privacy.index("Recheck Permissions")
+        assert "Temporary content" not in privacy and "Clear Drafts" not in privacy
         press("Dictation)")
         press("Try Sample)")
         result = wait_for("Sample transcript (60 s)", 30)["tree_markdown"]

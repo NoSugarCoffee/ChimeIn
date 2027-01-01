@@ -22,10 +22,10 @@ Start from the repository root. Set `VERIFY=.agents/skills/verify-chimein` and `
 | Pad | agent | Ready, enable Live Preview and open Practice from setup or Dictation Help. Enter AABB with caret after AA. For interruptions click its Try Sample and wait for marked text | Cancel playback and close Practice |
 | Writing | agent | Ready, open Writing with no profiles. For Add use the Local URL, name A, model cedar-1, Local Ollama and blank Key unless overridden | Delete guest test rows |
 | Dictionary | agent | Ready, open empty Dictionary. Unless cancelled confirm each new pair with Add | Remove only added entries |
-| Changed | agent | Ready, record baseline sample. Add preferred Cedar alias Lisa and replay. Require Cedar instead of Lisa and visible original before proceeding | Remove Cedar and clear drafts |
+| Changed | agent | Ready, record baseline sample. Add preferred Cedar alias Lisa and replay. Require Cedar instead of Lisa and visible original before proceeding | Remove Cedar and dismiss test results |
 | Recorder | human | Ready on an idle guest. Select the keycap beside Hold to speak or Toggle dictation for each attempt. For a saved pair use Left Shift and Option+D respectively. Verify key presses and releases without starting dictation | Cancel editing, clear both in guest |
 | Voice | human | Ready on dedicated guest with tester-approved access and physical input. Configure Left Shift Hold and Option+D Toggle. Focus scratch A with caret between AA and BB unless specified | Cancel, clear bindings, discard guest buffers |
-| Dual | human | Voice, interrupt one hold by switching to empty chat B before completion, verify failed A. Obtain distinct success C by sample within 60 seconds of inspection. For changed result use Changed. For uncertainty use N019 | Clear Drafts and discard both test chats |
+| Dual | human | Voice, interrupt one hold by switching to empty chat B before completion, verify failed A. Obtain distinct success C by sample within 60 seconds of inspection. For changed result use Changed. For uncertainty use N019 | Dismiss both test results and discard both test chats |
 | Devices | human | Voice with two distinguishable test inputs, then guest device simulator supporting removal or stalled frames | Stop input and revert guest devices |
 | Grants | human | Fresh guest snapshot per state. Record OS microphone and Accessibility grants independently. Only tester grants or denies the specified access | Close System Settings and revert guest |
 | Guest | human | Ready on disposable test machine with dedicated OS settings, disposable Keychain and synthetic profiles only | Remove fixture rows, close dialogs, roll back snapshot |
@@ -44,7 +44,7 @@ Start from the repository root. Set `VERIFY=.agents/skills/verify-chimein` and `
 
 In a separate Ready run, `python3 apps/macos/tests/first_dictation.py` also exercises the first sample and both Back controls. Never infer microphone, network or clipboard proof from that smoke.
 
-With Ready showing Dictation, run `python3 "$VERIFY/scripts/navigation.py" "$RUN_DIR" --disposable-guest` once. It runs doctor, clicks fresh English AX tokens for Writing, Dictionary, Models, Privacy, Dictation and the privacy footer and checks for a newly visible destination control each time. It saves before/after AX and screenshot pairs and an action receipt per ID. Use fresh output directories. Stop on ambiguous labels or missing tokens. Complete the other expectations in each row and inspect the images before reporting a pass. The CI driver test uses synthetic AX responses.
+With Ready showing Dictation, run `python3 "$VERIFY/scripts/navigation.py" "$RUN_DIR" --disposable-guest` once. It runs doctor, clicks fresh English AX tokens for Writing, Dictionary, Models, Privacy and Dictation and checks for a newly visible destination control each time. It saves before/after AX and screenshot pairs and an action receipt per ID. Use fresh output directories. Stop on ambiguous labels or missing tokens. Complete the other expectations in each row and inspect the images before reporting a pass. The CI driver test uses synthetic AX responses.
 
 ## Reproducible inputs and failure controls
 
