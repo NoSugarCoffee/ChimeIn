@@ -641,6 +641,16 @@ impl Hud {
         }
     }
 
+    pub fn set_locale(&self, locale: Locale) {
+        *self.locale.borrow_mut() = locale;
+        if let Some(band) = self.scene.borrow_mut().as_mut() {
+            band.locale = locale;
+            if let Some(label) = band.phase.notice(locale) {
+                band.notice_width = measure_text(LABEL, label).0;
+            }
+        }
+    }
+
     pub fn begin(&self, layout: Option<Overlay>, dark: bool) {
         let locale = *self.locale.borrow();
         let already_open = self
@@ -819,6 +829,26 @@ mod tests {
             assert!(texts(&b.paint(1.45).finish()).contains(&"Transcribing…"));
             b.transition(1.50, Phase::Done);
             assert!(b.expired(2.0));
+        }
+    }
+
+    #[test]
+    fn language_change_keeps_the_current_scene_and_caption() {
+        let hud = Hud::new(Locale::En);
+        let mut band = Band::new(false, false, Locale::En, Some(Overlay::Live));
+        band.revise(0.1, caption("Lisa", " 的 API"));
+        band.transition(1.0, Phase::Finishing);
+        let start = band.start;
+        hud.scene.replace(Some(band));
+        for locale in [Locale::ZhHans, Locale::En] {
+            hud.set_locale(locale);
+            let scene = hud.scene.borrow();
+            let band = scene.as_ref().unwrap();
+            assert_eq!(band.start, start);
+            assert_eq!(band.phase, Phase::Finishing);
+            assert_eq!(band.locale, locale);
+            assert_eq!(band.caption.fixed, "Lisa");
+            assert_eq!(band.caption.tail, " 的 API");
         }
     }
 

@@ -258,11 +258,7 @@ impl Keys {
 thread_local! {
     static KEYS:RefCell<Keys>=RefCell::new(Keys::default());
     static RECORDING:Cell<bool>=const{Cell::new(false)};
-    static ZH:Cell<bool>=const{Cell::new(false)};
     static MONITORS:RefCell<Vec<Monitor>>=const{RefCell::new(Vec::new())};
-}
-pub fn zh() -> bool {
-    ZH.get()
 }
 pub fn label(zh: bool) -> String {
     KEYS.with_borrow(|k| {
@@ -359,8 +355,7 @@ fn handle(m: MainThreadMarker, e: &NSEvent) -> bool {
 fn event_mask() -> NSEventMask {
     NSEventMask::FlagsChanged | NSEventMask::KeyDown | NSEventMask::KeyUp
 }
-pub fn install(_: MainThreadMarker, zh: bool) {
-    ZH.set(zh);
+pub fn install(_: MainThreadMarker) {
     if !demo() {
         escape::install()
     }

@@ -63,7 +63,7 @@ Milestone 1 ships a lean, ultra-reliable local dictation core with pluggable arc
 
 ### Bilingual Localization (`zh-Hans` & `en`)
 
-ChimeIn ships with complete **Simplified Chinese (`zh-Hans`)** and **English (`en`)** localization out of the box, following the macOS system locale automatically. All onboarding copy, menu bar labels, capsule hints, recovery notices, error states, and Settings rows must have idiomatic, concise strings in both languages with graceful wrapping for enlarged text sizes.
+ChimeIn ships with complete **Simplified Chinese (`zh-Hans`)** and **English (`en`)** localization out of the box, following the macOS system locale by default. In the status menu, **语言 / Language** offers **Follow System**, **简体中文**, and **English**. A checkmark identifies the saved choice. Changes apply immediately to the open page, Practice, menus and HUD, and persist across launches. A failed save keeps the previous choice and shows an error in that language. Interface language is independent of dictation, translation, user text and system preferences. All onboarding copy, menu bar labels, capsule hints, recovery notices, error states, and Settings rows must have idiomatic, concise strings in both languages with graceful wrapping for enlarged text sizes.
 
 ### First Use (`F1`)
 
@@ -77,7 +77,7 @@ ChimeIn ships with complete **Simplified Chinese (`zh-Hans`)** and **English (`e
 
 | Surface | Visible Behavior | Deliberately Absent |
 |---|---|---|
-| **Menu Bar** | Monochrome **Balanced Arch Chime** template icon (`chimein-mark-mono.svg`) reflecting state (ready, listening, finishing, downloading, attention needed). Menu exposes Start/Stop, Practice, Recovery slots (when present), Settings, Manage Downloads, About, and Quit. | Transcript snippets in menu bar title, unread counters, repeated success banners. |
+| **Menu Bar** | Monochrome **Balanced Arch Chime** template icon (`chimein-mark-mono.svg`) reflecting state (ready, listening, finishing, downloading, attention needed). Menu exposes Start/Stop, Practice, Recovery slots (when present), Settings, Language, Manage Downloads, About, and Quit. | Transcript snippets in menu bar title, unread counters, repeated success banners. |
 | **Practice Window** | Local scratch editor, bundled sample button, live microphone meter, active shortcut pill, and Settings link. | Automatic delivery to previously focused external apps. |
 | **Recovery** | Explicitly opened from the menu bar, showing separate entries for `latest_failed` (5 min) and `latest_succeeded` (60 s), each with independent Copy and Dismiss actions. | Blocking modal dialogs, auto-reinsertion, disk history, or silent clipboard takeover. |
 | **Floating Capsule** | Single non-activating Material 3 Expressive pill (Light or Dark adaptive). Never duplicates text when inline caret preview is active. | Provider marketing, token counts, persistent checkmarks, or "Done" popups. |

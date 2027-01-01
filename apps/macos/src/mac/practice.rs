@@ -2,18 +2,32 @@ use super::*;
 use chimein_core::input::{Composition, Edit, TextTarget};
 pub use chimein_macos::text::Field;
 
-thread_local! {static PAD:RefCell<Option<Pad>>=const{RefCell::new(None)};}
+thread_local! {
+    static PAD: RefCell<Option<Pad>> = const { RefCell::new(None) };
+    static ZH: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+pub fn set_language(zh: bool) {
+    ZH.set(zh);
+    PAD.with_borrow(|pad| {
+        if let Some(pad) = pad {
+            pad.localize();
+        }
+    });
+}
+
 struct Pad {
     field: Field,
     status: Retained<NSTextField>,
-    zh: bool,
+    title: Retained<NSTextField>,
+    buttons: Vec<Retained<NSButton>>,
+    message: std::cell::Cell<Option<(&'static str, &'static str)>>,
     _actions: Vec<Retained<Action>>,
     _observers: Vec<Observer>,
     _monitor: Option<shortcuts::Monitor>,
 }
 impl Pad {
-    fn new(m: MainThreadMarker, zh: bool) -> Self {
-        let p = |cn, en| pick(zh, cn, en);
+    fn new(m: MainThreadMarker) -> Self {
         let w = unsafe {
             NSWindow::initWithContentRect_styleMask_backing_defer(
                 NSWindow::alloc(m),
@@ -27,9 +41,8 @@ impl Pad {
         };
         unsafe { w.setReleasedWhenClosed(false) }
         w.setMinSize(NSSize::new(580., 300.));
-        w.setTitle(&ns(p("ChimeIn · 听写练习", "ChimeIn · Practice")));
         let root = w.contentView().unwrap();
-        let title = NSTextField::labelWithString(&ns(p("本地听写练习", "Local Practice")), m);
+        let title = NSTextField::labelWithString(&ns(""), m);
         title.setFrame(rect(23., 245., 220., 32.));
         title.setFont(Some(&NSFont::boldSystemFontOfSize(18.)));
         title.setAutoresizingMask(NSAutoresizingMaskOptions::ViewMinYMargin);
@@ -52,17 +65,18 @@ impl Pad {
             }),
             Action::new(m, |_| delivery::interrupt_practice()),
         ];
-        for (a, (title, x, width)) in actions.iter().zip([
-            (p("样音试听", "Try Sample"), 256., 120.),
-            (p("结束并定稿", "Finish"), 380., 120.),
-            (p("取消", "Cancel"), 504., 110.),
-        ]) {
-            let b = a.button(title, rect(x, 244., width, 30.));
+        let mut buttons = Vec::new();
+        for (a, (x, width)) in actions
+            .iter()
+            .zip([(256., 120.), (380., 120.), (504., 110.)])
+        {
+            let b = a.button("", rect(x, 244., width, 30.));
             b.setAutoresizingMask(
                 NSAutoresizingMaskOptions::ViewMinXMargin
                     | NSAutoresizingMaskOptions::ViewMinYMargin,
             );
-            root.addSubview(&b)
+            root.addSubview(&b);
+            buttons.push(b);
         }
         let scroll =
             NSScrollView::initWithFrame(NSScrollView::alloc(m), rect(21., 52., 598., 178.));
@@ -153,7 +167,9 @@ impl Pad {
         Self {
             field: Field { view, window: w },
             status,
-            zh,
+            title,
+            buttons,
+            message: Default::default(),
             _actions: actions,
             _observers: observers,
             _monitor: monitor,
@@ -167,25 +183,54 @@ impl Pad {
             self.field.window.orderFrontRegardless()
         }
         self.field.window.makeFirstResponder(Some(&self.field.view));
-        let shortcut = shortcuts::label(self.zh);
-        self.status.setStringValue(&ns(&if self.zh {
+        self.message.set(None);
+        self.localize();
+    }
+
+    fn show_message(&self, message: (&'static str, &'static str)) {
+        self.message.set(Some(message));
+        self.status
+            .setStringValue(&ns(pick(ZH.get(), message.0, message.1)));
+    }
+
+    fn localize(&self) {
+        let zh = ZH.get();
+        let p = |cn, en| pick(zh, cn, en);
+        self.field
+            .window
+            .setTitle(&ns(p("ChimeIn · 听写练习", "ChimeIn · Practice")));
+        self.title
+            .setStringValue(&ns(p("本地听写练习", "Local Practice")));
+        for (button, title) in self.buttons.iter().zip([
+            p("样音试听", "Try Sample"),
+            p("结束并定稿", "Finish"),
+            p("取消", "Cancel"),
+        ]) {
+            button.setTitle(&ns(title));
+        }
+        if let Some((cn, en)) = self.message.get() {
+            self.status.setStringValue(&ns(p(cn, en)));
+            return;
+        }
+        let shortcut = shortcuts::label(zh);
+        self.status.setStringValue(&ns(&if zh {
             format!("将光标放进文本框，点击「样音试听」或使用 {shortcut} 开始练习。")
         } else {
             format!("Place the caret in the field, click Try Sample, or use {shortcut}.")
         }))
     }
 }
-pub fn open(zh: bool) {
+pub fn open() {
     on_main(move |m| {
         if delivery::idle() {
-            PAD.with_borrow_mut(|p| p.get_or_insert_with(|| Pad::new(m, zh)).present(m, true))
+            PAD.with_borrow_mut(|p| p.get_or_insert_with(|| Pad::new(m)).present(m, true))
         }
     })
 }
 pub fn begin(m: MainThreadMarker, sample: bool, live: bool) -> Option<Composition<Field>> {
     PAD.with_borrow_mut(|p| {
         if sample && p.is_none() {
-            p.insert(Pad::new(m, shortcuts::zh())).present(m, false)
+            p.insert(Pad::new(m)).present(m, false)
         }
         let pad = p.as_ref()?;
         if !pad.field.window.isVisible()
@@ -196,25 +241,22 @@ pub fn begin(m: MainThreadMarker, sample: bool, live: bool) -> Option<Compositio
         }
         let edit = Composition::new(pad.field.clone());
         let line = if edit.is_none() {
-            pick(
-                pad.zh,
+            (
                 "请先取消选区或确认其他输入法的候选。",
                 "Clear selection or active IME composition first.",
             )
         } else if live {
-            pick(
-                pad.zh,
+            (
                 "正在听 · 下划线为实时预览，Esc 取消",
                 "Listening · Underlined live preview, Esc to cancel",
             )
         } else {
-            pick(
-                pad.zh,
+            (
                 "正在听 · 停止后一次写入，Esc 取消",
                 "Listening · Single commit on release, Esc to cancel",
             )
         };
-        pad.status.setStringValue(&ns(line));
+        pad.show_message(line);
         edit
     })
 }
@@ -222,20 +264,12 @@ pub fn end(result: Edit, cancel: bool) {
     PAD.with_borrow(|pad| {
         if let Some(p) = pad {
             let line = match (cancel, result == Edit::Applied) {
-                (true, true) => pick(
-                    p.zh,
-                    "已取消 · 已保留原文",
-                    "Cancelled · Original text preserved",
-                ),
-                (false, true) => pick(p.zh, "已确认 · 可以继续打字", "Inserted · Keep typing"),
-                (true, false) => pick(p.zh, "请检查输入位置", "Check original field"),
-                (false, false) => pick(
-                    p.zh,
-                    "输入位置已变，请核对草稿",
-                    "Target changed · Check draft",
-                ),
+                (true, true) => ("已取消 · 已保留原文", "Cancelled · Original text preserved"),
+                (false, true) => ("已确认 · 可以继续打字", "Inserted · Keep typing"),
+                (true, false) => ("请检查输入位置", "Check original field"),
+                (false, false) => ("输入位置已变，请核对草稿", "Target changed · Check draft"),
             };
-            p.status.setStringValue(&ns(line))
+            p.show_message(line)
         }
     })
 }

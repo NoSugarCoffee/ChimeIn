@@ -1,6 +1,6 @@
 //! Versioned local preferences and shortcut binding validation (M93-M102).
 
-use crate::{connections::PrivacyConsent, writing::WritingConfig};
+use crate::{connections::PrivacyConsent, i18n::Locale, writing::WritingConfig};
 use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -132,6 +132,12 @@ impl ShortcutBinding {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Preferences {
     pub schema_version: u32,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "read_ui_language"
+    )]
+    pub ui_language: Option<Locale>,
     pub selected_model_id: String,
     pub live_preview: bool,
     pub hold_shortcut: Option<ShortcutBinding>,
@@ -145,10 +151,18 @@ pub struct Preferences {
     pub privacy_consent: PrivacyConsent,
 }
 
+fn read_ui_language<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Locale>, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).ok())
+}
+
 impl Default for Preferences {
     fn default() -> Self {
         Self {
             schema_version: PREFERENCES_SCHEMA_VERSION,
+            ui_language: None,
             selected_model_id: crate::registry::QWEN_MODEL_ID.into(),
             live_preview: false,
             hold_shortcut: None,
@@ -183,6 +197,14 @@ impl Preferences {
         let bytes = serde_json::to_vec_pretty(self)?;
         fs::write(&tmp, bytes)?;
         fs::rename(&tmp, path)?;
+        Ok(())
+    }
+
+    pub fn save_ui_language(&mut self, path: &Path, language: Option<Locale>) -> Result<()> {
+        let mut next = self.clone();
+        next.ui_language = language;
+        next.save_atomic(path)?;
+        *self = next;
         Ok(())
     }
 
@@ -262,6 +284,57 @@ mod tests {
         p.set_hold_shortcut(None).unwrap();
         assert!(p.hold_shortcut.is_none());
         assert_eq!(p.hands_free_shortcut, Some(ShortcutBinding::right_shift()));
+    }
+
+    #[test]
+    fn language_round_trips_without_changing_other_preferences() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("preferences.json");
+        let mut original = Preferences {
+            selected_model_id: crate::registry::NEMOTRON_MODEL_ID.into(),
+            live_preview: true,
+            hold_shortcut: Some(ShortcutBinding::left_shift()),
+            hands_free_shortcut: Some(ShortcutBinding::right_shift()),
+            microphone_id: Some("Studio".into()),
+            onboarding_completed: true,
+            ..Default::default()
+        };
+        original.writing.translation_target = "Japanese".into();
+        original.privacy_consent.allow_translate = true;
+        original.save_atomic(&file).unwrap();
+        let mut prefs = Preferences::load(&file).unwrap();
+        assert_eq!(prefs.ui_language, None);
+        let mut future = serde_json::to_value(&original).unwrap();
+        future["ui_language"] = "unsupported".into();
+        assert_eq!(
+            serde_json::from_value::<Preferences>(future).unwrap(),
+            original
+        );
+        for (choice, tag) in [
+            (Some(Locale::ZhHans), Some("zh-Hans")),
+            (Some(Locale::En), Some("en")),
+            (None, None),
+        ] {
+            prefs.save_ui_language(&file, choice).unwrap();
+            let json: serde_json::Value =
+                serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+            assert_eq!(
+                json.get("ui_language"),
+                tag.map(serde_json::Value::from).as_ref()
+            );
+            prefs = Preferences::load(&file).unwrap();
+            assert_eq!(
+                prefs,
+                Preferences {
+                    ui_language: choice,
+                    ..original.clone()
+                }
+            );
+        }
+        fs::create_dir(file.with_extension("json.tmp")).unwrap();
+        assert!(prefs.save_ui_language(&file, Some(Locale::En)).is_err());
+        assert_eq!(prefs, original);
+        assert_eq!(Preferences::load(&file).unwrap(), original);
     }
 
     #[test]

@@ -27,7 +27,7 @@ RUN_DIR="/tmp/chimein-verify-$(date +%Y%m%d-%H%M%S)-$$"
 What `launch` does:
 1. Creates a disposable data directory at `"$RUN_DIR/data"` and proof artifact directory at `"$RUN_DIR/artifacts"`.
 2. Ensures the signed `cua-driver` daemon (`/Applications/CuaDriver.app/Contents/MacOS/cua-driver`) is running (never restarts an already-running daemon).
-3. Starts `apps/macos/out/ChimeIn.app/Contents/MacOS/chimein --background` with `CHIMEIN_DATA_DIR="$RUN_DIR/data"` and `CHIMEIN_LANG=en` (override with `CHIMEIN_LANG=zh-Hans` when testing Chinese UI).
+3. Starts `apps/macos/out/ChimeIn.app/Contents/MacOS/chimein --background` with `CHIMEIN_DATA_DIR="$RUN_DIR/data"` and `CHIMEIN_LANG=en` (use `CHIMEIN_LANG=zh-Hans` for a Chinese system fallback. A saved interface language takes precedence until Follow System is selected).
 4. Records the exact spawned PID in `"$RUN_DIR/chimein.pid"`, the session label in `"$RUN_DIR/session.txt"`, and stdout/stderr in `"$RUN_DIR/chimein.log"`.
 5. Waits until `"$RUN_DIR/chimein.log"` emits `chimein: loaded model=` AND `cua-driver call list_windows` reports a `ChimeIn` window for that exact PID.
 
@@ -75,7 +75,7 @@ Drive the live GUI through `cua-driver` using accessibility element tokens (`ele
    - Dictionary tab: `AXButton (+ Add Term)`, per-entry `Remove`
    - Models tab: `AXButton (Use Model)` / `AXButton (Active)`, `AXButton (Download)`, `AXButton (Remove)`
    - Privacy tab: `AXButton (Revoke All)`, `AXButton (Recheck)`, `AXButton (Clear Drafts)`, `AXButton (Open Settings)`, `AXButton (Open Accessibility)`
-   - Menu bar status item: `AXMenuBarItem [help="ChimeIn"]`
+   - Menu bar status item: `AXMenuBarItem [help="ChimeIn"]`. Verify [live language switching](./features/window-and-menubar.md) under `语言 / Language` with both languages and Follow System.
 4. Native AppKit modals (`+ Add Term`, `+ Add Connection`, `Practice`, `Cross-App Setup`) open as separate windows under the same `$PID`. Discover their `window_id` with `cua-driver call list_windows "{\"pid\":$PID,\"session\":\"$SESSION\"}"`, then fill fields and click `Add` / `Save` / `Cancel` via `element_token`.
 5. Run CLI runtime probes (model catalog SHA-256, Metal Qwen3-ASR / Nemotron transcription, 20-cycle stress test, IMK server smoke check) via the helper:
    ```bash
