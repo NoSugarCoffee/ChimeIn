@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.9.0
+
+- feat(core): strengthen bilingual writing and translation prompts
+
 ## 0.8.0
 
 - feat(macos): unify the settings design
