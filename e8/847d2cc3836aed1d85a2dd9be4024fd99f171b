@@ -1,0 +1,59 @@
+apps/ios/package.sh
+  s_e28630477ae525::t_893da1a7725bfe 27,31-32,36,43-52,73,76-77,126-127
+DESIGN.md
+  s_e28630477ae525::t_a4a63b43d31478 137
+apps/ios/Keyboard/Candidate.swift
+  s_e28630477ae525::t_ee2ce03e7f0801 1-68
+apps/ios/main.swift
+  s_e28630477ae525::t_893da1a7725bfe 353-355,357-366
+  s_e28630477ae525::t_44937f78a6d5fd 3,63,68-73,78-79,97-109,132-142,147-151,189-191,198,215,222,237-238,262-324,328,356
+apps/ios/tests/host.sh
+  s_e28630477ae525::t_bc1f8c78be0409 10-20
+apps/ios/sign.py
+  s_e28630477ae525::t_893da1a7725bfe 8,10,23-25,27
+.agents/skills/verify-chimein/SKILL.md
+  s_e28630477ae525::t_a4a63b43d31478 8
+PRODUCT.md
+  s_e28630477ae525::t_a4a63b43d31478 11,34
+README.md
+  s_e28630477ae525::t_a4a63b43d31478 34
+apps/ios/src/app.rs
+  s_e28630477ae525::t_893da1a7725bfe 13-14,256-264,266-269,285,431,438-448,469-498
+  s_e28630477ae525::t_44937f78a6d5fd 6,66-99,106,108,115,122,265
+.agents/skills/verify-chimein/features/README.md
+  s_e28630477ae525::t_a4a63b43d31478 3
+apps/ios/Keyboard/Info.plist
+  s_e28630477ae525::t_ee2ce03e7f0801 1-25
+apps/ios/Keyboard/Policy.h
+  s_e28630477ae525::t_ee2ce03e7f0801 1-5
+apps/ios/Bridge.h
+  s_e28630477ae525::t_ee2ce03e7f0801 6
+  s_e28630477ae525::t_44937f78a6d5fd 7
+docs/architecture.md
+  s_e28630477ae525::t_a4a63b43d31478 57,223
+apps/ios/tests/Host/main.swift
+  s_e28630477ae525::t_bc1f8c78be0409 41-68
+apps/ios/README.md
+  s_e28630477ae525::t_a4a63b43d31478 5-26,32,97-110,116-117
+apps/ios/Keyboard/policy.rs
+  s_e28630477ae525::t_ee2ce03e7f0801 1-49
+apps/ios/Info.plist
+  s_e28630477ae525::t_44937f78a6d5fd 25-26
+  s_e28630477ae525::t_893da1a7725bfe 8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "e8847d2cc3836aed1d85a2dd9be4024fd99f171b",
+  "prompts": {},
+  "sessions": {
+    "s_e28630477ae525": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2cfc7-9a0f-7da0-9cee-bfbfcc5a1fb1",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "NoSugarCoffee <25247325+NoSugarCoffee@users.noreply.github.com>"
+    }
+  }
+}
