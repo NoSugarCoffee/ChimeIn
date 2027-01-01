@@ -1,6 +1,6 @@
 //! Host-only model download. The keyboard extension never links this module.
 
-use crate::models::{self, DEFAULT_MODEL_ID};
+use crate::models;
 use anyhow::{bail, Context, Result};
 use chimein_core::registry::ModelStatus;
 #[cfg(test)]
@@ -15,20 +15,6 @@ use std::{
     },
 };
 
-pub fn ensure_default_model(
-    root: &Path,
-    cancel: &Arc<AtomicBool>,
-    on_progress: impl FnMut(u64, u64),
-) -> Result<PathBuf> {
-    let registry = models::registry_for(root);
-    match registry.status(DEFAULT_MODEL_ID, true)? {
-        ModelStatus::Ready { path, .. } => Ok(path),
-        ModelStatus::Corrupted { .. } | ModelStatus::NotInstalled { .. } => {
-            download_model(root, DEFAULT_MODEL_ID, cancel, on_progress)
-        }
-    }
-}
-
 pub fn download_model(
     root: &Path,
     model_id: &str,
@@ -42,7 +28,9 @@ pub fn download_model(
     let desc = registry
         .descriptor(model_id)
         .with_context(|| format!("unknown model id: {model_id}"))?;
-    let staged = fetch_to_temp(&desc.download_url(), cancel)?;
+    let mut on_progress = on_progress;
+    let staged =
+        fetch_to_temp_with_progress(&desc.download_url(), desc.bytes, cancel, &mut on_progress)?;
     let result = install_staged_file(&registry, model_id, &staged, cancel, on_progress);
     let _ = std::fs::remove_file(&staged);
     result
@@ -120,7 +108,21 @@ fn copy_with_cancel(
     Ok(())
 }
 
-fn fetch_to_temp(url: &str, cancel: &Arc<AtomicBool>) -> Result<PathBuf> {
+#[cfg(any(test, target_os = "ios"))]
+pub(crate) fn download_progress_total(expected: i64, pinned_bytes: u64) -> u64 {
+    if expected > 0 {
+        expected as u64
+    } else {
+        pinned_bytes
+    }
+}
+
+fn fetch_to_temp_with_progress(
+    url: &str,
+    pinned_bytes: u64,
+    cancel: &Arc<AtomicBool>,
+    on_progress: &mut impl FnMut(u64, u64),
+) -> Result<PathBuf> {
     if !url.starts_with("https://huggingface.co/") {
         bail!("model downloads are limited to the pinned Hugging Face catalog");
     }
@@ -129,17 +131,22 @@ fn fetch_to_temp(url: &str, cancel: &Arc<AtomicBool>) -> Result<PathBuf> {
     }
     #[cfg(target_os = "ios")]
     {
-        ios_download(url, cancel)
+        ios_download(url, pinned_bytes, cancel, on_progress)
     }
     #[cfg(not(target_os = "ios"))]
     {
-        let _ = url;
+        let _ = (url, pinned_bytes, on_progress);
         bail!("network model download runs only inside the iOS host app")
     }
 }
 
 #[cfg(target_os = "ios")]
-fn ios_download(url: &str, cancel: &Arc<AtomicBool>) -> Result<PathBuf> {
+fn ios_download(
+    url: &str,
+    pinned_bytes: u64,
+    cancel: &Arc<AtomicBool>,
+    on_progress: &mut impl FnMut(u64, u64),
+) -> Result<PathBuf> {
     use block2::RcBlock;
     use objc2_foundation::{NSError, NSURLResponse, NSURLSession, NSURL};
     use std::sync::{Condvar, Mutex};
@@ -195,6 +202,12 @@ fn ios_download(url: &str, cancel: &Arc<AtomicBool>) -> Result<PathBuf> {
             .unwrap_or_else(|e| e.into_inner());
         guard = next;
         if timeout.timed_out() {
+            let received = task.countOfBytesReceived().max(0) as u64;
+            let expected = task.countOfBytesExpectedToReceive();
+            let total = download_progress_total(expected, pinned_bytes);
+            if received > 0 || total > 0 {
+                on_progress(received, total);
+            }
             continue;
         }
     }
@@ -337,6 +350,14 @@ mod tests {
         assert!(saw_progress);
         assert!(err.to_string().contains("cancelled"));
         assert!(std::fs::metadata(&dest).unwrap().len() < 128 * 1024);
+    }
+
+    #[test]
+    fn unknown_response_length_does_not_treat_received_bytes_as_the_total() {
+        assert_eq!(download_progress_total(-1, 850_423_456), 850_423_456);
+        assert_eq!(download_progress_total(0, 850_423_456), 850_423_456);
+        assert_eq!(download_progress_total(12, 850_423_456), 12);
+        assert_ne!(download_progress_total(0, 850_423_456), 7);
     }
 
     fn hex(bytes: &[u8]) -> String {

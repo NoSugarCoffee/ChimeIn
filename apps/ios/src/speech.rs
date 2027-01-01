@@ -6,8 +6,7 @@ use transcribe_cpp::{Backend, Model, ModelOptions, Session, SessionOptions};
 use super::Phase;
 
 pub fn load() -> Result<Session> {
-    let desc = V1_CATALOG.iter().find(|m| m.id == QWEN_MODEL_ID).unwrap();
-    let path = resolve_model_path(desc.filename)?;
+    let (path, desc) = resolve_model()?;
     verify_file(&path, desc.bytes, desc.sha256, true)?;
     transcribe_cpp::init_backends_with(None::<&Path>, transcribe_cpp::BackendMask::CPU)?;
     let model = Model::load_with(
@@ -24,20 +23,31 @@ pub fn load() -> Result<Session> {
     })?)
 }
 
-fn resolve_model_path(filename: &str) -> Result<std::path::PathBuf> {
+fn resolve_model() -> Result<(
+    std::path::PathBuf,
+    &'static chimein_core::registry::ModelDescriptor,
+)> {
     if let Ok(root) = crate::models::live_root() {
+        if let Some((desc, path)) = crate::models::preferred_ready_path(&root, true) {
+            return Ok((path, desc));
+        }
         if let Ok(path) = crate::models::resolve_ready_model(&root) {
-            return Ok(path);
+            let desc = crate::models::default_descriptor();
+            return Ok((path, desc));
         }
         let managed =
             crate::models::registry_for(&root).managed_path(crate::models::default_descriptor());
         if managed.is_file() {
-            return Ok(managed);
+            return Ok((managed, crate::models::default_descriptor()));
         }
     }
-    let sibling = std::env::current_exe()?.with_file_name(filename);
+    let desc = V1_CATALOG
+        .iter()
+        .find(|m| m.id == QWEN_MODEL_ID)
+        .unwrap_or_else(|| crate::models::default_descriptor());
+    let sibling = std::env::current_exe()?.with_file_name(desc.filename);
     if sibling.is_file() {
-        return Ok(sibling);
+        return Ok((sibling, desc));
     }
     anyhow::bail!("local model is not installed")
 }

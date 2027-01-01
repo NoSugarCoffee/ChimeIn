@@ -84,4 +84,11 @@ fn keyboard_stays_free_of_asr_and_requests_open_access_for_local_ipc() {
         "the host app must not bundle ASR weights"
     );
     assert!(package.contains("crates/chimein-rime/data/pinyin_simp.dict.yaml"));
+    let keyboard_src = include_str!("../src/keyboard.rs");
+    assert!(keyboard_src.contains("needsInputModeSwitchKey"));
+    assert!(keyboard_src.contains("setMarkedText_selectedRange"));
+    assert!(!keyboard_src.contains("transcribe"));
+    let layout = include_str!("../src/layout.rs");
+    assert!(layout.contains("中/英"));
+    assert!(layout.contains("needs_globe"));
 }

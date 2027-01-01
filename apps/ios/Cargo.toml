@@ -9,13 +9,13 @@ crate-type = ["staticlib", "rlib"]
 
 [features]
 default = ["app"]
-app = ["dep:transcribe-cpp", "dep:nsh-core", "dep:nsh-base", "dep:nsh-platform-ios", "dep:tokio", "dep:objc2-avf-audio", "dep:dispatch2", "objc2-ui-kit/UIApplication", "objc2-ui-kit/UIPasteboard"]
-keyboard = ["objc2-ui-kit/UIWindow", "objc2-ui-kit/UIInputViewController", "objc2-ui-kit/UIButton", "objc2-ui-kit/UIControl", "objc2-ui-kit/UILabel", "objc2-ui-kit/UIFont", "objc2-ui-kit/UIAccessibility", "objc2-ui-kit/NSParagraphStyle", "objc2-ui-kit/objc2-quartz-core", "dep:objc2-quartz-core"]
+app = ["dep:chimein-core", "dep:transcribe-cpp", "dep:nsh-core", "dep:nsh-base", "dep:nsh-platform-ios", "dep:tokio", "dep:objc2-avf-audio", "dep:dispatch2", "objc2-ui-kit/UIApplication", "objc2-ui-kit/UIPasteboard"]
+keyboard = ["dep:chimein-core", "objc2-ui-kit/UIWindow", "objc2-ui-kit/UIInputViewController", "objc2-ui-kit/UIButton", "objc2-ui-kit/UIControl", "objc2-ui-kit/UILabel", "objc2-ui-kit/UIFont", "objc2-ui-kit/UIAccessibility", "objc2-ui-kit/NSParagraphStyle", "objc2-ui-kit/UIScrollView", "objc2-ui-kit/UITraitCollection", "objc2-ui-kit/UILayoutGuide", "objc2-ui-kit/objc2-quartz-core", "dep:objc2-quartz-core"]
 fixture = ["objc2-ui-kit/UIControl", "objc2-ui-kit/UIAccessibilityIdentification", "objc2-ui-kit/UIFont", "objc2-ui-kit/UIApplication", "objc2-ui-kit/UIWindow", "objc2-ui-kit/UIScreen", "objc2-ui-kit/UITextField", "objc2-ui-kit/UITextView", "objc2-ui-kit/UIScrollView"]
 
 [dependencies]
 anyhow = "1"
-chimein-core = { path = "../../crates/chimein-core" }
+chimein-core = { path = "../../crates/chimein-core", optional = true }
 transcribe-cpp = { version = "=0.6.0", default-features = false, optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -24,6 +24,7 @@ libc = "0.2"
 sha2 = "0.10"
 
 [dev-dependencies]
+chimein-core = { path = "../../crates/chimein-core" }
 tempfile = "3"
 
 [target.'cfg(target_os = "ios")'.dependencies]
