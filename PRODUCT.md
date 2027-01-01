@@ -8,7 +8,7 @@ adaptive
 
 ## Stack
 
-delegated: Native macOS shell (Rust + NSH + AppKit via objc2) with Handy upstream `audio_toolkit` + `engine_supervisor` + `transcribe.cpp` (Metal); iPhone app (Rust + NSH/UIKit, Swift AVFAudio, transcribe.cpp on CPU), optional system keyboard extension and recording control. Android InputMethodService remains future work.
+delegated: Native macOS shell (Rust + NSH + AppKit via objc2) with Handy upstream `audio_toolkit` + `engine_supervisor` + `transcribe.cpp` (Metal); iPhone app (Rust + NSH, UIKit and AVFAudio via objc2, transcribe.cpp on CPU), optional system keyboard extension and recording control. Android InputMethodService remains future work.
 
 ## Users
 

@@ -19,6 +19,18 @@ On iOS 18+, first grant microphone access through a normal foreground take. With
 
 The [audio recording intent](https://developer.apple.com/documentation/appintents/audiorecordingintent) requires an active Live Activity throughout recording. iOS can deny background execution. The control extension itself has no candidate access.
 
+## Implementation boundaries
+
+The Rust app uses NSH for the editor and controls. Its AVFAudio and UIKit bindings handle microphone permission, audio sessions, PCM conversion, notifications and explicit pasteboard writes. The keyboard and disposable host each link a separate Rust feature without NSH or the speech engine. NSH v0.12.0 reads `UIApplication.sharedApplication` in its [iOS surface](https://github.com/longbridge/nsh/blob/7b4d3a743925613d6b709ed111032741c7f49383/crates/nsh-platform-ios/src/surface.rs#L2081). That API is unavailable to app extensions. The keyboard registers a Rust `UIInputViewController` subclass before calling `NSExtensionMain`. The test host uses UIKit directly to exercise a separate text client.
+
+Swift has three system entry points.
+
+| File | Required interface | Verification |
+| --- | --- | --- |
+| [main.swift](main.swift) | ActivityKit's generic `Activity<Recording>`, async updates and lifecycle stream, plus startup of the linked Rust app | Build the app, launch both sample and editor paths, check a Live Activity on device |
+| [Control/Intents.swift](Control/Intents.swift) | `AudioRecordingIntent`, `LiveActivityIntent` and `@Parameter` declarations for Swift metadata extraction | Packaging checks both action identifiers in the app and control |
+| [Control/Widgets.swift](Control/Widgets.swift) | WidgetKit's SwiftUI result builders for the control, Live Activity and Dynamic Island | Build the extension, then exercise the system control on device |
+
 ## Candidate storage
 
 The app and keyboard need the same [registered App Group](https://developer.apple.com/documentation/xcode/configuring-app-groups). The control widget does not join it. The app atomically publishes a file under the group's Caches directory with complete file protection. It contains one text value, a random ID and timestamps. The [keyboard sandbox](https://developer.apple.com/documentation/uikit/configuring-open-access-for-a-custom-keyboard) permits read-only access to this container without Full Access. The extension never reads surrounding host text or the clipboard.
@@ -115,11 +127,11 @@ On a provisioned iPhone the owner should separately check both offline takes, ke
 Run the authorization, interruption and stop-order tests without using a microphone. The offline test additionally needs FFmpeg and the simulator sample build. It runs the same Rust recognizer in a network-denied macOS child process.
 
 ```sh
-xcrun swiftc Capture.swift tests/main.swift -o build/check-capture
-build/check-capture
-rustc --edition 2021 --test Keyboard/policy.rs -o build/check-policy
-build/check-policy
+cargo test --locked --release --lib
+cargo test --locked --release --test boundary
 cargo fmt -- --check
-cargo clippy --locked --release --target aarch64-apple-ios-sim -- -D warnings
+for feature in app keyboard fixture; do
+    cargo clippy --locked --release --target aarch64-apple-ios-sim --no-default-features --features "$feature" -- -D warnings
+done
 tests/offline.sh
 ```

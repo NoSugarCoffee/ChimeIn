@@ -8,19 +8,47 @@ use std::{
 };
 use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
 
-extern "C" {
-    fn begin_capture();
-    fn offer_candidate(bytes: *const u8, count: usize) -> i32;
-    fn candidate_seconds() -> i32;
-    fn read_sample(index: i32);
-    fn stop_capture();
-    fn copy_local(bytes: *const u8, count: usize);
+use crate::recording;
+use objc2::runtime::AnyObject;
+use objc2_foundation::{ns_string, NSArray, NSDictionary, NSNumber, NSString};
+use objc2_ui_kit::{UIPasteboard, UIPasteboardOptionLocalOnly};
+
+pub(super) fn fixture() -> bool {
+    cfg!(target_env = "sim") && std::env::args().any(|s| s == "--fixture-input")
 }
 
-enum Event {
+fn copy_local(text: &str) {
+    let board = if fixture() {
+        UIPasteboard::pasteboardWithUniqueName()
+    } else {
+        UIPasteboard::generalPasteboard()
+    };
+    let value = NSString::from_str(text);
+    let item = NSDictionary::<NSString, AnyObject>::from_slices(
+        &[ns_string!("public.utf8-plain-text")],
+        &[&value],
+    );
+    // UIKit accepts property-list strings and a boolean local-only option.
+    unsafe {
+        let options = NSDictionary::<NSString, AnyObject>::from_slices(
+            &[UIPasteboardOptionLocalOnly],
+            &[&NSNumber::new_bool(true)],
+        );
+        board.setItems_options(&NSArray::from_slice(&[&*item]), &options);
+        if fixture() {
+            println!(
+                "Fixture pasteboard matches editor: {}",
+                board.string().as_deref() == Some(&*value)
+            );
+        }
+    }
+}
+
+pub(super) enum Event {
     State(Phase),
     Audio(Vec<f32>),
     Transcript(String),
+    OfferChanged,
     Tap,
 }
 
@@ -31,36 +59,16 @@ enum Work {
 
 static EVENTS: OnceLock<UnboundedSender<Event>> = OnceLock::new();
 
-fn send(event: Event) {
+pub(super) fn send(event: Event) {
     if let Some(tx) = EVENTS.get() {
         let _ = tx.send(event);
     }
 }
 
-#[no_mangle]
-extern "C" fn capture_state(state: i32) {
-    send(Event::State(match state {
-        1 => Phase::Listening,
-        2 => Phase::Denied,
-        3 => Phase::LostFocus,
-        4 => Phase::Background,
-        5 => Phase::Interrupted,
-        6 => Phase::RouteChanged,
-        7 => Phase::SessionReset,
-        8 => Phase::TimedOut,
-        _ => Phase::InputFailed,
-    }));
-}
-
-#[no_mangle]
-unsafe extern "C" fn captured(data: *const f32, count: usize) {
-    // AVFoundation owns this mono buffer only until the callback returns.
-    let pcm = if count == 0 || count > 480000 || data.is_null() {
-        Vec::new()
-    } else {
-        unsafe { std::slice::from_raw_parts(data, count) }.to_vec()
-    };
-    send(Event::Audio(pcm));
+pub(super) fn read_sample(index: usize) {
+    send(Event::Audio(
+        crate::audio::sample(index).unwrap_or_default(),
+    ));
 }
 
 // A control can cold-launch the app without mounting the foreground scene.
@@ -75,26 +83,8 @@ fn with_model<T>(
     f(session.as_mut().ok_or(Phase::Missing)?)
 }
 
-#[no_mangle]
-unsafe extern "C" fn recognize_for_keyboard(
-    samples: *const f32,
-    count: usize,
-    result: *mut u8,
-    capacity: usize,
-) -> usize {
-    if samples.is_null() || result.is_null() || count > 480000 {
-        return 0;
-    }
-    // Swift lends both buffers exclusively for this synchronous call.
-    let pcm = unsafe { std::slice::from_raw_parts(samples, count) };
-    let Ok(text) = with_model(|s| speech::recognize(s, pcm)) else {
-        return 0;
-    };
-    if text.len() > capacity {
-        return 0;
-    }
-    unsafe { std::ptr::copy_nonoverlapping(text.as_ptr(), result, text.len()) };
-    text.len()
+pub(super) fn decode(pcm: &[f32]) -> Result<String, Phase> {
+    with_model(|s| speech::recognize(s, pcm))
 }
 
 fn worker(rx: mpsc::Receiver<Work>) {
@@ -109,7 +99,7 @@ fn worker(rx: mpsc::Receiver<Work>) {
                         eprintln!("sample model unavailable");
                         std::process::exit(1);
                     }
-                    unsafe { read_sample(index) };
+                    read_sample(index);
                     continue;
                 }
                 send(Event::State(if ready {
@@ -119,7 +109,7 @@ fn worker(rx: mpsc::Receiver<Work>) {
                 }));
             }
             Work::Decode(pcm) => {
-                let result = with_model(|s| speech::recognize(s, &pcm));
+                let result = decode(&pcm);
                 if verify {
                     match result {
                         Ok(text) => eprintln!("sample {index}: {text}"),
@@ -132,7 +122,7 @@ fn worker(rx: mpsc::Receiver<Work>) {
                     if index == 2 {
                         std::process::exit(0);
                     }
-                    unsafe { read_sample(index) };
+                    read_sample(index);
                     continue;
                 }
                 send(match result {
@@ -253,17 +243,14 @@ fn Dictation() -> impl IntoElement {
     let phase = signal(Phase::Loading);
     let draft = signal(String::new());
     let copied = signal(false);
-    let shared = signal(unsafe { candidate_seconds() });
-    let revoke = move || {
-        if shared.get_untracked() != 0 {
-            shared.set(unsafe { offer_candidate(std::ptr::null(), 0) });
-        }
-    };
+    let shared = signal(recording::remaining());
+    // A control may have published since the last countdown refresh.
+    let revoke = move || shared.set(recording::offer(None));
     spawn(async move {
         loop {
             timer(std::time::Duration::from_secs(1)).await;
             if shared.get_untracked() >= 0 {
-                shared.set(unsafe { candidate_seconds() });
+                shared.set(recording::remaining());
             }
         }
     });
@@ -285,14 +272,15 @@ fn Dictation() -> impl IntoElement {
                         revoke();
                         dismiss_keyboard();
                         phase.set(Phase::Starting);
-                        unsafe { begin_capture() };
+                        recording::begin();
                     }
                     Action::Stop => {
                         phase.set(Phase::Processing);
-                        unsafe { stop_capture() };
+                        recording::stop();
                     }
                 },
                 Event::State(next) => phase.set(next),
+                Event::OfferChanged => shared.set(recording::remaining()),
                 Event::Audio(pcm) => {
                     phase.set(Phase::Processing);
                     let _ = jobs.send(Work::Decode(pcm));
@@ -395,7 +383,7 @@ fn Dictation() -> impl IntoElement {
                                 .on_press(move || {
                                     dismiss_keyboard();
                                     let text = draft.get_untracked();
-                                    unsafe { copy_local(text.as_ptr(), text.len()) };
+                                    copy_local(&text);
                                     copied.set(true);
                                 })
                                 .bg(|| tone(0xd3e3fd, 0x12386b))
@@ -428,7 +416,9 @@ fn Dictation() -> impl IntoElement {
                         .value(move || draft.get())
                         .disabled(disabled)
                         .on_change(move |value: &str| {
-                            revoke();
+                            if shared.get_untracked() != 0 {
+                                revoke();
+                            }
                             draft.set(value.to_owned());
                             copied.set(false);
                         }),
@@ -481,7 +471,7 @@ fn Dictation() -> impl IntoElement {
                         revoke();
                     } else {
                         let text = draft.get_untracked();
-                        shared.set(unsafe { offer_candidate(text.as_ptr(), text.len()) });
+                        shared.set(recording::offer(Some(&text)));
                     }
                 })
                 .child(

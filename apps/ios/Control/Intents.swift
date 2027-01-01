@@ -3,7 +3,8 @@ import AppIntents
 
 struct Recording: ActivityAttributes {
     struct ContentState: Codable, Hashable {
-        var status: String
+        let status: String
+        let listening: Bool
     }
 }
 
@@ -34,7 +35,7 @@ struct FinishDictation: AudioRecordingIntent, LiveActivityIntent {
 
     @MainActor func perform() async throws -> some IntentResult {
         #if !WIDGET
-        finishControlRecording(recording, share: share)
+        control_finish(recording, share)
         #endif
         return .result()
     }

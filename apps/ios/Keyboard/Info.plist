@@ -12,7 +12,7 @@
     <key>NSExtension</key>
     <dict>
         <key>NSExtensionPointIdentifier</key><string>com.apple.keyboard-service</string>
-        <key>NSExtensionPrincipalClass</key><string>Keyboard.Controller</string>
+        <key>NSExtensionPrincipalClass</key><string>ChimeInKeyboardController</string>
         <key>NSExtensionAttributes</key>
         <dict>
             <key>IsASCIICapable</key><false/>
