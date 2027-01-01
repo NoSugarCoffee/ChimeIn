@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.4.0
+
+- feat(dictionary): add local developer terms and reviewed imports without sharing vocabulary
+- feat(macos): guide first dictation with a labeled navigation rail
+
 ## 0.3.0
 
 - feat(macos): switch interface language from the status menu
