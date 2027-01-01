@@ -327,7 +327,7 @@ pub fn run(
     Ok(())
 }
 
-/// CLI `--check-catalog`: verifies byte size & SHA-256 of pinned V1 models on disk.
+/// CLI `--check-catalog`: verifies byte size & SHA-256 of pinned Milestone 1 models on disk.
 pub fn check_catalog() -> Result<()> {
     let reg = ModelRegistry::default_macos()?;
     for desc in reg.list_catalog() {

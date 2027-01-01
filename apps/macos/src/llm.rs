@@ -1,4 +1,4 @@
-//! V1.1 Text Processing Pipeline & BYOK / Local LLM HTTP Adapters (`M115-M118`).
+//! Milestone 1.1 Text Processing Pipeline & BYOK / Local LLM HTTP Adapters (`M115-M118`).
 //!
 //! Security & privacy invariants:
 //! - API keys are passed to `/usr/bin/curl` exclusively via stdin (`-K -`),
@@ -46,7 +46,7 @@ pub struct TestConnectionResult {
     pub preview: String,
 }
 
-/// Runs the complete V1.1 text processing pipeline between ASR final and host delivery.
+/// Runs the complete Milestone 1.1 text processing pipeline between ASR final and host delivery.
 pub fn run_v11_pipeline(
     raw_text: &str,
     writing: &WritingConfig,

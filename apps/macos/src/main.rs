@@ -345,6 +345,10 @@ fn main() {
     if engine_supervisor::is_worker_invocation() {
         std::process::exit(engine_supervisor::run_worker());
     }
+    if std::env::args().nth(1).as_deref() == Some("--version") {
+        println!("ChimeIn {}", env!("CARGO_PKG_VERSION"));
+        return;
+    }
     if std::env::args().any(|s| s == "--check-catalog") {
         capture::check_catalog().unwrap();
         return;
@@ -1496,6 +1500,8 @@ fn surface() -> impl IntoElement {
 
     let header = view()
         .flex_row()
+        .flex_wrap()
+        .gap_2()
         .items_center()
         .justify_between()
         .child(
@@ -1514,12 +1520,12 @@ fn surface() -> impl IntoElement {
                         .px_2()
                         .py_1()
                         .rounded_full()
-                        .bg(rgb(pal.status_local_bg))
+                        .bg(rgb(pal.accent_tonal))
                         .child(
-                            text("v1.1")
-                                .text_size(px(10.5))
+                            text(s.product_milestone())
+                                .text_size(px(11.5))
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(rgb(pal.status_local)),
+                                .text_color(rgb(pal.accent_on_tonal)),
                         ),
                 ),
         )

@@ -55,6 +55,10 @@ impl Strings {
         "ChimeIn"
     }
 
+    pub fn product_milestone(&self) -> &'static str {
+        "Milestone 1.1"
+    }
+
     pub fn ready(&self) -> &'static str {
         self.pick("就绪", "Ready")
     }
@@ -168,16 +172,13 @@ impl Strings {
     }
 
     pub fn text_model_label(&self) -> &'static str {
-        self.pick(
-            "文字处理 (LLM) · V1 原文直出",
-            "Text (LLM) · Raw Passthrough",
-        )
+        self.pick("文字处理 (LLM) · 原文直出", "Text (LLM) · Raw Passthrough")
     }
 
     pub fn text_model_v11_hint(&self) -> &'static str {
         self.pick(
-            "V1 保持原始转写 · BYOK 与智能整理将在 V1.1 开放",
-            "Raw transcript in V1 · BYOK & Writing Tools unlock in V1.1",
+            "默认保留原文 · 可在「写作」中配置 BYOK 和智能整理",
+            "Raw transcript by default · Configure BYOK and Smart Organization in Writing",
         )
     }
 
@@ -326,6 +327,15 @@ impl Strings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn settings_badge_names_the_same_milestone_in_both_locales() {
+        for locale in [Locale::ZhHans, Locale::En] {
+            let strings = Strings::new(locale);
+            assert_eq!(strings.app_title(), "ChimeIn");
+            assert_eq!(strings.product_milestone(), "Milestone 1.1");
+        }
+    }
 
     #[test]
     fn resolves_zh_and_en_locales_cleanly() {

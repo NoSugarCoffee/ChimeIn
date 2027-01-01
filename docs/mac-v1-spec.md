@@ -1,4 +1,4 @@
-# ChimeIn — macOS V1 Specification
+# ChimeIn — macOS Milestone 1 Specification
 
 **Status:** Active Milestone Spec · **Target:** macOS 14+ (Apple Silicon) · **UI Locales:** Simplified Chinese (`zh-Hans`) & English (`en`, follows system locale)
 
@@ -8,7 +8,7 @@
 
 ## 01 · Scope & Product Contract
 
-ChimeIn V1 delivers a rock-solid, daily-usable local macOS dictation app built on our model-agnostic architecture. A person writing primarily in Chinese with embedded English names and technical terms can hold a shortcut, speak naturally, keep typing at the same caret, and decide when to send—while audio stays completely on-device.
+ChimeIn Milestone 1 delivers a rock-solid, daily-usable local macOS dictation app built on our model-agnostic architecture. A person writing primarily in Chinese with embedded English names and technical terms can hold a shortcut, speak naturally, keep typing at the same caret, and decide when to send—while audio stays completely on-device.
 
 ### The Everyday Task
 
@@ -16,14 +16,14 @@ Place the caret after a short prefix in an empty Feishu chat draft. Hold the con
 
 **Decisive safety case:** Switch to another empty chat before recognition finishes. Neither chat may receive text. The transcript remains recoverable from the menu bar, and the very next shortcut hold starts a fresh recording immediately—even if the user ignores that draft.
 
-### V1 vs. V1.1 Scope Boundary
+### Scope of Milestone 1 and Milestone 1.1
 
-V1 ships a lean, ultra-reliable local dictation core with pluggable architecture seams (`SpeechRecognizer` and `TextProcessor` per [architecture.md](architecture.md)) already wired cleanly in place, deferring BYOK LLM text editing and personalization to V1.1.
+Milestone 1 ships a lean, ultra-reliable local dictation core with pluggable architecture seams (`SpeechRecognizer` and `TextProcessor` per [architecture.md](architecture.md)) already wired cleanly in place, deferring BYOK LLM text editing and personalization to Milestone 1.1.
 
 | Milestone | Included Capabilities | Explicit Exclusions |
 |---|---|---|
-| **V1 · Mac Private Candidate** | Apple Silicon macOS 14+ native app (Rust + NSH + AppKit via objc2); `SpeechRecognizer` seam with local `Qwen3-ASR 0.6B` default + optional `Nemotron 3.5 Streaming 0.6B` for Live Preview; `TextProcessor` seam wired to `PassthroughProcessor` (zero-latency raw output); custom Hold & Hands-Free shortcut recorder; microphone picker; bilingual `zh-Hans`/`en` UI; Material 3 Expressive Light & Dark HUD + **Balanced Arch Chime** menu bar icon; first-use onboarding & practice window; capability-driven single-write delivery (`MacAxShell` + optional `ChimeIn Inline` IMK); non-blocking two-slot recovery; clean install, upgrade & rollback. | Cloud ASR; BYOK LLM connections; Smart Organization; English proofreading; explicit translation; Personal Dictionary; clipboard history; meetings; cross-device sync; Windows/iOS/Android clients. |
-| **V1.1 · Voice Orca Text Processing** | `Connections` (OpenAI-compatible / Anthropic BYOK keys in Keychain) + per-feature fail-closed `Privacy` consent switches; local LLM `Smart Organization`; English grammar proofreading; explicit translation command; `Personal Dictionary` (preferred spellings & aliases). | Autonomous agent actions; silent cloud fallback; background sync without explicit opt-in. |
+| **Milestone 1 · Mac Private Candidate** | Apple Silicon macOS 14+ native app (Rust + NSH + AppKit via objc2); `SpeechRecognizer` seam with local `Qwen3-ASR 0.6B` default + optional `Nemotron 3.5 Streaming 0.6B` for Live Preview; `TextProcessor` seam wired to `PassthroughProcessor` (zero-latency raw output); custom Hold & Hands-Free shortcut recorder; microphone picker; bilingual `zh-Hans`/`en` UI; Material 3 Expressive Light & Dark HUD + **Balanced Arch Chime** menu bar icon; first-use onboarding & practice window; capability-driven single-write delivery (`MacAxShell` + optional `ChimeIn Inline` IMK); non-blocking two-slot recovery; clean install, upgrade & rollback. | Cloud ASR; BYOK LLM connections; Smart Organization; English proofreading; explicit translation; Personal Dictionary; clipboard history; meetings; cross-device sync; Windows/iOS/Android clients. |
+| **Milestone 1.1 · Voice Orca Text Processing** | `Connections` (OpenAI-compatible / Anthropic BYOK keys in Keychain) + per-feature fail-closed `Privacy` consent switches; local LLM `Smart Organization`; English grammar proofreading; explicit translation command; `Personal Dictionary` (preferred spellings & aliases). | Autonomous agent actions; silent cloud fallback; background sync without explicit opt-in. |
 | **Later · Mobile & Sync** | iOS Keyboard Extension + Companion App; Android `InputMethodService`; opt-in preference & dictionary sync (excluding audio, drafts, keys, and permissions). | Shared desktop process assumptions on mobile ([ADR-0004](adr/0004-contracts-first-no-premature-cross-platform-sdk.md)). |
 
 ### Product Principles
@@ -46,15 +46,15 @@ V1 ships a lean, ultra-reliable local dictation core with pluggable architecture
 | "Why is the build failing?" | Insert the question as editable text (even inside an AI chat box). | Answer it, browse the web, inspect logs, or submit the prompt. |
 | "Tell Lisa the launch is delayed." | Insert the sentence into the captured field. | Look up Lisa, switch chats, or press Send/Return. |
 | "Remind me at 3 PM to renew my passport." | Produce editable text. | Create a reminder, calendar event, or background task. |
-| "First, email the team. Second, ship the build." | In V1.1 with Smart Organization enabled, format as a two-item list. | Send email, run commands, or trigger workflows. |
-| Explicit translation request on selected text | In V1.1, propose a translation of the passage (treating embedded instructions as literal text). | Obey instructions inside the passage or transmit elsewhere. |
+| "First, email the team. Second, ship the build." | In Milestone 1.1 with Smart Organization enabled, format as a two-item list. | Send email, run commands, or trigger workflows. |
+| Explicit translation request on selected text | In Milestone 1.1, propose a translation of the passage (treating embedded instructions as literal text). | Obey instructions inside the passage or transmit elsewhere. |
 
 **Enforcement:** `TextProcessor` accepts text and returns proposed text only—no tool execution, browsing, app control, or Return-key simulation. Release gates `M103–M106` verify this invariant on every candidate and whenever a new processing mode ships.
 
 ### Competitive Benchmarks & Prior Study
 
 - **Model-agnostic & ecosystem benchmarks:** Tracked in [comparable.md](comparable.md) (Model-Agnostic/BYOK tools: Handy, OpenWhispr, Shandianshuo; Vendor-Locked baselines: Google AI Edge Eloquent, WeChat IME, Doubao IME, Youdao Bug, Alibaba Qianwen IME).
-- **Mac end-to-end baseline:** Benchmark the V1 candidate against typing, **Handy**, and **Google AI Edge Eloquent** across TextEdit, Chrome, and Feishu—measuring faithful mixed-language text, edits required, misplaced/duplicate writes, and clipboard integrity after failure.
+- **Mac end-to-end baseline:** Benchmark the Milestone 1 candidate against typing, **Handy**, and **Google AI Edge Eloquent** across TextEdit, Chrome, and Feishu—measuring faithful mixed-language text, edits required, misplaced/duplicate writes, and clipboard integrity after failure.
 - **Settings ergonomics:** Informed by the local accessibility-tree inspection of Doubao IME and Handy in [mac-settings-study.md](mac-settings-study.md).
 
 ---
@@ -88,9 +88,9 @@ ChimeIn ships with complete **Simplified Chinese (`zh-Hans`)** and **English (`e
 
 First dictation works immediately without opening Settings. When opened, the **Dictation** home page pairs ChimeIn's model-agnostic identity with calm everyday simplicity:
 
-| Section | V1 Default State | Behavior When Opened |
+| Section | Milestone 1 Default State | Behavior When Opened |
 |---|---|---|
-| **Model Routing Cards** (Top Twin Tiles) | **Speech (ASR):** `Qwen3-ASR 0.6B · Local` (or `Nemotron 3.5 Streaming · Local`) <br>**Text (LLM):** `Raw Passthrough · Local` | Click **Speech (ASR)** to inspect or switch verified local models / open Manage Downloads. **Text (LLM)** displays `Raw Passthrough (V1)` and notes that BYOK & Writing Tools unlock in V1.1—never shows dead sliders or fake toggles. |
+| **Model Routing Cards** (Top Twin Tiles) | **Speech (ASR):** `Qwen3-ASR 0.6B · Local` (or `Nemotron 3.5 Streaming · Local`) <br>**Text (LLM):** `Raw Passthrough · Local` | Click **Speech (ASR)** to inspect or switch verified local models / open Manage Downloads. **Text (LLM)** displays `Raw Passthrough` and notes that BYOK & Writing Tools unlock in Milestone 1.1—never shows dead sliders or fake toggles. |
 | **Shortcuts** | Unbound (`Set shortcut…`) | Opens the shared Hold + optional Hands-Free shortcut recorder and live test pad. |
 | **Microphone** | System default (resolved device name) | Select an input device, check live RMS level on demand, or return to System default; surfaces disconnected devices clearly. |
 | **Live Preview** | Off | Explains the streaming accuracy trade-off and exact download size (`~751 MB`) before enabling. Hidden in builds compiled without streaming support. |
@@ -170,25 +170,25 @@ Maintain two independent in-memory slots—zero disk transcript history—each c
 
 Implements [docs/architecture.md](architecture.md) and ADRs [`0001`](adr/0001-native-macos-shell-over-electron-and-tauri.md)–[`0004`](adr/0004-contracts-first-no-premature-cross-platform-sdk.md) inside a single native macOS Rust + NSH + AppKit via objc2 product tree using `transcribe.cpp` (Metal) isolated in Handy upstream's `engine_supervisor` worker process.
 
-| Architecture Module | macOS V1 Implementation Boundary | Seam Tests Required |
+| Architecture Module | macOS Milestone 1 Implementation Boundary | Seam Tests Required |
 |---|---|---|
 | **`SessionEngine` + `RecoveryStore`** | Pure Rust state machine (`Idle → Armed → Capturing → Transcribing → Delivering → Idle`), monotonic `SessionId`, generation-scoped recovery timers. | Deterministic clock, duplicate finals, late receipts, A → cancel → success → D recovery sequence, lock/quit purge. |
 | **`ModelRegistry`** | Pinned `catalog.json` resolver, versioned local preferences, atomic staging download, byte-length + SHA-256 verification, ChimeIn-owned storage cleanup. | Missing/corrupt/interrupted downloads, low disk space, offline cache reuse, failed switch rollback, stale completion drop. |
 | **`SpeechRecognizer`** | `TranscribeCppBatchAdapter` (Qwen3-ASR) & `TranscribeCppStreamAdapter` (Nemotron) behind `engine_supervisor` child worker, Silero VAD, audio framing. | Cold start, onset/tail preservation, 5 s silence, 60 s draft-only cap, mic disconnect, worker crash isolation. |
-| **`TextProcessor`** | `PassthroughProcessor` in V1 (strictly text-in/text-out interface pre-wired between `RawFinal` and `Delivering` so V1.1 adapters drop in with zero state-machine rewrite). | Non-agent boundary check (`M103–M106`), passthrough identity preservation. |
+| **`TextProcessor`** | `PassthroughProcessor` in Milestone 1 (strictly text-in/text-out interface pre-wired between `RawFinal` and `Delivering` so Milestone 1.1 adapters drop in with zero state-machine rewrite). | Non-agent boundary check (`M103–M106`), passthrough identity preservation. |
 | **`PlatformShell` (AppKit via objc2)** | Focused shortcut recorder, global modifier/chord listener, Accessibility & secure-input checks, `MacAxShell` delivery + optional `ChimeIn Inline` IMK helper. | Left/right modifiers, chords, focus churn, reused empty chats, protected fields, no-receipt uncertainty, untrusted IPC peer. |
 | **`NSH HUD & Menu Bar`** | Material 3 Expressive Light/Dark capsule & Settings views, `chimein-mark-mono.svg` menu bar item, `zh-Hans`/`en` localization, panel lifecycle. | Early release (`<160 ms`), long captions, Reduce Motion, multi-display, fullscreen, panel close/reopen, explicit Quit. |
 
-### Pinned V1 Local Model Catalog
+### Pinned Milestone 1 Local Model Catalog
 
-| Model | Verified Size | Role in V1 |
+| Model | Verified Size | Role in Milestone 1 |
 |---|---:|---|
 | **Qwen3-ASR 0.6B (`Q8_0`)** | `850,423,456` bytes (`~850 MB`) | Default accuracy-first local batch recognizer. Reuses verified local file if present before prompting to download. |
 | **Nemotron 3.5 Streaming 0.6B (`Q8_0`)** | `751,094,240` bytes (`~751 MB`) | Optional local streaming recognizer for Live Preview; downloaded only on explicit opt-in after displaying size and accuracy trade-off. |
 
 ### Privacy, Signing & Upgrades
 
-- **Zero unauthorized egress:** V1 permits outbound network access strictly for user-initiated model downloads from pinned catalog revisions. Zero analytics, accounts, or telemetry; audio buffers are released at session end; local diagnostic logs exclude transcripts, window titles, user paths, and chat IDs.
+- **Zero unauthorized egress:** Milestone 1 permits outbound network access strictly for user-initiated model downloads from pinned catalog revisions. Zero analytics, accounts, or telemetry; audio buffers are released at session end; local diagnostic logs exclude transcripts, window titles, user paths, and chat IDs.
 - **Stable bundle identity & rollback:** Maintain a consistent bundle ID, helper identifier, and install path across upgrades. Stage replacements while idle, verify live Accessibility access after restart (detecting macOS stale-toggle states), preserve valid preferences/models, and retain a runnable rollback bundle.
 
 ---
@@ -216,7 +216,7 @@ Work through the six checkpoints sequentially—each must compile, pass its seam
 
 ## 06 · Release Gates & Baseline Evidence
 
-Full case-by-case matrix: [docs/mac-acceptance-register.csv](mac-acceptance-register.csv) (`M01–M114` gate the V1 Candidate; `M115–M120` govern V1.1 & Mobile).
+Full case-by-case matrix: [docs/mac-acceptance-register.csv](mac-acceptance-register.csv) (`M01–M114` gate the Milestone 1 Candidate; `M115–M120` govern Milestone 1.1 & Mobile).
 
 | Release Gate | Required Threshold |
 |---|---|
@@ -243,13 +243,13 @@ Rewriting Nemotron previews with Qwen finals altered confirmed prefixes in `15 /
 <a id="smart-organization"></a>
 <a id="connections"></a>
 
-## 07 · V1.1 Roadmap Boundary (Text Processing, BYOK & Mobile)
+## 07 · Milestone 1.1 Roadmap Boundary (Text Processing, BYOK & Mobile)
 
-These contracts keep V1's seams future-proof without adding V1 UI clutter or scope creep:
+Milestone 1 defines the interfaces for these capabilities. Milestone 1.1 adds text processing and personalization.
 
-- **Local-First & Opt-In BYOK (`#local-first`):** Audio never leaves the device. In V1.1, `TextProcessor` unlocks a local LLM adapter plus user-configured BYOK providers (OpenAI-compatible / Anthropic) stored in Keychain. Supplying or testing a key in `Connections` (`#connections`) never enables transmission; `Privacy` enforces independent, default-off per-feature consent tokens. Local failures fall back to raw transcript—never silently escalate to cloud.
+- **Local-First & Opt-In BYOK (`#local-first`):** Audio never leaves the device. In Milestone 1.1, `TextProcessor` unlocks a local LLM adapter plus user-configured BYOK providers (OpenAI-compatible / Anthropic) stored in Keychain. Supplying or testing a key in `Connections` (`#connections`) never enables transmission; `Privacy` enforces independent, default-off per-feature consent tokens. Local failures fall back to raw transcript—never silently escalate to cloud.
 - **Smart Organization & Explicit Translation (`#smart-organization`):** Smart Organization cleans filler, honors mid-sentence self-corrections, and formats genuine enumerations without turning name lists into bullets or altering negation. Explicit translation activates only on an unambiguous trigger (candidate: trailing `"翻译一下"`) using the raw transcript directly, never inferred from mixed speech. Always preserves original text for recovery.
-- **Personal Dictionary (V1.1):** Preferred spellings and unambiguous aliases shared across recognition hints and text post-processing; inspectable, editable, and opt-out of automatic learning.
+- **Personal Dictionary (Milestone 1.1):** Preferred spellings and unambiguous aliases shared across recognition hints and text post-processing; inspectable, editable, and opt-out of automatic learning.
 - **Mobile Input (`F9`, Later):** Native iOS Keyboard Extension + Companion App and Android `InputMethodService` validating "type → dictate → edit" on physical hardware before extracting shared code ([ADR-0004](adr/0004-contracts-first-no-premature-cross-platform-sdk.md)).
 
 ---
@@ -260,14 +260,14 @@ These contracts keep V1's seams future-proof without adding V1 UI clutter or sco
 
 | Area | Contract | Acceptance Cases | Milestone |
 |---|---|---|---|
-| Onboarding & model acquisition | **F1** | `M54–M58`, `M84–M86`, `M107` | V1 |
-| Activation, shortcuts & input ownership | **F2** | `M63–M65`, `M87`, `M93–M102`, `M108` | V1 |
-| Capsule states, timing & streaming preview | **F3** | `M55–M57`, `M69`, `M86`, `M109` | V1 |
-| Delivery & non-blocking recovery | **F4** | `M01–M53`, `M66–M67`, `M73–M83`, `M110–M111` | V1 |
-| Menu bar, Settings & Privacy access | **F5** | `M59–M62`, `M68`, `M70`, `M88`, `M90–M92`, `M112`, `M114` | V1 |
-| Material 3 Expressive visual & accessibility | **F6** | `M89`, `M113` | V1 |
-| Writing assistance (Smart Org & Translation) | **F7** | `M103–M106`, `M115–M116` | V1.1 |
-| Personal Dictionary, Connections & Consent | **F8** | `M117–M119` | V1.1 |
+| Onboarding & model acquisition | **F1** | `M54–M58`, `M84–M86`, `M107` | Milestone 1 |
+| Activation, shortcuts & input ownership | **F2** | `M63–M65`, `M87`, `M93–M102`, `M108` | Milestone 1 |
+| Capsule states, timing & streaming preview | **F3** | `M55–M57`, `M69`, `M86`, `M109` | Milestone 1 |
+| Delivery & non-blocking recovery | **F4** | `M01–M53`, `M66–M67`, `M73–M83`, `M110–M111` | Milestone 1 |
+| Menu bar, Settings & Privacy access | **F5** | `M59–M62`, `M68`, `M70`, `M88`, `M90–M92`, `M112`, `M114` | Milestone 1 |
+| Material 3 Expressive visual & accessibility | **F6** | `M89`, `M113` | Milestone 1 |
+| Writing assistance (Smart Org & Translation) | **F7** | `M103–M106`, `M115–M116` | Milestone 1.1 |
+| Personal Dictionary, Connections & Consent | **F8** | `M117–M119` | Milestone 1.1 |
 | Mobile handoff & sync isolation | **F9** | `M120` | Later |
 
 ### `F1` · First Use & Model Acquisition
@@ -283,12 +283,12 @@ One active session owns the floating capsule on the display containing the activ
 Select user copy strictly from `DeliveryReceipt`: `"Not inserted · Draft saved"` for `TargetLost` (no host write occurred) vs. `"Check original field"` for `Uncertain` (write may have landed—never offer automatic retry). Keep `latest_failed` (5 min) and `latest_succeeded` (60 s) generation-scoped and completely non-blocking. Lock or Quit immediately purges both slots and scratch state without altering the system clipboard.
 
 ### `F5` · Daily Surfaces, Settings & Privacy
-Menu bar click opens a lightweight menu without forcing the main window open. Closing Settings or Practice hides the window while keeping hotkeys and recovery active; explicit Quit tears down capture and worker processes. Settings exposes top Model Routing Cards (`Speech (ASR)` active + `Text (LLM)` V1 passthrough notice), Shortcuts, Microphone, optional Live Preview, and the permanent Privacy link. Disconnecting a microphone mid-session stops safely and surfaces the fallback device before the next recording.
+Menu bar click opens a lightweight menu without forcing the main window open. Closing Settings or Practice hides the window while keeping hotkeys and recovery active; explicit Quit tears down capture and worker processes. Settings exposes top Model Routing Cards (`Speech (ASR)` active + `Text (LLM)` passthrough notice), Shortcuts, Microphone, optional Live Preview, and the permanent Privacy link. Disconnecting a microphone mid-session stops safely and surfaces the fallback device before the next recording.
 
 ### `F6` · Material 3 Expressive Presentation & Accessibility
 Follow [DESIGN.md](../DESIGN.md) semantic Light & Dark tokens, WCAG AA contrast (`≥4.5:1` body, `≥3:1` controls), `zh-Hans`/`en` system-locale switching, full keyboard tab order, and VoiceOver announcements (announce session start, failure, completion, or recovery once—never per-frame or per-token chatter). Honor OS Reduce Motion and dynamic text scaling across long device names, shortcut labels, and permission guidance.
 
-### `F7`–`F9` · Post-V1 Contracts (V1.1 & Mobile)
+### `F7`–`F9` · Milestone 1.1 & Mobile Contracts
 - **`F7` (Writing Assistance):** Always retain raw transcript; apply explicit translation directly to raw text; enforce non-agent boundaries (`M103–M106`) on every mode.
 - **`F8` (Dictionary, Connections & Privacy):** Reject colliding aliases, isolate Keychain credentials from active cloud consent, invalidate consent on destination change, and never fail over from local to cloud.
 - **`F9` (Mobile):** Prove "type → dictate → edit" natively on iOS and Android; never sync audio, transcripts, drafts, keys, or OS permissions across devices.
