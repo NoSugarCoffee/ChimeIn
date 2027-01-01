@@ -9,7 +9,6 @@ Personal dictionary lets a user add preferred spellings (names, product terms, a
 - `dict-persist` saves entries atomically to `dictionary.json` inside `CHIMEIN_DATA_DIR`.
 - `dict-remove` deletes an entry from the UI and removes it from `dictionary.json`.
 - `dict-apply-live` normalizes added terms during the Milestone 1.1 dictation text pipeline (and exposes the reversible original transcript).
-
 - `dict-developer` enables or disables the local pack without mutating personal entries.
 - `dict-import` previews a UTF-8 file, skips duplicates, conflicts and invalid rows, then cancels or saves new terms together.
 
@@ -18,7 +17,6 @@ Personal dictionary lets a user add preferred spellings (names, product terms, a
 - Choose `Dictionary` in the left navigation rail.
 - Choose `+ Add Term` to open the native entry modal, fill `Preferred` and optional comma-separated `Aliases`, and choose `Add`.
 - Choose `Remove` on an existing entry row to delete it.
-
 - Choose `Enable` or `Disable` under `Developer terms`.
 - Choose `Import…`, select UTF-8 text or TSV, review each page and choose `Cancel` or `Import new terms`.
 
@@ -31,7 +29,7 @@ Preconditions:
 
 - **Navigate to Dictionary tab.** Click `AXButton (Dictionary)` by its fresh `element_token`. `AXStaticText` shows `"Personal Dictionary"`, `AXButton (+ Add Term)`, and UTF-8 guidance. Capture `$RUN_DIR/artifacts/personal-dictionary/dict-empty.png`.
 - **Open modal and add a term.** Click `AXButton (+ Add Term)`. Locate the native AppKit alert window via `cua-driver call list_windows "{\"pid\":$PID,\"session\":\"$SESSION\"}"`, read its fields via `get_window_state`, type `"Lisa"` into the first `AXTextField` (`Preferred`) and `"利斯"` into the second `AXTextField` (`Aliases`), then click `AXButton (Add)`.
-- **Verify UI and disk persistence.** Re-read the main window via `get_window_state`. `"Lisa"` and `"Aliases:  利斯"` (with `AXButton (Remove)`) appear in the list. Capture `$RUN_DIR/artifacts/personal-dictionary/dict-added.png`. Read `"$RUN_DIR/data/dictionary.json"` and confirm the JSON entry has `"preferred": "Lisa"` and `"aliases": ["利斯"]`.
+- **Verify UI and disk persistence.** Re-read the main window via `get_window_state`. `"Lisa"` and `"Aliases: 利斯"` (with `AXButton (Remove)`) appear in the list. Capture `$RUN_DIR/artifacts/personal-dictionary/dict-added.png`. Read `"$RUN_DIR/data/dictionary.json"` and confirm the JSON entry has `"preferred": "Lisa"` and `"aliases": ["利斯"]`.
 - **Remove entry and confirm persistence.** Click `AXButton (Remove)` on the `Lisa` row. The personal count returns to zero, and `"$RUN_DIR/data/dictionary.json"` has `"entries": []`. Capture `$RUN_DIR/artifacts/personal-dictionary/dict-removed.png`.
 
 - **Toggle and restart.** Press `Enable`, verify `developer_enabled: true` and unchanged `entries` on disk, reopen the same isolated profile and verify `Disable`. Repeat in Chinese (`开启` / `关闭`) and at narrow width. Save screenshots and AX trees under `artifacts/personal-dictionary/`.

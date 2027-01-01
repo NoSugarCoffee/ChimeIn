@@ -36,6 +36,8 @@ class Provider(BaseHTTPRequestHandler):
             "key_changed": bool(self.server.last_key and self.server.last_key != key),
             "canary": any(word in text for word in ("CanaryTerm", "CanaryAlias", "CanaryFile")),
             "target_prompt": "Simplified Chinese" in text,
+            "corrected_source": "Cedar will postpone the release" in messages[-1]["content"]
+                                and "Lisa" not in text,
             "source_present": "postpone the release" in messages[-1]["content"],
         }), flush=True)
         self.server.last_key = key

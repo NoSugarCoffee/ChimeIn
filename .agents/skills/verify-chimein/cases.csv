@@ -2,7 +2,7 @@ id,feature,gate,fixture,action,expect
 U001,window-close-hide-reopen,M114,Ready,Click the red close control on Settings,"Settings leaves list_windows, kill -0 on the owned PID succeeds and status menu remains"
 U002,window-navigation,M88,Ready,Open Privacy then press the left Dictation button,Both routing cards and Try Sample return with Dictation selected
 U003,window-navigation,M88,Ready,Press Writing on the left rail,"Show Smart Organization, connections and + Add Connection"
-U004,dict-empty-state,M117,Ready,Press Dictionary on the left rail,"Show Personal Dictionary, + Add Term and empty guidance"
+U004,dict-empty-state,M117,Ready,Press Dictionary on the left rail,"Show Personal Dictionary, + Add Term and UTF-8 guidance"
 U005,models-catalog-display,M55,Ready,Press Models on the left rail,"Qwen 850 MB Apache-2.0 and Nemotron 751 MB NVIDIA Open Model, Installed with correct origins"
 U006,window-navigation,M88,Ready,Press Privacy on the left rail without using the footer,"Audio stays on this Mac, Recheck and Clear Drafts appear"
 U007,privacy-audio-local-banner,M88,Ready,From each other page press Privacy & Cloud Consent →,Privacy becomes selected with microphone and Accessibility rows
@@ -152,16 +152,16 @@ U150,writing-add-connection,M118,Writing,Select OpenAI-Compatible and save fixtu
 U151,writing-add-connection,M118,Writing,Select Anthropic Claude and save fixture A,anthropic persisted with no requests
 U152,writing-add-connection,M118,Writing,Select Local Ollama and save local fixture values,local_ollama persisted and Loopback shown
 U153,writing-add-connection,M118,Guest,Fill A with synthetic key in secure field and Save,"Masked, account exists in guest Keychain, no key field or value in JSON or logs"
-U154,writing-add-connection,M118,Guest,"Test keyed A, edit it leaving Key blank, Save and Test again",Original account still works against guest stub
-U155,writing-add-connection,M118,Guest,"Test keyed A, change to second synthetic key via Edit then Save and Test again","Only replacement accepted by guest stub, one account for A"
+U154,writing-add-connection,M118,Guest,"Test keyed A, edit it leaving Key blank, Save and Test again",Stub reports key_present and no key change for the single A account
+U155,writing-add-connection,M118,Guest,"Test keyed A, change to second synthetic key via Edit then Save and Test again","Stub reports key_present and key_changed, one account for A"
 U156,writing-add-connection,M118,Writing,Start the local stub then save the first local fixture connection,"One selected profile, five public fields, no consent or key, zero requests"
 U157,writing-add-connection,M118,Writing,"Explicitly choose Local Ollama and loopback address, save and inspect Privacy","Local on all three rows, no remote egress"
 U158,writing-add-connection,M118,Writing,"Try blank name, blank model and malformed URL separately on Save","Validation error each time, no new row or orphan account"
 U159,writing-add-connection,M118,Writing,Choose Local Ollama with https://invalid.example then Save,Rejected as non-loopback with no row
 U160,writing-add-connection,M118,Fault,"Reject guest Keychain writes, submit a valid keyed profile then click OK","Save Failed and Cannot save to Keychain, no profile added"
-U161,privacy-consent-grant-revoke,M118,Remote,Change authorized A provider to Anthropic via Edit and Save,"All three grants and binding gone, next dictation sends nothing"
-U162,privacy-consent-grant-revoke,M118,Remote,Change only base URL path from /v1 to /v2 on authorized A and Save,"All grants and binding gone, no inference until reauthorized"
-U163,privacy-consent-grant-revoke,M118,Remote,Change only model to cedar-2 via Edit and Save,No inherited grants or request after restart
+U161,privacy-consent-grant-revoke,M118,Remote,Enable organizer then change authorized A provider to Anthropic via Edit and Save,"All three grants and binding gone, next dictation sends nothing"
+U162,privacy-consent-grant-revoke,M118,Remote,Enable organizer then change only base URL path from /v1 to /v2 on authorized A and Save,"All grants and binding gone, no inference until reauthorized"
+U163,privacy-consent-grant-revoke,M118,Remote,Enable organizer then change only model to cedar-2 via Edit and Save,No inherited grants or request after restart
 U164,privacy-consent-grant-revoke,M118,Remote,"Rename authorized A without changing endpoint, provider or model","Same ID and fingerprint, prior authorization unchanged"
 U165,writing-add-connection,M118,Writing,Fill Add with local fixture values then Cancel,"No card, account or file change"
 U166,writing-add-connection,M118,Remote,"Edit keyed A, change URL and placeholder then Cancel","Original account, public fields, selection and grants untouched"
@@ -172,11 +172,11 @@ U170,dict-add-modal,M117,Dictionary,Add Lisa with Aliases blank,Empty array and 
 U171,dict-add-modal,M117,Dictionary,"Add Lisa with aliases Lysa, Leesa， Lyssa",Exactly three trimmed aliases in order
 U172,dict-persist,M117,Dictionary,"Add preferred Lisa with alias Lysa, quit, relaunch, then run the interrupted_dictionary_save core test separately","One identical row, stable ID and valid dictionary.json, no partial file"
 U173,dict-add-modal,M117,Dictionary,Submit whitespace Preferred,No entry or disk change
-U174,dict-add-modal,M117,Dictionary,"Add Lisa with Lysa, LYSA","Duplicate alias notice, original list intact"
-U175,dict-add-modal,M117,Dictionary,Add Lisa with Lysa then separately add Cedar with alias LYSA and with alias Lisa,"Collision messages, Lisa survives unchanged"
+U174,dict-add-modal,M117,Dictionary,"Add Lisa with Lysa, LYSA","Validation notice, original list intact"
+U175,dict-add-modal,M117,Dictionary,Add Lisa with Lysa then separately add Cedar with alias LYSA and with alias Lisa,"Validation messages, Lisa survives unchanged"
 U176,dict-add-modal,M117,Dictionary,Add Lisa with Lysa then try lisa and Lysa as new preferred values,Both rejected without overwrite
 U177,dict-add-modal,M117,Dictionary,Fill both fields and click Cancel,No added entry or file mutation
-U178,dict-remove,M117,Dictionary,Add Lisa then click Remove on the only row,Empty guidance and entries array empty
+U178,dict-remove,M117,Dictionary,Add Lisa then click Remove on the only row,Personal count zero and entries array empty
 U179,dict-remove,M117,Dictionary,"Add Lisa and Cedar, remove Cedar then relaunch","Only Lisa remains, deleted alias no longer applied"
 U180,dict-remove,M117,Dictionary,"Add terms T01 through T12, scroll and remove T12",First eleven entries remain in order
 U181,models-switch-active,M86,Ready,Click Use Model on Nemotron then on Qwen after Ready,"New load log and Active swap each time, selected_model_id survives relaunch"
@@ -287,7 +287,7 @@ R044,dictation-display,M113,Guest,"Repeat with dark and light appearance, long i
 R045,dictation-display,M113,Guest,Turn on Reduce Motion in guest then exercise both HUD modes,"Static meter and reduced transitions, no moving waveform"
 R046,dictation-display,M113,Guest,"Tab through all controls with VoiceOver, activate focused buttons with Space","Visible ordered focus, one announcement per state, no per-frame chatter"
 R047,window-menubar-identity,M114,Ready,Inspect app and status AX items,"ChimeIn title and help, no host placeholder name"
-R048,window-menubar-identity,M89,Guest,Inspect status item against packaged template in both appearances,"Crisp 18 pt chime glyph, no fallback letter C"
+R048,window-menubar-identity,M89,Guest,Inspect status item against packaged template in both appearances,"Crisp G-M3 B template with open C and three distinct bars at 18 pt, no plain C fallback"
 R049,window-cross-app-and-inline,M75,Inline,"Select Inline, enable Live and dictate","Marked range at caret only, waveform without duplicate caption, one commit"
 R050,window-cross-app-and-inline,M75,Inline,Repeat with Live off and Qwen,"No interim words, one final commit"
 R051,window-cross-app-and-inline,M78,Inline,Change active input client during marked text,No final in new client or duplicate caption
@@ -299,13 +299,13 @@ R056,writing-toggles,M115,Voice,Disable all writing and clear dictionary then di
 R057,writing-local-fallback,M115,Voice,"Enable Smart Organization with no connection and dictate correction, list, names and negation fixtures","Corrected time and numbered tasks, names remain prose, negation retained, no network"
 R058,writing-toggles,M115,Remote,Authorize only proofreading and dictate the English fixture,"Only English corrected, names and numbers unchanged, original recoverable"
 R059,writing-toggles,M115,Remote,"Enable organizer and proofreader, authorize only one and dictate",No unapproved combined request and local result usable
-R060,writing-translate-target,M116,Remote,"Enable translation and organization, authorize translation and dictate explicit suffix","One translation request with source_present true, target matches pill and original retained"
+R060,writing-translate-target,M116,Remote,"Enable translation and organization, authorize translation and dictate explicit suffix","One translation request with source_present and target_prompt true, original retained"
 R061,writing-translate-target,M116,Remote,"Enable only translation and repeat with quoted, negated and empty suffix fixtures",No translation or translation request
-R062,writing-translate-target,M116,Remote,"Add Lisa alias for Cedar, say Lisa will postpone the release, translate this. Compare source marker at the stub","Compare request to specified source, no organizer pass or unrelated vocabulary"
+R062,writing-translate-target,M116,Remote,"Enable explicit translation, add Lisa alias for Cedar, say Lisa will postpone the release, translate this. Compare source marker at the stub","corrected_source and target_prompt true, no original alias, no unrelated vocabulary"
 R063,dict-apply-live,M117,Changed,"Compare bundled output before adding Cedar with alias Lisa, after adding and after removal. Run the offline_dictionary_then_organizer test for LisaJane","Only whole matches change, original accessible, removal restores output"
 R064,writing-local-fallback,M103,Remote,Dictate the non-agent fixture in every writing mode with matching authorization as needed,Only editable output and no execution or send. Inspect prompt constraints separately from stub replies
 R065,privacy-consent-fail-closed,M118,Remote,Revoke All then try each enabled writing task separately,"No user-text requests for any task, no key-triggered consent"
-R066,privacy-consent-grant-revoke,M118,Remote,"Authorize only translation, dictate organizer then translation with unrelated dictionary entry","Only translation hits stub, source_present true and canary false, no unrelated terms, aliases or paths"
+R066,privacy-consent-grant-revoke,M118,Remote,"Enable organizer and translation, revoke all then authorize only translation, add CanaryTerm and CanaryAlias and dictate correction then explicit translation","Only translation hits stub, source_present true and canary false, no unrelated terms, aliases or paths"
 R067,privacy-consent-fail-closed,M118,Guest,Save an actual non-loopback fixture URL in OpenAI mode then inspect Privacy,"Off (Local) controls, never Local, no automatic request"
 R068,writing-local-fallback,M118,Remote,"Test authorized translation with 500, empty body and timeout separately","No new destination or late insertion, local fallback notice on error, compare raw in recovery if available"
 R069,privacy-audio-local-banner,M91,Guest,"Inspect local egress counters, storage and sanitized logs during sample and dictation","Zero audio or unauthorized requests, no transcript or key in persistent diagnostics"
@@ -332,3 +332,19 @@ N032,models-acquisition,M84,Managed,Inspect managed row then Redownload and insp
 N033,dictation-sample-wave,M54,Fault,Play a guest sample from a disposable test bundle missing sample.wav,"Sample failed and retry guidance, no false microphone warning"
 N034,privacy-permissions-recheck,M112,Grants,"With and without a binding, inspect Dictation before and after granting guest Accessibility","Guidance distinguishes missing shortcut, missing AX, both and ready, no capture"
 N035,writing-toggles,M118,Ready,Enable proofread and translation without connection and return to Dictation,Optional Writing identifies missing tasks and Select a connection in Writing
+D001,dict-developer,M117,Dictionary,Inspect Developer terms on clean and existing guest profiles,"Off by default with Enable, absent file or developer_enabled false, no preset in entries"
+D002,dict-developer,M117,Dictionary,"Add Cedar, press Enable and relaunch","Disable visible, developer_enabled true with only Cedar in entries"
+D003,dict-developer,M117,Dictionary,With Cedar saved press Enable then Disable and relaunch,"Enable returns, false on disk and Cedar unchanged"
+D004,dict-developer,M117,Guest,"Enable and compare final practice sample with the developer fixture before and after, then disable","Only enabled final normalizes 克劳德代码 to Claude Code, Google Cloud Code intact, original recoverable"
+D005,dict-developer,M117,Guest,"Add preferred Cedar with alias 克劳德代码, enable pack and use same developer sample",Personal spelling Cedar takes priority without adding presets to entries
+D006,dict-import,M117,Dictionary,Press Import… then cancel the file chooser,"No preview, entries or file mutation"
+D007,dict-import,M117,Dictionary,Press Import… and select UTF-8 terms.tsv from the dictionary recipe,"One new, duplicate, conflicting and invalid line each with row numbers, no file mutation"
+D008,dict-import,M117,Dictionary,Repeat D007 and press Cancel inside the preview,"List returns, previous bytes or absent file unchanged"
+D009,dict-import,M117,Dictionary,Repeat D007 then confirm Import new terms and restart,"Only One with alias First added, no invalid or conflicting row, pack state unchanged"
+D010,dict-import,M117,Dictionary,After D009 reimport the same file,"No new terms or confirmation button, Cancel leaves file unchanged"
+D011,dict-import,M117,Dictionary,Select UTF-8 terms.txt containing Cedar and Pine on separate lines and confirm,Two independent new spellings with no aliases
+D012,dict-import,M117,Dictionary,"Preview bundled developer.tsv on a clean profile, use Next through last page then Previous","Forty new terms, page boundaries correct and no duplicates or disk changes"
+D013,dict-import,M117,Dictionary,"Confirm the forty-term preview, use Next and Previous on personal list and remove a second-page entry","Only selected ID disappears after restart, pagination remains valid"
+D014,dict-import,M117,Dictionary,"Choose invalid UTF-8, a file above 1 MiB and 2001 lines separately","Each rejected with feedback, saved dictionary unchanged"
+D015,dict-import,M117,Guest,Change guest dictionary after preview and confirm import,"No overwrite of newer contents, conflict reported"
+D016,dict-import,M118,Remote,"Import CanaryTerm with CanaryAlias from CanaryFile.txt, enable pack and translation, revoke all then authorize only translation and dictate unrelated explicit source","Only authorized corrected source in request, no aliases, glossary or file path. Stub shows canary false"

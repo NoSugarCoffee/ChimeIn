@@ -12,7 +12,7 @@
 
 ## macOS verification
 
-The [verification skill](../.agents/skills/verify-chimein/features/README.md) maps current macOS entry points to [action and result pairs](../.agents/skills/verify-chimein/cases.csv). Use the [guest fixtures](../.agents/skills/verify-chimein/RUNBOOK.md) for real permission changes, capture, menu actions and interrupted delivery. For example, N018 exercises an empty chat round trip, U212 clears populated recovery slots, and U161–163 change each component of a previously authorized destination. N001–009 cover the interface language and milestone. N010–016 distinguish permission refresh outcomes.
+The [verification skill](../.agents/skills/verify-chimein/features/README.md) maps current macOS entry points to [action and result pairs](../.agents/skills/verify-chimein/cases.csv). Use the [guest fixtures](../.agents/skills/verify-chimein/RUNBOOK.md) for real permission changes, capture, menu actions and interrupted delivery. For example, N018 exercises an empty chat round trip, U212 clears populated recovery slots, and U161–163 change each component of a previously authorized destination. N001–009 cover the interface language and milestone. N024–035 exercise first use and model-dependent actions. D001–016 exercise the developer pack, reviewed imports and limits on sharing vocabulary. N010–016 distinguish permission refresh outcomes.
 
 The [acceptance register](mac-acceptance-register.csv) owns repetitions and candidate evidence. A case references a related gate without certifying it. The capability map also includes proposed and mobile behavior outside the desktop verification scope.
 

@@ -56,6 +56,14 @@ class Cases(unittest.TestCase):
         path.write_text(path.read_text().replace("## Sub-features", "## Sub-features\n- `missing` absent"))
         self.rejected(self.rows, "without cases.*missing")
 
+    def test_pack_never_materializes_presets_in_personal_entries(self):
+        data = self.root / "data"
+        data.mkdir()
+        row = dict(preferred="Cedar", aliases=[])
+        for entries, valid in [([row], True), ([row, dict(preferred="GitHub", aliases=[])], False)]:
+            (data / "dictionary.json").write_text(json.dumps(dict(developer_enabled=True, entries=entries)))
+            self.assertEqual(check_data("D002", self.root), valid)
+
     def test_data_rejects_extra_grant_and_wrong_destination(self):
         data = self.root / "data"
         data.mkdir()

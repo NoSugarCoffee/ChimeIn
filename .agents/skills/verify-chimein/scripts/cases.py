@@ -8,7 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 FIELDS = ["id", "feature", "gate", "fixture", "action", "expect"]
 BASELINE = {f"{series}{n:03}" for series, count in
-            (("U", 218), ("R", 72), ("C", 8), ("N", 35)) for n in range(1, count + 1)}
+            (("U", 218), ("R", 72), ("C", 8), ("N", 35), ("D", 16)) for n in range(1, count + 1)}
 
 
 def load_cases(root, gates):
@@ -80,6 +80,13 @@ def check_data(key, run):
             raise ValueError("refusing symlink")
         return json.loads(path.read_text())
 
+    if key in {"D002", "D003", "D009"}:
+        dictionary = read("dictionary")
+        entries = dictionary["entries"]
+        preferred, aliases = ("One", ["First"]) if key == "D009" else ("Cedar", [])
+        return (dictionary["developer_enabled"] is (key == "D002")
+                and len(entries) == 1 and entries[0]["preferred"] == preferred
+                and entries[0]["aliases"] == aliases)
     if key in {"U172", "U178"}:
         entries = read("dictionary")["entries"]
         return entries == [] if key == "U178" else (

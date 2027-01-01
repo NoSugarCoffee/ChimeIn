@@ -8,6 +8,7 @@ Use the [matrix](../cases.csv) and [runbook](../RUNBOOK.md) with each chapter. E
 
 - U001–U218 cover control and state combinations, including secondary entry points and disabled states. Keep these IDs stable across UI migrations.
 - R001–R072 cover behavioral outcomes such as receipt loss and data retention. C001–C008 are CLI branches. N001–N035 cover language, milestone, permission feedback, Keychain error dismissal, cross-chat risks, the left rail, and model-dependent first use.
+- D001–D016 cover developer terms, import review, pagination, persistence and vocabulary isolation.
 - A single gesture can supply proof for multiple assertions. Preserve each result separately. Run `python3 scripts/check-verify-skill.py` and `python3 -B scripts/test-verify-skill.py` when editing the catalog.
 
 ## Baseline preconditions
@@ -51,7 +52,7 @@ Keep implementation details out of the map. Name only user paths, stable handles
 
 - [Dictation and floating voice HUD](./dictation-and-hud.md) covers shortcut editing, microphone selection, physical capture, cross-chat safety, sample playback, live preview vs wave HUD capsule, non-blocking recovery slots, model switching from the Dictation tab, and Metal ASR CLI probes.
 - [Writing tools and BYOK connections](./writing-and-byok.md) covers Smart Organization, English Proofreading, Explicit Translation target cycling, adding/selecting/testing/deleting BYOK or local Ollama connections via native modal and Keychain, and offline fallback.
-- [Personal dictionary](./personal-dictionary.md) covers adding preferred spellings and aliases via native modal, word-boundary replacement and casing normalization, alias collision protection, removal, and disk persistence.
+- [Personal dictionary](./personal-dictionary.md) covers developer terms, reviewed imports, pagination, adding preferred spellings and aliases via native modal, word-boundary replacement and casing normalization, alias collision protection, removal, and disk persistence.
 - [Models and catalog](./models-and-catalog.md) covers pinned Qwen3-ASR 0.6B and Nemotron 3.5 Streaming 0.6B status, shared cache reuse, acquisition, cancellation, ownership-safe removal, active model switching, and SHA-256 catalog verification.
 - [Privacy and cloud consent](./privacy-and-consent.md) covers fail-closed per-feature cloud text consent, destination fingerprint binding, one-click Revoke All, permission status/recheck, and immediate draft purge.
 - [Window lifecycle and menu bar](./window-and-menubar.md) covers live interface language changes and persistence, closing the main window to the menu bar without surfacing a blank host window, reopening cleanly, Practice window, Cross-App Setup modal, and `ChimeIn Inline` IMK server verification.
