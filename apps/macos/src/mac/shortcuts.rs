@@ -176,7 +176,7 @@ struct Keys {
     generation: u64,
     held: Option<HeldKey>,
     phase: Phase,
-    armed: bool,
+    toggle_pressed: Option<f64>,
 }
 #[derive(PartialEq, Debug)]
 enum Trigger {
@@ -189,7 +189,7 @@ impl Keys {
     fn clear(&mut self) {
         self.held = None;
         self.phase = Phase::Idle;
-        self.armed = false;
+        self.toggle_pressed = None;
         self.generation = self.generation.wrapping_add(1)
     }
     fn release(&mut self) -> Option<Trigger> {
@@ -233,11 +233,11 @@ impl Keys {
         if ty == NSEventType::FlagsChanged {
             self.held = None;
         }
-        if self.armed
+        if self.toggle_pressed.is_some()
             && (ty != NSEventType::FlagsChanged
                 || self.toggle.as_ref().is_none_or(|b| code != b.key_code))
         {
-            self.armed = false;
+            self.toggle_pressed = None;
         }
         if repeat {
             return None;
@@ -281,9 +281,9 @@ impl Keys {
                 && code == b.key_code
             {
                 if solo_down(b, flags) && mask(flags) == b.modifier_mask {
-                    self.armed = true
-                } else if self.armed {
-                    self.armed = false;
+                    self.toggle_pressed = Some(time)
+                } else if let Some(pressed) = self.toggle_pressed.take() {
+                    timing!("toggle_press event_us={:.0}", pressed * 1e6);
                     return Some(Trigger::Toggle);
                 }
             }
@@ -350,8 +350,10 @@ fn trigger(m: MainThreadMarker, toggle: bool, watch: bool) {
     } else {
         KEYS.with_borrow(|k| k.held)
     };
+    timing!("shortcut_recognized toggle={toggle}");
     match delivery::snapshot(m, held) {
         Ok(token) => {
+            timing!("target_snapshot token={token}");
             send(if toggle {
                 Message::HandsFreeToggle(token)
             } else {
@@ -384,6 +386,7 @@ fn handle(m: MainThreadMarker, e: &NSEvent) -> bool {
     let action = KEYS.with_borrow_mut(|k| k.observe(e));
     match action {
         Some(Trigger::Arm) => {
+            let pressed = e.timestamp();
             let baseline = activity();
             let (id, observed) =
                 KEYS.with_borrow(|k| (k.generation, k.hold.as_ref().is_some_and(physically_down)));
@@ -392,13 +395,20 @@ fn handle(m: MainThreadMarker, e: &NSEvent) -> bool {
                 if KEYS.with_borrow_mut(|k| {
                     id == k.generation && k.arm(observed, down, activity() == baseline)
                 }) {
+                    timing!("hold_press event_us={:.0}", pressed * 1e6);
                     trigger(m, false, down)
                 }
             })
         }
-        Some(Trigger::Start) => trigger(m, false, true),
+        Some(Trigger::Start) => {
+            timing!("hold_press event_us={:.0}", e.timestamp() * 1e6);
+            trigger(m, false, true)
+        }
         Some(Trigger::Stop) => emit(Key::Released),
-        Some(Trigger::Toggle) => trigger(m, true, false),
+        Some(Trigger::Toggle) => {
+            timing!("toggle_event event_us={:.0}", e.timestamp() * 1e6);
+            trigger(m, true, false)
+        }
         None => {}
     }
     false

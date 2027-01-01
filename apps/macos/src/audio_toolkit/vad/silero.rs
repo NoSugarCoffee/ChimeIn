@@ -18,12 +18,12 @@ pub struct SileroVad {
 
 impl SileroVad {
     pub fn new<P: AsRef<Path>>(model_path: P, threshold: f32) -> Result<Self> {
-        if !(0.0..=1.0).contains(&threshold) {
-            anyhow::bail!("threshold must be between 0.0 and 1.0");
-        }
+        Self::from_model(&Self::load(model_path)?, threshold)
+    }
 
+    pub fn load(model_path: impl AsRef<Path>) -> Result<Model> {
         init_cpu_backends()?;
-        let model = Model::load_with(
+        Model::load_with(
             model_path.as_ref(),
             &ModelOptions {
                 backend: Backend::Cpu,
@@ -31,7 +31,13 @@ impl SileroVad {
                 ..Default::default()
             },
         )
-        .map_err(|e| anyhow::anyhow!("Failed to load VAD model: {e}"))?;
+        .map_err(|e| anyhow::anyhow!("Failed to load VAD model: {e}"))
+    }
+
+    pub fn from_model(model: &Model, threshold: f32) -> Result<Self> {
+        if !(0.0..=1.0).contains(&threshold) {
+            anyhow::bail!("threshold must be between 0.0 and 1.0");
+        }
 
         let info = model
             .vad_info()

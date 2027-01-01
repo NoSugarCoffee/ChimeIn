@@ -1,4 +1,4 @@
-use std::sync::{mpsc, Arc};
+use std::sync::Arc;
 
 use handy_recorder::{AudioChunk, Sink};
 
@@ -89,7 +89,8 @@ pub struct CaptureSink {
     on_audio: AudioFrameCallback,
     /// Signalled on the first chunk: the device is delivering audio. Silence
     /// counts; readiness is not speech.
-    ready: Option<mpsc::Sender<()>>,
+    ready: Option<Box<dyn FnOnce() + Send>>,
+    input_samples: usize,
     samples: Vec<f32>,
     heard_sound: bool,
 }
@@ -106,7 +107,7 @@ impl CaptureSink {
         policy: VadPolicy,
         on_levels: LevelCallback,
         on_audio: AudioFrameCallback,
-        ready: mpsc::Sender<()>,
+        ready: impl FnOnce() + Send + 'static,
     ) -> Self {
         if policy != VadPolicy::Disabled {
             let hangover = vad.hangover_for(policy);
@@ -125,7 +126,8 @@ impl CaptureSink {
             ),
             on_levels,
             on_audio,
-            ready: Some(ready),
+            ready: Some(Box::new(ready)),
+            input_samples: 0,
             samples: Vec::new(),
             heard_sound: false,
         }
@@ -171,10 +173,15 @@ impl CaptureSink {
 
 impl Sink for CaptureSink {
     fn process_chunk(&mut self, chunk: AudioChunk<'_>) {
+        if chunk.valid_frames == 0 {
+            return;
+        }
         if let Some(ready) = self.ready.take() {
-            let _ = ready.send(());
+            timing!("first_resampled valid={}", chunk.valid_frames);
+            ready();
         }
         if !self.heard_sound && !chunk.is_digital_silence() {
+            timing!("first_nonzero_buffer offset={}", self.input_samples);
             self.heard_sound = true;
         }
 
@@ -184,6 +191,7 @@ impl Sink for CaptureSink {
             (self.on_levels)(levels);
         }
 
+        self.input_samples += chunk.valid_frames;
         if self.policy == VadPolicy::Disabled {
             Self::emit(&mut self.samples, &self.on_audio, real);
             return;
@@ -197,7 +205,16 @@ impl Sink for CaptureSink {
             .push_frame(chunk.samples)
             .unwrap_or(VadFrame::Speech(chunk.samples))
         {
-            VadFrame::Speech(frame) => Self::emit(&mut self.samples, &self.on_audio, frame),
+            VadFrame::Speech(frame) => {
+                if self.samples.is_empty() {
+                    timing!(
+                        "first_vad kept_from={} samples={}",
+                        self.input_samples + chunk.samples.len() - chunk.valid_frames - frame.len(),
+                        frame.len()
+                    );
+                }
+                Self::emit(&mut self.samples, &self.on_audio, frame)
+            }
             VadFrame::Noise => {}
         }
     }

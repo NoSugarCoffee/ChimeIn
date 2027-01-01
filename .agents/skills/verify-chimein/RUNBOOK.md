@@ -72,3 +72,21 @@ cargo test --locked -p chimein-core
  cargo test --locked --release --bin chimein llm::tests &&
  cargo test --locked --release --bin chimein llm::dictionary_tests)
 ```
+
+### Microphone startup simulation
+
+Use a disposable directory and the packaged synthetic speech from the build. Run the device-free tests before U074 and U078. The ignored comparison requires both verified local models. Record direct and captured first words separately for each model. Run two consecutive captures and repeat after 60 seconds of idle time per model. The short phrase uses the first second of speech. The quiet fixture attenuates its first 300 ms. Timing offsets in accelerated playback are audio sample offsets.
+
+```bash
+(cd apps/macos && source ./toolchain.sh &&
+ export CHIMEIN_DATA_DIR="$RUN_DIR/data" CHIMEIN_TRACE_TIMING=1 &&
+ export HANDY_TRANSCRIBE_WORKER_EXE="$PWD/out/ChimeIn.app/Contents/MacOS/chimein" &&
+ cargo test --locked --release --bin chimein capture::tests -- --nocapture &&
+ cargo test --locked --release --bin chimein delayed_begin &&
+ cargo test --locked --release --bin chimein fake_device_startup -- --ignored --nocapture &&
+ cargo test --locked --release --bin chimein compare_synthetic_first_words -- --ignored --nocapture)
+```
+
+The marker test starts at the fake device callback before stereo downmix and resampling. The speech comparison uses a 16 kHz mono fake device to match direct input exactly. Neither exercises physical device activation, real shortcut timing, display presentation or host insertion. Keep these logs under `artifacts/simulation/`.
+
+The device fault test independently checks pre-frame cancellation, a two-second ring overrun and a first callback after the four-second timeout. An overrun must produce an incomplete-capture error. An expired device must close without Ready or a final. The C006 sample driver starts the 360 ms cancellation or 1600 ms stop interval on Ready. Check the first-frame deadline separately. C005 cancels before playback.

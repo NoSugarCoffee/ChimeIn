@@ -12,10 +12,10 @@ ChimeIn is a clean independent repository ([ADR-0001](../adr/0001-native-macos-s
 
 | Upstream Path (`cjpais/Handy`) | Local Path (`ChimeIn`) | Purpose | Local Modifications |
 |---|---|---|---|
-| `src-tauri/src/engine_supervisor/*.rs` | `apps/macos/src/engine_supervisor/` | Isolated child-process supervisor & worker for `transcribe.cpp` Metal inference | None (verbatim import) |
+| `src-tauri/src/engine_supervisor/*.rs` | `apps/macos/src/engine_supervisor/` | Isolated child-process supervisor & worker for `transcribe.cpp` Metal inference | Queue stream initialization before dispatching microphone work. Preserve command order and skip cancelled starts. |
 | `src-tauri/src/audio_toolkit/{constants,cpu_engine}.rs` | `apps/macos/src/audio_toolkit/` | 16 kHz audio constants & CPU backend init | None (verbatim import) |
-| `src-tauri/src/audio_toolkit/vad/*.rs` | `apps/macos/src/audio_toolkit/vad/` | Silero VAD v6.2, Earshot, and Smoothed VAD | None (verbatim import) |
-| `src-tauri/src/audio_toolkit/audio/{sink.rs,sink/*,visualizer.rs,utils.rs}` | `apps/macos/src/audio_toolkit/audio/` | Capture sink, speech-band FFT visualizer, WAV helpers | None (verbatim import) |
+| `src-tauri/src/audio_toolkit/vad/*.rs` | `apps/macos/src/audio_toolkit/vad/` | Silero VAD v6.2, Earshot, and Smoothed VAD | Share immutable Silero model weights and create a fresh session per utterance. |
+| `src-tauri/src/audio_toolkit/audio/{sink.rs,sink/*,visualizer.rs,utils.rs}` | `apps/macos/src/audio_toolkit/audio/` | Capture sink, speech-band FFT visualizer, WAV helpers | Signal readiness directly on the first valid chunk and trace onset offsets on request. |
 | `src-tauri/src/memory.rs` | `apps/macos/src/memory.rs` | Worker allocator trim hooks (no-op on macOS) | None (verbatim import) |
 | `src-tauri/src/catalog/catalog.json` (selected entries) | `crates/chimein-core/src/registry.rs` | Pinned `Qwen3-ASR 0.6B` & `Nemotron 3.5 Streaming 0.6B` revision/size/SHA-256 metadata | Extracted into typed `V1_CATALOG` |
 

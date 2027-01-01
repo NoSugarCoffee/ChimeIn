@@ -116,6 +116,10 @@ impl Strings {
         self.pick("未检测到语音", "No speech detected")
     }
 
+    pub fn mic_not_ready(&self) -> &'static str {
+        self.pick("麦克风还没就绪，请重试", "Mic wasn't ready · Try again")
+    }
+
     pub fn mic_unavailable(&self) -> &'static str {
         self.pick("麦克风未就绪", "Microphone unavailable")
     }

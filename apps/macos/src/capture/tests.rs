@@ -1,0 +1,366 @@
+use super::*;
+use handy_recorder::testing::FakeMic;
+
+const N: usize = 512;
+
+struct Pulse;
+impl VoiceActivityDetector for Pulse {
+    fn frame_samples(&self) -> usize {
+        N
+    }
+    fn push_frame<'a>(&'a mut self, frame: &'a [f32]) -> Result<VadFrame<'a>> {
+        Ok(if frame.iter().any(|x| x.abs() > 0.1) {
+            VadFrame::Speech(frame)
+        } else {
+            VadFrame::Noise
+        })
+    }
+}
+
+fn test_sink(policy: VadPolicy, feed: AudioFrameCallback) -> CaptureSink {
+    let detector = SmoothedVad::new(
+        Box::new(Pulse),
+        frames_for_duration_ms(VAD_PREFILL_MS, N),
+        15,
+        frames_for_duration_ms(VAD_ONSET_MS, N),
+    );
+    CaptureSink::new(
+        CaptureVad::new(Box::new(detector), 15, 52),
+        policy,
+        Arc::new(|_| {}),
+        feed,
+        || {},
+    )
+}
+
+#[test]
+fn cancelled_before_open_never_touches_the_device() {
+    let (tx, actions) = mpsc::channel();
+    tx.send(Action::Cancel).unwrap();
+    let mut opened = false;
+    let (event, events) = mpsc::channel();
+    let notify: Notify = Arc::new(move |ev| event.send(ev).unwrap());
+    let recorder = start_microphone(
+        N,
+        test_sink(VadPolicy::Offline, Arc::new(|_| {})),
+        &actions,
+        &notify,
+        |config| {
+            opened = true;
+            FakeMic::new(48000, 1).open(config, None, Duration::from_secs(2))
+        },
+    )
+    .unwrap();
+    assert!(!opened, "cancelled session still opened the microphone");
+    assert!(recorder.is_none());
+    assert!(matches!(events.try_recv(), Ok(Event::Cancelled)));
+}
+
+#[test]
+fn release_during_open_closes_without_starting_or_recognizing() {
+    let (tx, actions) = mpsc::channel();
+    let mic = FakeMic::new(48000, 1);
+    let (event, events) = mpsc::channel();
+    let notify: Notify = Arc::new(move |ev| event.send(ev).unwrap());
+    let recorder = start_microphone(
+        N,
+        test_sink(
+            VadPolicy::Streaming,
+            Arc::new(|_| panic!("unexpected feed")),
+        ),
+        &actions,
+        &notify,
+        |config| {
+            let recorder = mic.open(config, None, Duration::from_secs(2))?;
+            tx.send(Action::Stop).unwrap();
+            Ok(recorder)
+        },
+    )
+    .unwrap();
+    assert!(recorder.is_none(), "released session still started capture");
+    assert!(!mic.is_streaming());
+    assert!(matches!(events.try_recv(), Ok(Event::NotReady)));
+}
+
+// Keep the model independent of this test. A quiet, 64 ms marker precedes
+// the detector's first strong frame by 160 ms. Push stereo before downmix,
+// resampling, framing and smoothing, including a marker at sample zero.
+#[test]
+fn first_quiet_marker_survives_recorder_and_both_vad_policies() {
+    for policy in [VadPolicy::Offline, VadPolicy::Streaming] {
+        for delay in [0, 50, 100, 250, 500] {
+            let mic = FakeMic::new(48_000, 2);
+            let (feed, chunks) = mpsc::channel();
+            let sink = test_sink(
+                policy,
+                Arc::new(move |pcm| feed.send(pcm.to_vec()).unwrap()),
+            );
+            let (_controller, actions) = mpsc::channel();
+            let notify: Notify = Arc::new(|_| {});
+            let recorder = start_microphone(N, sink, &actions, &notify, |config| {
+                mic.open(config, None, Duration::from_secs(2))
+            })
+            .unwrap()
+            .unwrap();
+            let mut stereo = vec![0.0; delay * 96];
+            stereo.extend(vec![0.025; 64 * 96]);
+            stereo.extend(vec![0.0; 96 * 96]);
+            stereo.extend(vec![0.4; 160 * 96]);
+            for block in stereo.chunks(960) {
+                assert!(mic.push(block));
+            }
+            let stopped = std::thread::scope(|scope| {
+                let stop = scope.spawn(|| recorder.stop().unwrap());
+                while !stop.is_finished() {
+                    mic.push(&[0.0; 96]);
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                stop.join().unwrap()
+            });
+            assert!(stopped.is_complete(), "{:?}", stopped.end_reason);
+            let samples = stopped.sink.finish().samples;
+            let fed = chunks.try_iter().flatten().collect::<Vec<_>>();
+            assert_eq!(fed.len(), samples.len());
+            assert!(fed == samples);
+            let marker = samples.iter().position(|x| *x > 0.012).unwrap();
+            let voice = samples.iter().position(|x| *x > 0.2).unwrap();
+            let retained = samples[marker..voice]
+                .iter()
+                .filter(|x| **x > 0.012)
+                .count();
+            println!("{policy:?} delay_ms={delay} marker={marker} voice={voice} retained={retained} dropped={}", stopped.dropped_frames);
+            assert!(retained.abs_diff(1024) <= 8);
+            assert!((voice - marker).abs_diff(2560) <= 2);
+        }
+    }
+}
+
+// Requires only the packaged synthetic sample, the local models, and
+// HANDY_TRANSCRIBE_WORKER_EXE. No OS device or target editor is opened.
+#[test]
+#[ignore]
+fn compare_synthetic_first_words() -> Result<()> {
+    let sample = crate::audio_toolkit::read_wav_samples(resources_dir().join("sample.wav"))?;
+    let onset = sample.iter().position(|x| x.abs() > 0.01).unwrap();
+    let speech = &sample[onset..];
+    for id in [QWEN_MODEL_ID, NEMOTRON_MODEL_ID] {
+        let before = Instant::now();
+        let loaded = load_model(id)?;
+        let live = loaded.capabilities.native_streaming;
+        println!(
+            "model={id} load_ms={} trimmed={onset}",
+            before.elapsed().as_millis()
+        );
+        let mut trials = Vec::new();
+        for (delay, kind) in [
+            (0, "first"),
+            (0, "second"),
+            (0, "after_idle"),
+            (50, "short"),
+            (100, "quiet"),
+            (250, "mixed"),
+            (500, "mixed"),
+        ] {
+            if kind == "after_idle" {
+                std::thread::sleep(Duration::from_secs(60));
+            }
+            let mut pcm = vec![0.0; 16 * delay];
+            pcm.extend_from_slice(if kind == "short" {
+                &speech[..16000]
+            } else {
+                speech
+            });
+            if kind == "quiet" {
+                for x in &mut pcm[16 * delay..16 * delay + 4800] {
+                    *x *= 0.04;
+                }
+            }
+            let (tx, rx) = mpsc::channel();
+            let (send, events) = mpsc::channel();
+            let start = Instant::now();
+            let job = Capture::prepare(
+                &loaded,
+                live,
+                Arc::new(move |e| {
+                    let _ = send.send((start.elapsed(), e));
+                }),
+            )?;
+            let mic = FakeMic::new(16_000, 1);
+            std::thread::scope(|scope| {
+                run_with(job, Input::Microphone, rx, |config| {
+                    let recorder = mic.open(config, None, Duration::from_secs(2))?;
+                    scope.spawn(|| {
+                        // Callback wall time is accelerated. All onset offsets
+                        // are in sample time relative to the first input block.
+                        std::thread::sleep(Duration::from_millis(10));
+                        for chunk in pcm.chunks(N) {
+                            assert!(mic.push(chunk));
+                            std::thread::sleep(Duration::from_millis(2));
+                        }
+                        tx.send(Action::Stop).unwrap();
+                        while mic.push(&[0.0; 16]) {
+                            std::thread::sleep(Duration::from_millis(1));
+                        }
+                    });
+                    Ok(recorder)
+                })
+            })?;
+            let events: Vec<_> = events.try_iter().collect();
+            assert_eq!(
+                events
+                    .iter()
+                    .filter(|(_, e)| matches!(e, Event::Ready))
+                    .count(),
+                1
+            );
+            let (elapsed, text) = events
+                .iter()
+                .find_map(|(t, e)| {
+                    if let Event::Done { text, .. } = e {
+                        Some((*t, text.as_str()))
+                    } else {
+                        None
+                    }
+                })
+                .expect("synthetic speech produced no final");
+            trials.push((delay, kind, pcm, elapsed, text.to_owned()));
+        }
+        // No callbacks at all. A release must not request a boundary block,
+        // claim silence or acquire audio from the next attempt.
+        let (stop, actions) = mpsc::channel();
+        let (send, events) = mpsc::channel();
+        let job = Capture::prepare(
+            &loaded,
+            live,
+            Arc::new(move |ev| {
+                let _ = send.send(ev);
+            }),
+        )?;
+        let silent = FakeMic::new(16_000, 1);
+        std::thread::scope(|scope| {
+            run_with(job, Input::Microphone, actions, |config| {
+                let recorder = silent.open(config, None, Duration::from_secs(2))?;
+                scope.spawn(|| {
+                    std::thread::sleep(Duration::from_millis(30));
+                    stop.send(Action::Stop).unwrap();
+                });
+                Ok(recorder)
+            })
+        })?;
+        assert!(!silent.is_streaming());
+        assert!(matches!(
+            events.try_iter().collect::<Vec<_>>().as_slice(),
+            [Event::NotReady]
+        ));
+
+        // Run references after all captures to keep the first two consecutive.
+        for (delay, kind, pcm, elapsed, text) in trials {
+            let direct = if live {
+                let stream = loaded.supervisor.start_stream(
+                    Default::default(),
+                    Default::default(),
+                    |_| {},
+                )?;
+                for chunk in pcm.chunks(N) {
+                    stream.feed(chunk.to_vec());
+                }
+                stream.finalize(false)?.unwrap().text.display()
+            } else {
+                loaded.supervisor.transcribe(pcm, Default::default())?.text
+            };
+            println!(
+                "delay_ms={delay} kind={kind} elapsed_ms={} direct={direct:?} captured={text:?}",
+                elapsed.as_millis()
+            );
+            assert!(direct.starts_with("今天"), "reference lost the first word");
+            assert!(text.starts_with("今天"), "capture lost the first word");
+        }
+    }
+    Ok(())
+}
+
+// These device fault controls need only the bundled Silero weights. Any
+// unexpected finalization would fail because there is no loaded ASR worker.
+#[test]
+#[ignore]
+fn fake_device_startup_distinguishes_cancel_timeout_and_overrun() -> Result<()> {
+    let vad = SileroVad::load(resources_dir().join("silero.gguf"))?;
+    for case in ["cancel", "overrun", "timeout"] {
+        let mic = FakeMic::new(16_000, 1);
+        let engine = Arc::new(EngineSupervisor::new(false));
+        let (tx, actions) = mpsc::channel();
+        let (send, events) = mpsc::channel();
+        let job = Capture {
+            mark: engine.cancel_mark(),
+            engine,
+            vad: vad.clone(),
+            stream: None,
+            notify: Arc::new(move |ev| {
+                let _ = send.send(ev);
+            }),
+        };
+        let start = Instant::now();
+        let result = std::thread::scope(|scope| {
+            run_with(job, Input::Microphone, actions, |config| {
+                let recorder = mic.open(config, None, Duration::from_secs(2))?;
+                scope.spawn(|| {
+                    match case {
+                        "cancel" => {
+                            std::thread::sleep(Duration::from_millis(360));
+                            tx.send(Action::Cancel).unwrap();
+                        }
+                        "overrun" => {
+                            std::thread::sleep(Duration::from_millis(30));
+                            // One callback larger than the two-second recorder ring.
+                            assert!(mic.push(&[0.0; 48_000]));
+                            std::thread::sleep(Duration::from_millis(40));
+                            tx.send(Action::Stop).unwrap();
+                            for _ in 0..100 {
+                                if !mic.push(&[0.0; 16]) {
+                                    break;
+                                }
+                                std::thread::sleep(Duration::from_millis(2));
+                            }
+                        }
+                        _ => {
+                            // A late callback must never turn a timeout into Ready.
+                            std::thread::sleep(Duration::from_millis(4150));
+                            mic.push(&[0.0; N]);
+                        }
+                    }
+                });
+                Ok(recorder)
+            })
+        });
+        let events: Vec<_> = events
+            .try_iter()
+            .filter(|e| !matches!(e, Event::Meter(_)))
+            .collect();
+        println!(
+            "case={case} elapsed_ms={} result={result:?} events={events:?}",
+            start.elapsed().as_millis()
+        );
+        assert!(!mic.is_streaming());
+        match case {
+            "cancel" => {
+                result?;
+                assert!(matches!(events.as_slice(), [Event::Cancelled]));
+            }
+            "overrun" => {
+                assert!(result
+                    .unwrap_err()
+                    .to_string()
+                    .contains("Incomplete audio capture"));
+                assert!(matches!(events.as_slice(), [Event::Ready]));
+            }
+            _ => {
+                assert!(result
+                    .unwrap_err()
+                    .to_string()
+                    .contains("not ready within 4 seconds"));
+                assert!(events.is_empty());
+            }
+        }
+    }
+    Ok(())
+}
