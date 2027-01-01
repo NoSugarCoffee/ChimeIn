@@ -28,6 +28,8 @@ Preconditions:
 - **Verify UI and disk persistence.** Re-read the main window via `get_window_state`. `"Lisa"` and `"Aliases:  利斯"` (with `AXButton (Remove)`) appear in the list. Capture `$RUN_DIR/artifacts/personal-dictionary/dict-added.png`. Read `"$RUN_DIR/data/dictionary.json"` and confirm the JSON entry has `"preferred": "Lisa"` and `"aliases": ["利斯"]`.
 - **Remove entry and confirm persistence.** Click `AXButton (Remove)` on the `Lisa` row. The empty-state text returns, and `"$RUN_DIR/data/dictionary.json"` has `"entries": []`. Capture `$RUN_DIR/artifacts/personal-dictionary/dict-removed.png`.
 
+- **Drive all case IDs.** Run `python3 "$VERIFY/scripts/cases.py" personal-dictionary` or select any ID above in the [case matrix](../cases.csv). Follow [fixture setup, evidence and teardown](../RUNBOOK.md) for **every** row of this feature, including failure paths.
+
 ## Gotchas
 
 - The `+ Add Term` dialog is a modal `NSAlert`; always dismiss it (`Add` or `Cancel`) before sending actions to the main window.

@@ -2,6 +2,14 @@
 
 This directory is the maintained source for verifying the user-facing behavior of ChimeIn on macOS. Read this index before driving the app, then follow the matching feature file as the recipe.
 
+## Case selection
+
+Use the [matrix](../cases.csv) and [runbook](../RUNBOOK.md) with each chapter. Each ID specifies a fixture, trigger, observable result and related gate. Run `python3 "$VERIFY/scripts/cases.py" window-and-menubar` for a whole chapter. Drive every row before claiming chapter coverage. Skip with a reason when prerequisites are unavailable. A file check, protocol test or AX transition has a narrower scope than the full case.
+
+- U001–U218 cover control and state combinations, including secondary entry points and disabled states. Keep these IDs stable across UI migrations.
+- R001–R072 cover behavioral outcomes such as receipt loss and data retention. C001–C008 are CLI branches. N001–N023 cover language, milestone, permission feedback, Keychain error dismissal and interaction risks.
+- A single gesture can supply proof for multiple assertions. Preserve each result separately. Run `python3 scripts/check-verify-skill.py` and `python3 -B scripts/test-verify-skill.py` when editing the catalog.
+
 ## Baseline preconditions
 
 - Build the release bundle with `(cd apps/macos && ./package.sh)` so `apps/macos/out/ChimeIn.app` is up to date and codesign-verified.
@@ -12,7 +20,7 @@ This directory is the maintained source for verifying the user-facing behavior o
 
 ## Driving conventions
 
-- Start every recipe from a verified `doctor` state unless its preconditions state otherwise.
+- Start every recipe from a verified `doctor` state unless its fixture specifies a CLI probe or window-only launch. The fixture takes precedence over the normal cached-model precondition.
 - Prefer accessibility element tokens (`element_token`) from `cua-driver call get_window_state` over pixel coordinates.
 - Treat every command and quoted accessible name as literal (`CHIMEIN_LANG=en` for reproducible English labels).
 - Drive GUI actions with `cua-driver call click` / `type_text` / `run_steps` using the run's named `session`.
@@ -41,9 +49,9 @@ Keep implementation details out of the map. Name only user paths, stable handles
 
 ## Features
 
-- [Dictation and floating voice HUD](./dictation-and-hud.md) covers sample playback, live preview vs wave HUD capsule, non-blocking recovery slots, model switching from the Dictation tab, and Metal ASR CLI probes.
+- [Dictation and floating voice HUD](./dictation-and-hud.md) covers shortcut editing, microphone selection, physical capture, cross-chat safety, sample playback, live preview vs wave HUD capsule, non-blocking recovery slots, model switching from the Dictation tab, and Metal ASR CLI probes.
 - [Writing tools and BYOK connections](./writing-and-byok.md) covers Smart Organization, English Proofreading, Explicit Translation target cycling, adding/selecting/testing/deleting BYOK or local Ollama connections via native modal and Keychain, and offline fallback.
 - [Personal dictionary](./personal-dictionary.md) covers adding preferred spellings and aliases via native modal, word-boundary replacement and casing normalization, alias collision protection, removal, and disk persistence.
-- [Models and catalog](./models-and-catalog.md) covers pinned Qwen3-ASR 0.6B and Nemotron 3.5 Streaming 0.6B status, shared cache reuse, active model switching, and SHA-256 catalog verification.
+- [Models and catalog](./models-and-catalog.md) covers pinned Qwen3-ASR 0.6B and Nemotron 3.5 Streaming 0.6B status, shared cache reuse, acquisition, cancellation, ownership-safe removal, active model switching, and SHA-256 catalog verification.
 - [Privacy and cloud consent](./privacy-and-consent.md) covers fail-closed per-feature cloud text consent, destination fingerprint binding, one-click Revoke All, permission status/recheck, and immediate draft purge.
 - [Window lifecycle and menu bar](./window-and-menubar.md) covers live interface language changes and persistence, closing the main window to the menu bar without surfacing a blank host window, reopening cleanly, Practice window, Cross-App Setup modal, and `ChimeIn Inline` IMK server verification.

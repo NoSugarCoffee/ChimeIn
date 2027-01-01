@@ -51,7 +51,9 @@ jobs:
           bash -n .agents/skills/verify-chimein/scripts/verify-chimein.sh
 
       - name: Validate verify-chimein skill, feature map & acceptance register
-        run: python3 scripts/check-verify-skill.py
+        run: |
+          python3 scripts/check-verify-skill.py
+          python3 -B scripts/test-verify-skill.py -v
 
   macos-native:
     name: macOS Native Rust & IMK Helper

@@ -7,14 +7,25 @@ description: "Drive and verify the real ChimeIn macOS desktop app (NSH + AppKit 
 
 Scripted end-to-end verification skill for the ChimeIn macOS application (`apps/macos/out/ChimeIn.app`) and its local Metal ASR / IMK runtime. Every run isolates state via `CHIMEIN_DATA_DIR` so the user's live `~/Library/Application Support/com.chimein.macos/` profile is never modified, while still reusing verified local HuggingFace model weights (`~/.cache/huggingface/hub/`).
 
-Read the [feature map index](./features/README.md) before driving a feature.
+Read the [feature map index](./features/README.md) and [isolation and proof procedure](./RUNBOOK.md) first. Use a disposable guest. The data override does not isolate Keychain, input methods, permissions, clipboard or system shortcuts.
+
+From the repository root, select a chapter, sub-feature or exact case. The output is a drive plan. Execute each fixture, action and assertion, then capture proof and clean up.
+
+```bash
+VERIFY=.agents/skills/verify-chimein
+python3 "$VERIFY/scripts/cases.py" dictation-and-hud
+python3 "$VERIFY/scripts/cases.py" dictation-model-switch
+python3 "$VERIFY/scripts/cases.py" U043
+```
+
+Use the [case matrix](cases.csv) for state and failure branches beyond the chapter walkthroughs. Never infer execution from catalog validation. For the missing-model fixture only, use `launch` and `doctor` with `--window-only` as described in the runbook.
 
 ## Launch
 
 Ensure the release bundle exists (or rebuild after code changes):
 
 ```bash
-cd apps/macos && ./package.sh
+(cd apps/macos && ./package.sh)
 ```
 
 Start an isolated verification run with `verify-chimein.sh launch`:
@@ -76,7 +87,7 @@ Drive the live GUI through `cua-driver` using accessibility element tokens (`ele
    - Models tab: `AXButton (Use Model)` / `AXButton (Active)`, `AXButton (Download)`, `AXButton (Remove)`
    - Privacy tab: `AXButton (Revoke All)`, `AXButton (Recheck)`, `AXButton (Clear Drafts)`, `AXButton (Open Settings)`, `AXButton (Open Accessibility)`
    - Menu bar status item: `AXMenuBarItem [help="ChimeIn"]`. Verify [live language switching](./features/window-and-menubar.md) under `语言 / Language` with both languages and Follow System.
-4. Native AppKit modals (`+ Add Term`, `+ Add Connection`, `Practice`, `Cross-App Setup`) open as separate windows under the same `$PID`. Discover their `window_id` with `cua-driver call list_windows "{\"pid\":$PID,\"session\":\"$SESSION\"}"`, then fill fields and click `Add` / `Save` / `Cancel` via `element_token`.
+4. Native AppKit windows (`+ Add Term`, `+ Add Connection`, `Practice`, `Cross-App Setup`, `Hold`, `Toggle`) open as separate windows under the same `$PID`. Discover their `window_id` with `cua-driver call list_windows "{\"pid\":$PID,\"session\":\"$SESSION\"}"`, then fill fields and click `Add` / `Save` / `Cancel` via `element_token`.
 5. Run CLI runtime probes (model catalog SHA-256, Metal Qwen3-ASR / Nemotron transcription, 20-cycle stress test, IMK server smoke check) via the helper:
    ```bash
    .agents/skills/verify-chimein/scripts/verify-chimein.sh cli "$RUN_DIR" --check-catalog
@@ -86,11 +97,11 @@ Drive the live GUI through `cua-driver` using accessibility element tokens (`ele
 
 ## Evidence
 
-Save every proof artifact under `"$RUN_DIR/artifacts/<feature-id>/"`:
+Save every proof artifact under `"$RUN_DIR/artifacts/<case-id>/"`:
 - **GUI proof:** save both the AX tree snapshot (`<step>.ax.txt` or `.json`) and a real window screenshot (`<step>.png`) captured via `.agents/skills/verify-chimein/scripts/verify-chimein.sh capture "$RUN_DIR" <window_id> <out.png>`. Always visually inspect screenshots with `read_file` to confirm zero blank/white screens or clipped text.
 - **Floating HUD proof:** capture the live `ChimeIn HUD` overlay window (layer 25) during sample playback using `.agents/skills/verify-chimein/scripts/verify-chimein.sh hud-capture "$RUN_DIR" <out.png>`.
-- **Persistence / side-effect proof:** after any mutation (preferences, personal dictionary, BYOK connection, cloud consent), inspect the on-disk JSON file under `"$RUN_DIR/data/"` (`preferences.json`, `dictionary.json`, `connections.json`) and save a read-only copy or excerpt to `"$RUN_DIR/artifacts/<feature-id>/"`.
-- **CLI proof:** save the exact command, stdout, stderr, and exit code into `"$RUN_DIR/artifacts/<feature-id>/<probe>.log"`.
+- **Persistence / side-effect proof:** after any mutation (preferences, personal dictionary, BYOK connection, cloud consent), inspect the on-disk JSON file under `"$RUN_DIR/data/"` (`preferences.json`, `dictionary.json`, `connections.json`) and save a read-only copy or excerpt to `"$RUN_DIR/artifacts/<case-id>/"`.
+- **CLI proof:** save the exact command, stdout, stderr, and exit code into `"$RUN_DIR/artifacts/<case-id>/<probe>.log"`.
 
 Proof standards:
 - Drive real user paths (UI buttons, native modals, real Metal probes), never internal state setters.
