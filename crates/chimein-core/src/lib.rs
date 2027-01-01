@@ -1,6 +1,7 @@
 pub mod connections;
 pub mod dictionary;
 pub mod i18n;
+pub mod input;
 pub mod processor;
 pub mod recognizer;
 pub mod recovery;
