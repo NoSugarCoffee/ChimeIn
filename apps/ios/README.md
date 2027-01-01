@@ -21,15 +21,17 @@ The [audio recording intent](https://developer.apple.com/documentation/appintent
 
 ## Candidate storage
 
-Both the app and keyboard sign a dedicated [keychain access group](https://developer.apple.com/documentation/security/sharing-access-to-keychain-items-among-a-collection-of-apps). This build uses an authorized team-prefixed keychain group because the development profile lacks the separate [App Groups entitlement](https://developer.apple.com/documentation/xcode/configuring-app-groups). The [keyboard sandbox](https://developer.apple.com/documentation/uikit/configuring-open-access-for-a-custom-keyboard) remains closed to networking. A read-only group file would also need a separate way to coordinate single use.
+The app and keyboard need the same [registered App Group](https://developer.apple.com/documentation/xcode/configuring-app-groups). The control widget does not join it. The app atomically publishes a file under the group's Caches directory with complete file protection. It contains one text value, a random ID and timestamps. The [keyboard sandbox](https://developer.apple.com/documentation/uikit/configuring-open-access-for-a-custom-keyboard) permits read-only access to this container without Full Access. The extension never reads surrounding host text or the clipboard.
 
-The unlocked-device-only, non-synchronizing item contains text, a random ID and timestamps. The 90-second check uses wall time and uptime. Expired items cannot be inserted. Physical removal occurs at the next read or replacement if both processes were suspended. The app accepts up to 4096 UTF-8 bytes and rejects control characters, line breaks and directional overrides. The keyboard never queries surrounding text or the clipboard. A press is bound to the displayed offer and document ID. Only a successful ID-specific deletion permits one insertion.
+The 90-second check uses wall time and uptime. An expired file is unusable and the main app removes it at the next check, which may be after the process resumes. The app accepts up to 4096 UTF-8 bytes and rejects control characters, line breaks and directional overrides.
+
+A touch starts against a specific offer and document ID. The extension creates an exclusive, empty receipt named for that offer in its **private** application support directory. Only the winning process can submit, after checking the shared file and target again. Receipt files hold no text, are excluded from backups and are pruned after a day on subsequent claims. The read-only extension cannot acknowledge insertion to the main app, so Revoke may stay visible until expiry. A crash between claim and insertion can consume a result without delivering it. Review the destination before sharing again.
 
 ## Requirements
 
 - An arm64 iPhone running iOS 18 or later. The reference device is an iPhone 17. Older models need separate memory, speed and audio-route checks. Allow space for the roughly 832 MiB app and installation staging.
 - Apple silicon Mac, Xcode with iOS and Simulator SDKs (tested with 26.5), Rust 1.97 or later, CMake, Python 3 and Git. Both builds use Xcode command-line tools directly.
-- A paired development device, an existing Apple Development identity with its private key and an unexpired development profile covering the device, `com.chimein.ios`, `com.chimein.ios.keyboard`, `com.chimein.ios.control` and the team-prefixed `com.chimein.ios.candidate` keychain group. The packaging script uses one profile and validates each identifier. No account or signing changes are made by the build.
+- A paired development device, an existing Apple Development identity with its private key, and matching unexpired profiles. Use explicit IDs `com.chimein.ios` and `com.chimein.ios.keyboard` with the same App Group enabled. The default group is `group.com.chimein.ios`. Set `CHIMEIN_APP_GROUP` to reuse a dedicated authorized alternative. The control profile must cover `com.chimein.ios.control` and can be a wildcard. The script checks each profile before touching build output. It never modifies a developer account.
 - Bundled [Qwen3-ASR 0.6B Q8_0](https://huggingface.co/handy-computer/Qwen3-ASR-0.6B-gguf/tree/e4e16599b900eb0cb36e524514756bb92eb092b7) (Apache-2.0). The build and Rust worker check the [catalog](../../crates/chimein-core/src/registry.rs) digest. Recognition uses transcribe.cpp on CPU, including in airplane mode. It needs neither a system speech pack nor speech service authorization.
 
 ## Build
@@ -59,6 +61,8 @@ security find-identity -v -p codesigning
 xcrun devicectl list devices
 xcrun devicectl device info details --device "$DEVICE"
 export PROFILE="/absolute/path/to/development.mobileprovision"
+export KEYBOARD_PROFILE="/absolute/path/to/keyboard.mobileprovision"
+export CONTROL_PROFILE="/absolute/path/to/control.mobileprovision"
 export IDENTITY="certificate fingerprint"
 export UDID="hardware UDID"
 SAMPLES=1 ./package.sh device
@@ -96,7 +100,7 @@ xcrun simctl launch --console-pty "$SIM" com.chimein.ios --fixture-input
 
 ### Independent keyboard host
 
-After the simulator build, install the synthetic host, run its isolated Keychain checks, then open its text fields.
+After the simulator build, install the synthetic host, run its isolated App Group and private receipt checks, then open its text fields.
 
 ```sh
 tests/host.sh "$SIM"

@@ -11,9 +11,25 @@ case "${1:-}" in
     ;;
   *) echo "Usage: $0 simulator|device" >&2; exit 2 ;;
 esac
+group="${CHIMEIN_APP_GROUP:-group.com.chimein.ios}"
 out="$PWD/build/$sdk"
 app="$out/Payload/ChimeIn.app"
 mkdir -p "$out/Payload" vendor
+if [[ "$sdk" == iphoneos ]]; then
+    check_profile() {
+        security cms -D -i "$1" | python3 sign.py "$UDID" "$IDENTITY" "$2" "$3" > "$out/$4.entitlements"
+    }
+    check_profile "$PROFILE" Info.plist "$group" ChimeIn.app
+    check_profile "${KEYBOARD_PROFILE:-$PROFILE}" Keyboard/Info.plist "$group" Keyboard.appex
+    check_profile "${CONTROL_PROFILE:-$PROFILE}" Control/Info.plist "" Control.appex
+    python3 - "$out" <<'PYTEAM'
+import pathlib, plistlib, sys
+teams = {plistlib.loads((pathlib.Path(sys.argv[1]) / (name + ".entitlements")).read_bytes())["com.apple.developer.team-identifier"]
+         for name in ["ChimeIn.app", "Keyboard.appex", "Control.appex"]}
+if len(teams) != 1:
+    sys.exit("All profiles must belong to the same team")
+PYTEAM
+fi
 if [[ ! -d vendor/nsh/.git ]]; then
     git clone --depth 1 --branch v0.12.0 https://github.com/longbridge/nsh.git vendor/nsh
 fi
@@ -43,17 +59,22 @@ done
 prepare_bundle() {
     local bundle="$1" ent="$out/$(basename "$1").entitlements"
     if [[ "$sdk" == iphoneos ]]; then
-        cp "$PROFILE" "$bundle/embedded.mobileprovision"
-        security cms -D -i "$PROFILE" | python3 sign.py "$UDID" "$IDENTITY" "$bundle/Info.plist" > "$ent"
+        local profile="$PROFILE"
+        if [[ "$bundle" == "$keyboard" ]]; then profile="${KEYBOARD_PROFILE:-$PROFILE}"; fi
+        if [[ "$bundle" == "$control" ]]; then profile="${CONTROL_PROFILE:-$PROFILE}"; fi
+        cp "$profile" "$bundle/embedded.mobileprovision"
     else
-        plutil -create xml1 "$ent"
-        plutil -insert application-identifier -string "SIMCHIMEIN.$(plutil -extract CFBundleIdentifier raw "$bundle/Info.plist")" "$ent"
-        plutil -insert keychain-access-groups -json '["SIMCHIMEIN.com.chimein.ios.candidate"]' "$ent"
+        python3 - "$bundle" "$ent" "$group" <<'PYSIM'
+import pathlib, plistlib, sys
+info = plistlib.loads((pathlib.Path(sys.argv[1]) / "Info.plist").read_bytes())
+entitlements = {"application-identifier": "SIMCHIMEIN." + info["CFBundleIdentifier"]}
+if info["CFBundleExecutable"] != "Control":
+    entitlements["com.apple.security.application-groups"] = [sys.argv[3]]
+pathlib.Path(sys.argv[2]).write_bytes(plistlib.dumps(entitlements))
+PYSIM
     fi
-    if [[ "$bundle" == "$control" ]]; then
-        plutil -remove keychain-access-groups "$ent"
-    else
-        plutil -insert CandidateGroup -string "$(plutil -extract keychain-access-groups json -o - "$ent" | python3 -c 'import json,sys; print(json.load(sys.stdin)[-1])')" "$bundle/Info.plist"
+    if [[ "$bundle" != "$control" ]]; then
+        plutil -insert CandidateGroup -string "$group" "$bundle/Info.plist"
     fi
     linker=(-Xlinker -dead_strip)
     if [[ "$sdk" == iphonesimulator ]]; then
@@ -73,7 +94,7 @@ sign_bundle() {
 rustc --edition 2021 -O --crate-type staticlib --target "$target" Keyboard/policy.rs -o "$out/libpolicy.a"
 prepare_bundle "$keyboard"
 xcrun --sdk "$sdk" swiftc -O "${linker[@]}" -target "arm64-apple-ios${IPHONEOS_DEPLOYMENT_TARGET}$suffix" \
-    -sdk "$(xcrun --sdk "$sdk" --show-sdk-path)" -application-extension -module-name Keyboard \
+    -sdk "$(xcrun --sdk "$sdk" --show-sdk-path)" -application-extension -D KEYBOARD -module-name Keyboard \
     -import-objc-header Keyboard/Policy.h Keyboard/*.swift "$out/libpolicy.a" \
     -Xlinker -e -Xlinker _NSExtensionMain -o "$keyboard/Keyboard"
 
