@@ -74,6 +74,7 @@ jobs:
         run: |
           bash -n scripts/ci-macos-dmg.sh
           bash -n scripts/macos-vad.sh
+          bash -n scripts/prepare-librime.sh
           bash -n scripts/prepare-macos.sh
           bash -n apps/macos/package.sh
           bash -n apps/ios/package.sh
@@ -96,9 +97,25 @@ jobs:
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          components: rustfmt, clippy
+      - name: Cache pinned librime macOS release
+        uses: actions/cache@v4
+        with:
+          path: vendor/librime
+          key: librime-1.19.2-5d31e4a2f9d93410e0a63e6f5787104446b08225c08693e2c66ec93e78a64bd4
+      - name: Prepare pinned librime (BSD-3-Clause)
+        run: ./scripts/prepare-librime.sh
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: apps/macos -> target
+          workspaces: |
+            . -> target
+            apps/macos -> target
+      - name: Verify chimein-rime formatting, clippy, and real Pinyin integration tests
+        run: |
+          cargo fmt -p chimein-rime -- --check
+          cargo clippy -p chimein-rime --all-targets -- -D warnings
+          cargo test --locked -p chimein-rime --release
       - name: Run native editor, shortcut, delivery, Keychain and IPC checks
         run: ./apps/macos/test-native.sh
       - name: Verify IMK server initialization
