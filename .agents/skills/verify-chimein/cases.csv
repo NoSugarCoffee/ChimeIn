@@ -209,7 +209,7 @@ U207,privacy-consent-grant-revoke,M118,Ready,Click Revoke All twice without gran
 U208,privacy-permissions-recheck,M112,Grants,Click Open Settings in microphone row,Microphone privacy pane opens without starting recording
 U209,privacy-permissions-recheck,M112,Grants,Click Open Accessibility in Accessibility row,Accessibility pane opens without changing any grant
 U210,privacy-permissions-recheck,M112,Grants,"Compare rows to guest grants, change one in guest then click Recheck Permissions","Both states match new grants, fresh guidance and no prompt or automatic recording"
-U211,privacy-clear-drafts,M111,Ready,Visit Privacy then return to Dictation and inspect the menu,"Empty slots remain empty, no errors"
+U211,privacy-clear-drafts,M111,Dual,Visit Privacy then return to Dictation and inspect the menu,"Both populated recovery slots and menu entries remain intact without a manual Clear Drafts action, no errors"
 U212,privacy-clear-drafts,M111,Dual,With changed success and failure lock the guest then unlock,"Both cards empty, no original or menu recovery, clipboard unchanged"
 U213,privacy-audio-local-banner,M88,Ready,"Narrow Settings, scroll Privacy from Audio and dictionary to bottom",Audio stays on this Mac readable and Recheck Permissions reachable inside System permissions
 U214,window-practice,M114,Pad,Paste 30 numbered scratch lines and scroll to last,"Line 30 editable, first line intact"

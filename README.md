@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <kbd>Try Sample</kbd> → Qwen3-ASR on your Mac<br>
+  <kbd>Play Sample</kbd> → Qwen3-ASR on your Mac<br>
   今天先<strong>不要</strong>发布这个版本，等<strong>Lisa</strong>确认一下<strong>API</strong>，明天再决定要不要上线。
 </p>
 
@@ -50,8 +50,8 @@ open apps/macos/out/ChimeIn.app
 ```
 
 1. In **Models**, download **Qwen3-ASR 0.6B** if needed and make it active.
-2. In **Dictation**, choose **Try Sample** to transcribe the sentence above without microphone access or an API key.
-3. Set **Hold to speak** in Dictation. Open **Practice**, hold the shortcut, and allow microphone access when prompted. After **Finish Setup**, find Practice and Try Sample in **Dictation Help**.
+2. In **Dictation**, choose **Play Sample** to transcribe the sentence above without microphone access or an API key.
+3. Set **Hold to speak** in Dictation. Open **Practice**, hold the shortcut, and allow microphone access when prompted. After **Finish Setup**, find Practice and Play Sample in **Dictation Help**.
 4. To dictate in other apps, use **Cross-App Setup** to enable Accessibility.
 
 ## Repository Map

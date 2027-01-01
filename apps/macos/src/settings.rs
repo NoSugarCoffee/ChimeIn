@@ -307,7 +307,7 @@ pub fn rail(pal: Palette, s: Strings, tab: Signal<NavTab>, mark: String) -> impl
         button()
             .on_press(move || send(Message::SelectTab(target)))
             .accessibility_label(label)
-            .hover(|st| st.bg(rgb(pal.surface_rail)))
+            .hover(|st| st.bg(rgb(pal.surface_card_elevated)))
             .active(|st| st.opacity(0.7))
             .selected(selected)
             .items_center()
@@ -315,13 +315,13 @@ pub fn rail(pal: Palette, s: Strings, tab: Signal<NavTab>, mark: String) -> impl
             .gap_1()
             .rounded(px(12.))
             .border_1()
-            .border_color(rgb(pal.surface_canvas))
+            .border_color(rgb(pal.surface_rail))
             .focus_visible(|st| st.border_color(rgb(pal.accent_primary)))
             .bg(move || {
                 rgb(if selected() {
                     pal.accent_tonal
                 } else {
-                    pal.surface_canvas
+                    pal.surface_rail
                 })
             })
             .child(
@@ -342,33 +342,36 @@ pub fn rail(pal: Palette, s: Strings, tab: Signal<NavTab>, mark: String) -> impl
                     .text_color(ink),
             )
     };
-    scroll().w(px(if compact { 82.0 } else { 96.0 })).child(
-        view()
-            .gap_2()
-            .px_1()
-            .py_3()
-            .child(
-                view()
-                    .items_center()
-                    .gap_1()
-                    .py_2()
-                    .child(image(mark.clone()).w(px(36.0)).h(px(36.0)))
-                    .child(
-                        text("ChimeIn")
-                            .text_size(BODY)
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(pal.text_primary)),
-                    ),
-            )
-            .child(destination(NavTab::Dictation, s.dictation_tab()))
-            .child(destination(NavTab::Writing, s.writing_tab()))
-            .child(destination(NavTab::Dictionary, s.dictionary_tab()))
-            .child(destination(NavTab::Models, s.models_tab()))
-            .child(destination(NavTab::Privacy, s.privacy_tab())),
-    )
+    scroll()
+        .w(px(if compact { 82.0 } else { 96.0 }))
+        .bg(rgb(pal.surface_rail))
+        .child(
+            view()
+                .gap_2()
+                .px_1()
+                .py_3()
+                .child(
+                    view()
+                        .items_center()
+                        .gap_1()
+                        .py_2()
+                        .child(image(mark.clone()).w(px(36.0)).h(px(36.0)))
+                        .child(
+                            text("ChimeIn")
+                                .text_size(BODY)
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(rgb(pal.text_primary)),
+                        ),
+                )
+                .child(destination(NavTab::Dictation, s.dictation_tab()))
+                .child(destination(NavTab::Writing, s.writing_tab()))
+                .child(destination(NavTab::Dictionary, s.dictionary_tab()))
+                .child(destination(NavTab::Models, s.models_tab()))
+                .child(destination(NavTab::Privacy, s.privacy_tab())),
+        )
 }
 
-pub fn meter(pal: Palette, energy: Signal<[f32; 24]>) -> View {
+pub fn meter(pal: Palette, energy: Signal<[f32; 24]>, active: Signal<bool>) -> View {
     let mut meter = view()
         .h(px(34.0))
         .items_center()
@@ -381,7 +384,17 @@ pub fn meter(pal: Palette, energy: Signal<[f32; 24]>) -> View {
                 .w(px(3.5))
                 .rounded_full()
                 .h(move || px(4.0 + energy.with(|a| a[i].clamp(0.0, 1.0)) * 26.0))
-                .bg(rgb(pal.text_secondary)),
+                .bg(move || {
+                    if active.get() {
+                        if i == 11 || i == 12 {
+                            rgb(pal.status_local)
+                        } else {
+                            rgb(pal.accent_primary)
+                        }
+                    } else {
+                        rgb(pal.border_card)
+                    }
+                }),
         );
     }
     meter

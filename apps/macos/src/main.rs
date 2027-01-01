@@ -1827,7 +1827,7 @@ fn surface() -> impl IntoElement {
                 move || active.get(),
                 move || {
                     view().child(divider(pal)).child(row(
-                        meter(pal, energy),
+                        meter(pal, energy, active),
                         action(pal, Secondary, s.cancel_esc(), || {
                             send(Message::Key(crate::Key::Cancel))
                         }),
