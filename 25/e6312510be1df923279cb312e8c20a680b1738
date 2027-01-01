@@ -1,0 +1,22 @@
+.agents/skills/verify-chimein/cases.csv
+  s_a0625306007c3d::t_a95a9117296fb7 313
+.agents/skills/verify-chimein/features/dictation-and-hud.md
+  s_a0625306007c3d::t_7ca55ad418c6be 40
+  s_a0625306007c3d::t_a95a9117296fb7 39,50
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "25e6312510be1df923279cb312e8c20a680b1738",
+  "prompts": {},
+  "sessions": {
+    "s_a0625306007c3d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2cfda-5c71-7f11-aea2-cbf9ff85c3de",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "NoSugarCoffee <25247325+NoSugarCoffee@users.noreply.github.com>"
+    }
+  }
+}
