@@ -1,0 +1,41 @@
+apps/macos/src/mac/shortcuts.rs
+  s_440b49f0a02b92::t_4c2252363eaf34 2,11,123-128,130-132,150-151,236-241,299,376,433-438,440-457,461,463-466,468,470-479,481-509,511,514-524,526-528,532-549,551,553-563,567-573,683-824
+apps/macos/src/main.rs
+  s_440b49f0a02b92::t_4c2252363eaf34 14,25,150,163,265,268,451-455,486,548-558,760,766-770,774-775,849,872-875,880-881,883-884,912,940-943,975,1619,2006
+docs/mac-settings-study.md
+  s_440b49f0a02b92::t_4c2252363eaf34 13,21
+.agents/skills/verify-chimein/RUNBOOK.md
+  s_440b49f0a02b92::t_4c2252363eaf34 26
+.agents/skills/verify-chimein/features/dictation-and-hud.md
+  s_440b49f0a02b92::t_4c2252363eaf34 22,33,40-41,52
+apps/macos/src/dictation.rs
+  s_440b49f0a02b92::t_4c2252363eaf34 9,11,54-65,222-254
+.agents/skills/verify-chimein/features/README.md
+  s_440b49f0a02b92::t_4c2252363eaf34 13
+.agents/skills/verify-chimein/SKILL.md
+  s_440b49f0a02b92::t_4c2252363eaf34 92
+apps/macos/src/mac/mod.rs
+  s_440b49f0a02b92::t_4c2252363eaf34 167-169
+.agents/skills/verify-chimein/cases.csv
+  s_440b49f0a02b92::t_4c2252363eaf34 50-53,56-57,59-66,69-72,313,351-354
+apps/macos/src/shortcut_ui.rs
+  s_440b49f0a02b92::t_4c2252363eaf34 1-328
+docs/mac-v1-spec.md
+  s_440b49f0a02b92::t_4c2252363eaf34 94,107
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "7494e67b3c8986c0969430401c67c6b33d7e268e",
+  "prompts": {},
+  "sessions": {
+    "s_440b49f0a02b92": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2cfdb-e9c7-7652-abb5-a001657c3bd6",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "NoSugarCoffee <25247325+NoSugarCoffee@users.noreply.github.com>"
+    }
+  }
+}
