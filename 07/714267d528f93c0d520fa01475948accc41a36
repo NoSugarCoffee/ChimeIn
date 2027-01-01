@@ -1,0 +1,35 @@
+docs/release.md
+  s_dab3e580e9627f::t_5248e90d6beeec 26,50-54,69
+tools/release/semantic/docs-only.mjs
+  s_dab3e580e9627f::t_543f1f02595ddb 34
+  s_dab3e580e9627f::t_deacde6fb81193 1-33,35-49
+.github/workflows/release.yml
+  s_dab3e580e9627f::t_deacde6fb81193 5-19,22
+  s_dab3e580e9627f::t_e53f8ab7029a15 73
+.github/workflows/ci.yml
+  s_dab3e580e9627f::t_deacde6fb81193 5-19,22
+tools/release/semantic/docs-only.test.mjs
+  s_dab3e580e9627f::t_e53f8ab7029a15 1-55,57,64-98
+  s_dab3e580e9627f::t_543f1f02595ddb 56,58-59,61-63
+tools/release/semantic/auto.mjs
+  s_dab3e580e9627f::t_deacde6fb81193 4,23-26,29,31-42
+  s_dab3e580e9627f::t_543f1f02595ddb 27-28,30
+docs/linux-ci.md
+  s_dab3e580e9627f::t_5248e90d6beeec 5-19
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "07714267d528f93c0d520fa01475948accc41a36",
+  "prompts": {},
+  "sessions": {
+    "s_dab3e580e9627f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2cfc2-ffb8-7e10-94a3-139bdf718ceb",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "NoSugarCoffee <25247325+NoSugarCoffee@users.noreply.github.com>"
+    }
+  }
+}
