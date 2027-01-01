@@ -46,7 +46,7 @@ Match case-insensitively at ASCII letter, digit and underscore boundaries, inclu
 - **Explicit translation detection (`detect_explicit_translation`):**
   - Matches unambiguous trailing trigger `"翻译一下"` (or `"translate this"`, optional trailing punctuation) only when preceded by non-empty source text.
   - Rejects empty triggers, quoted mentions (`"他说'翻译一下'"`), and negated phrases (`"不用翻译一下"`, `"别翻译一下"`, `"don't translate this"`).
-  - Routes locally corrected source text directly to `TextTask::Translate` (never passes through Smart Organization first).
+  - Routes the dictionary-corrected source phrase directly to `TextTask::Translate` (never passes through Smart Organization first).
 - **Offline `LocalRuleOrganizer`:**
   - Removes leading spoken fillers (`嗯，`, `呃，`, `那个，`), resolves explicit self-corrections (`"明天三点，不，四点开会"` → `"明天四点开会"`), and formats explicit numbered enumerations (`"第一...第二...第三..."`) into a clean list while preserving name conjunctions (`"我和 Lisa、Tom、Alex 一起开会"`) as a single sentence (`M115`).
 - **Original recovery (`ProcessedText`):** Always returns `{ text, original_text, changed }`. When `changed == true`, the app preserves `original_text` in recovery so the user can inspect or copy the untouched ASR transcript.
@@ -73,10 +73,12 @@ Match case-insensitively at ASCII letter, digit and underscore boundaries, inclu
 
 ## 5. UI Architecture Updates (`apps/macos/src/main.rs`)
 
-The Settings header shows a single `Milestone 1.1` badge beside ChimeIn in both locales. Navigation wraps below the badge when space is limited. See [macOS releases](release.md#version-contract) for the app version.
+The macOS window keeps a labeled Material 3 navigation rail on the left and scrollable content on the right. The footer shows one product milestone, separate from the [release version](release.md#version-contract).
 
-- **Top Twin Model Routing Cards:** Right-hand **Text (LLM)** card displays active mode (`Raw Passthrough`, `Local Rules`, `Local Ollama`, or `<Connection> · BYOK`) and opens the **Writing** tab on click.
-- **Top Navigation (5 tabs matching `DESIGN.md §6.2`):** `Dictation` · `Writing` · `Dictionary` · `Models` · `Privacy`.
+- **Navigation:** Dictation, Writing, Dictionary, Models and Privacy stay in the same order at 560 and 700 points. Writing and Models also link back to Dictation.
+- **Dictation:** One local speech model is sufficient. If none is available, the primary button opens Models without starting a transfer. With a loaded model, Try Sample transcribes bundled audio on the Mac and shows the temporary result in ChimeIn. Both sample paths apply dictionary replacements and skip writing services, even with saved grants. The two examples illustrate cleanup separately from the real sample.
+- **Voice input:** Start Dictation uses the microphone and displays the result in ChimeIn. A configured shortcut and Accessibility access enable insertion at the original cursor. Unconfirmed writes remain recoverable for five minutes.
+- **Writing route:** Smart Organization can use local rules. A combined organization and proofreading request needs authorization for both. Explicit translation acts on the dictionary-corrected phrase before the trigger, skipping cleanup. Only the current task text may contain matching local corrections. Providers receive no vocabulary list.
 - **Writing tab:** Independent switches for Smart Organization, English Grammar Proofreading, Explicit Translation + target language selector, plus **Connections** list (Add, Edit, Test, Set Active, Remove).
 - **Dictionary tab:** Enable developer terms, preview imports and manage personal terms.
 - **Privacy tab:** Preserves `"Audio stays on this Mac"` & OS permission status, and adds independent per-feature cloud consent toggles displaying the exact authorized destination and instant revoke controls.

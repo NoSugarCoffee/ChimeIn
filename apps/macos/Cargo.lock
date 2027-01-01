@@ -313,6 +313,7 @@ name = "chimein-macos"
 version = "0.3.0"
 dependencies = [
  "anyhow",
+ "base64",
  "block2",
  "chimein-core",
  "dispatch2",

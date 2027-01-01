@@ -1,0 +1,301 @@
+use crate::{
+    llm::{run_v11_pipeline, PipelineOutput},
+    permissions::{MicAccess, Permissions},
+};
+use chimein_core::{
+    connections::{ConnectionProfile, ConsentFeature, PrivacyConsent},
+    dictionary::PersonalDictionary,
+    i18n::Strings,
+    registry::{ModelOrigin, ModelStatus, NEMOTRON_MODEL_ID, QWEN_MODEL_ID},
+    writing::WritingConfig,
+};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Availability {
+    #[default]
+    Missing,
+    Corrupt,
+    Managed,
+    Cached,
+}
+
+impl Availability {
+    pub fn from_status(status: Option<ModelStatus>) -> Self {
+        match status {
+            Some(ModelStatus::Ready {
+                origin: ModelOrigin::Managed,
+                ..
+            }) => Self::Managed,
+            Some(ModelStatus::Ready {
+                origin: ModelOrigin::SharedCache,
+                ..
+            }) => Self::Cached,
+            Some(ModelStatus::Corrupted { .. }) => Self::Corrupt,
+            _ => Self::Missing,
+        }
+    }
+
+    pub fn installed(self) -> bool {
+        matches!(self, Self::Managed | Self::Cached)
+    }
+
+    pub fn label(self, s: Strings) -> &'static str {
+        match self {
+            Self::Managed => s.pick("已安装 · 本机管理", "Installed · Managed locally"),
+            Self::Cached => s.pick("已安装 · 复用本机缓存", "Installed · Shared local cache"),
+            Self::Corrupt => s.pick("校验失败 · 请重新下载", "Corrupted · Redownload"),
+            Self::Missing => s.pick("未下载", "Not installed"),
+        }
+    }
+}
+
+pub fn model_name(id: &str) -> &str {
+    match id {
+        QWEN_MODEL_ID => "Qwen3-ASR 0.6B",
+        NEMOTRON_MODEL_ID => "Nemotron 3.5 Streaming",
+        other => other,
+    }
+}
+
+pub fn writing_summary(
+    s: Strings,
+    writing: &WritingConfig,
+    conn: Option<&ConnectionProfile>,
+    consent: &PrivacyConsent,
+) -> String {
+    let organize = writing.smart_organization;
+    let proofread = writing.english_proofread;
+    let translate = writing.explicit_translation;
+    if !organize && !proofread && !translate {
+        return s
+            .pick("关闭 · 仍会应用本机词典", "Off · Dictionary still applies")
+            .into();
+    }
+    let allowed = |feature| conn.is_some_and(|c| consent.is_authorized(feature, c));
+    let edits = (!organize || allowed(ConsentFeature::Organize))
+        && (!proofread || allowed(ConsentFeature::ProofreadEn));
+    let mut local = false;
+    let mut connected = Vec::new();
+    let mut missing = Vec::new();
+    for (enabled, label, can_use, offline) in [
+        (organize, s.pick("整理", "Organize"), edits, true),
+        (proofread, s.pick("英文纠错", "Proofread"), edits, false),
+        (
+            translate,
+            s.pick("按口令翻译", "Translate on request"),
+            allowed(ConsentFeature::Translate),
+            false,
+        ),
+    ] {
+        if enabled {
+            if can_use {
+                connected.push(label);
+            } else if offline {
+                local = true;
+            } else {
+                missing.push(label);
+            }
+        }
+    }
+    let mut lines = Vec::new();
+    if local {
+        lines.push(s.pick("本机规则整理", "Organize on this Mac").to_owned());
+    }
+    if let Some(c) = conn.filter(|_| !connected.is_empty()) {
+        let destination = if c.is_local_loopback() {
+            s.pick("本机", "Local")
+        } else {
+            s.pick("云端", "Cloud")
+        };
+        lines.push(format!(
+            "{} → {destination} · {} ({})",
+            connected.join(" + "),
+            c.name,
+            c.model
+        ));
+        lines.push(
+            s.pick(
+                "仅发送本次校正后的文字，词典留在本机",
+                "Only current corrected text is shared. The dictionary stays local.",
+            )
+            .into(),
+        );
+    }
+    if !missing.is_empty() {
+        let action = if conn.is_none() {
+            s.pick("请在写作中选择连接", "Select a connection in Writing")
+        } else {
+            s.pick("请检查隐私授权", "Check consent in Privacy")
+        };
+        lines.push(format!("{} · {action}", missing.join(" + ")));
+    }
+    lines.join("\n")
+}
+
+pub fn permission_hint(s: Strings, access: Permissions, bound: bool) -> String {
+    let mic = match access.mic {
+        MicAccess::Granted => s.pick(
+            "点「开始听写」使用麦克风，结果显示在这里。",
+            "Start Dictation uses your mic and shows text here.",
+        ),
+        MicAccess::NotAsked => s.pick(
+            "开始听写时允许使用麦克风，再点一次开始。",
+            "Start Dictation asks for mic access. Allow it, then start again.",
+        ),
+        MicAccess::Denied => s.pick(
+            "请在系统设置中允许麦克风。",
+            "Allow the microphone in System Settings.",
+        ),
+        MicAccess::Restricted => s.pick(
+            "麦克风受限，请联系管理员。",
+            "Microphone restricted. Contact your administrator.",
+        ),
+        MicAccess::Unknown => s.pick(
+            "请在隐私页重新检查麦克风。",
+            "Recheck the microphone in Privacy.",
+        ),
+    };
+    let target = match (access.ax, bound) {
+        (Some(true), true) => s.pick(
+            "在其他应用的光标处使用快捷键。",
+            "Use your shortcut at the cursor in another app.",
+        ),
+        (Some(true), false) => s.pick(
+            "设置快捷键后即可在其他应用输入。",
+            "Set a shortcut to type in other apps.",
+        ),
+        (Some(false), true) => s.pick(
+            "跨应用输入还需开启辅助功能。",
+            "Allow Accessibility for other apps.",
+        ),
+        (Some(false), false) => s.pick(
+            "跨应用输入需设置快捷键并开启辅助功能。",
+            "Other apps need a shortcut and Accessibility access.",
+        ),
+        (None, _) => s.pick(
+            "请在隐私页重新检查辅助功能。",
+            "Recheck Accessibility in Privacy.",
+        ),
+    };
+    format!("{mic} {target}")
+}
+
+pub fn process(
+    sample: bool,
+    text: &str,
+    writing: &WritingConfig,
+    dictionary: &PersonalDictionary,
+    connection: Option<&ConnectionProfile>,
+    consent: &PrivacyConsent,
+    fetch_key: impl Fn(&str) -> anyhow::Result<Option<String>>,
+) -> PipelineOutput {
+    if sample {
+        return run_v11_pipeline(
+            text,
+            &WritingConfig::default(),
+            dictionary,
+            None,
+            &PrivacyConsent::default(),
+            fetch_key,
+        );
+    }
+    run_v11_pipeline(text, writing, dictionary, connection, consent, fetch_key)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chimein_core::{connections::ProviderKind, i18n::Locale, settings::Preferences};
+
+    fn destination() -> ConnectionProfile {
+        ConnectionProfile {
+            id: "test".into(),
+            name: "Example".into(),
+            model: "editor".into(),
+            kind: ProviderKind::OpenAiCompatible,
+            base_url: "https://example.invalid/v1".into(),
+        }
+    }
+
+    #[test]
+    fn clean_profile_and_sample_never_contact_a_provider() {
+        let mut prefs = Preferences::default();
+        let conn = destination();
+        let mut dict = PersonalDictionary::default();
+        dict.upsert("1".into(), "ChimeIn".into(), vec!["chime in".into()])
+            .unwrap();
+        let check = |sample, p: &Preferences, input| {
+            let output = process(
+                sample,
+                input,
+                &p.writing,
+                &dict,
+                Some(&conn),
+                &p.privacy_consent,
+                |_| panic!("unexpected provider lookup"),
+            );
+            assert_eq!(output.route_used, crate::llm::RouteUsed::DictionaryOnly);
+            assert_eq!(output.original_raw, input);
+            assert_eq!(output.final_text, input.replace("chime in", "ChimeIn"));
+        };
+        check(false, &prefs, "Um, chime in.");
+        check(true, &prefs, "Um, chime in.");
+        prefs.writing.smart_organization = true;
+        prefs.writing.english_proofread = true;
+        prefs.writing.explicit_translation = true;
+        for feature in [
+            ConsentFeature::Translate,
+            ConsentFeature::Organize,
+            ConsentFeature::ProofreadEn,
+        ] {
+            prefs
+                .privacy_consent
+                .set_feature_consent(feature, true, &conn);
+        }
+        check(true, &prefs, "Um, chime in.");
+        check(true, &prefs, "chime in, translate this.");
+    }
+
+    #[test]
+    fn routing_explains_combined_edits_separate_translation_and_changed_destination() {
+        let mut conn = destination();
+        let mut consent = PrivacyConsent::default();
+        let mut writing = WritingConfig::default();
+        let summary = |w: &WritingConfig, c: Option<&ConnectionProfile>, p: &PrivacyConsent| {
+            writing_summary(Strings::new(Locale::En), w, c, p)
+        };
+        assert!(summary(&writing, Some(&conn), &consent).starts_with("Off"));
+        writing.smart_organization = true;
+        writing.english_proofread = true;
+        writing.explicit_translation = true;
+        assert!(summary(&writing, None, &consent).contains("Select a connection"));
+        consent.set_feature_consent(ConsentFeature::Organize, true, &conn);
+        consent.set_feature_consent(ConsentFeature::Translate, true, &conn);
+        let mixed = summary(&writing, Some(&conn), &consent);
+        assert!(mixed.contains("dictionary stays local"));
+        assert!(mixed.contains("Organize on this Mac"));
+        assert!(mixed.contains("Proofread · Check consent"));
+        assert!(mixed.contains("Translate on request → Cloud · Example"));
+        consent.set_feature_consent(ConsentFeature::ProofreadEn, true, &conn);
+        assert!(summary(&writing, Some(&conn), &consent).contains("Organize + Proofread"));
+        conn.model = "changed".into();
+        assert!(!summary(&writing, Some(&conn), &consent).contains("Cloud"));
+        conn.base_url = "http://127.0.0.1:11434/v1".into();
+        assert!(summary(&writing, Some(&conn), &consent).contains("Local · Example"));
+    }
+
+    #[test]
+    fn permission_guidance_distinguishes_voice_and_cross_app_setup() {
+        let mut access = Permissions {
+            mic: MicAccess::NotAsked,
+            ax: Some(false),
+        };
+        assert!(permission_hint(Strings::new(Locale::En), access, false)
+            .contains("shortcut and Accessibility"));
+        access.mic = MicAccess::Denied;
+        assert!(permission_hint(Strings::new(Locale::ZhHans), access, true).contains("系统设置"));
+        access.mic = MicAccess::Granted;
+        access.ax = Some(true);
+        assert!(permission_hint(Strings::new(Locale::En), access, true).contains("cursor"));
+    }
+}
