@@ -1,0 +1,23 @@
+apps/macos/src/mac/delivery.rs
+  s_7663c5f125ec32::t_4fa528e7165b25 111,186,429-461
+apps/macos/package.sh
+  s_7663c5f125ec32::t_4fa528e7165b25 89
+apps/macos/src/mac/practice.rs
+  s_7663c5f125ec32::t_4fa528e7165b25 77-91,93-94,96-97,106,136,141-142,148
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "e728c9ecc4d4a9dcd7af7e990d90ebfa8ff58af4",
+  "prompts": {},
+  "sessions": {
+    "s_7663c5f125ec32": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2cf22-a6ac-70c0-ab9d-c9a741db5fcd",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "NoSugarCoffee <25247325+NoSugarCoffee@users.noreply.github.com>"
+    }
+  }
+}
