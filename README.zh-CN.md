@@ -71,3 +71,7 @@ open apps/macos/out/ChimeIn.app
 ## 许可与致谢
 
 ChimeIn 的原创部分采用 [MIT 许可](LICENSE)。第三方代码与语音模型各有许可，详见[致谢](ACKNOWLEDGMENTS.md)、[上游代码记录](docs/upstream/HANDY_LEDGER.md)和[第三方声明](THIRD_PARTY_NOTICES.md)。
+
+## 参与贡献
+
+欢迎提交问题反馈、功能建议或 Pull Request。本地构建、验证命令与项目边界请参见[贡献指南](CONTRIBUTING.md)。
