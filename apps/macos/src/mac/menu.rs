@@ -1,5 +1,5 @@
 use super::*;
-use crate::MenuState;
+use crate::{Locale, MenuState, Strings};
 use objc2::AnyThread;
 
 struct Status {
@@ -7,7 +7,7 @@ struct Status {
     actions: Vec<Retained<Action>>,
 }
 thread_local! {static STATUS:RefCell<Option<Status>>=const{RefCell::new(None)};}
-pub fn install(m: MainThreadMarker, path: PathBuf, zh: bool) {
+pub fn install(m: MainThreadMarker, path: PathBuf, strings: Strings, choice: Option<Locale>) {
     let item = NSStatusBar::systemStatusBar().statusItemWithLength(NSSquareStatusItemLength);
     if let Some(b) = item.button(m) {
         if let Some(image) =
@@ -26,8 +26,9 @@ pub fn install(m: MainThreadMarker, path: PathBuf, zh: bool) {
         actions: vec![],
     }));
     update(MenuState {
-        is_zh: zh,
-        status_line: pick(zh, "载入中…", "Loading…").into(),
+        choice,
+        strings,
+        status_line: strings.loading_model().into(),
         ..Default::default()
     })
 }
@@ -41,6 +42,11 @@ pub fn update(s: MenuState) {
     on_main(move |m| {
         let menu = NSMenu::new(m);
         let mut actions = Vec::new();
+        let zh = s.strings.is_zh();
+        let language =
+            chimein_macos::menu::language_item(m, s.strings, s.choice, &mut actions, |choice| {
+                send(Message::SetLanguage(choice))
+            });
         let mut add = |title: &str, key: &str, f: Rc<dyn Fn(MainThreadMarker)>| {
             let target = Action::new(m, move |m| f(m));
             let item = unsafe {
@@ -55,7 +61,6 @@ pub fn update(s: MenuState) {
             menu.addItem(&item);
             actions.push(target);
         };
-        let zh = s.is_zh;
         label(&menu, &format!("ChimeIn · {}", s.status_line), m);
         let separator = || menu.addItem(&NSMenuItem::separatorItem(m));
         separator();
@@ -71,7 +76,7 @@ pub fn update(s: MenuState) {
         add(
             pick(zh, "打开练习输入框", "Open Practice Window"),
             "",
-            Rc::new(move |_| practice::open(zh)),
+            Rc::new(move |_| practice::open()),
         );
         for (kind, slot, preview, title, copy, dismiss) in [
             (
@@ -119,6 +124,7 @@ pub fn update(s: MenuState) {
                 send(Message::ShowMainWindow)
             }),
         );
+        menu.addItem(&language);
         add(
             pick(zh, "退出 ChimeIn", "Quit ChimeIn"),
             "q",

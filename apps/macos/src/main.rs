@@ -32,7 +32,7 @@ use mac::{
 use nsh_base::button;
 use nsh_core::{
     desktop::WindowAttributes,
-    element::desktop::{main_window, window as app_window},
+    element::desktop::{current_window, window as app_window},
     prelude::*,
 };
 use permissions::{MicAccess, PermissionCheck, Permissions};
@@ -72,7 +72,8 @@ struct DictEditorPayload {
 
 #[derive(Default)]
 struct MenuState {
-    is_zh: bool,
+    strings: Strings,
+    choice: Option<Locale>,
     status_line: String,
     recording: bool,
     failed_gen: Option<u64>,
@@ -167,6 +168,7 @@ enum Message {
     ExpirePermissionCheck(u64),
     PurgeAllDrafts,
     SelectTab(NavTab),
+    SetLanguage(Option<Locale>),
     ShowMainWindow,
     MicsUpdated(Vec<MicInfo>),
     ToggleSmartOrg,
@@ -216,10 +218,17 @@ fn truncate_preview(s: &str, max_chars: usize) -> String {
     out
 }
 
-fn push_menu_state(is_zh: bool, status_line: &str, recording: bool, recovery: &RecoveryStore) {
+fn push_menu_state(
+    strings: Strings,
+    choice: Option<Locale>,
+    status_line: &str,
+    recording: bool,
+    recovery: &RecoveryStore,
+) {
     let snap = recovery.snapshot(Instant::now());
     let payload = MenuState {
-        is_zh,
+        strings,
+        choice,
         status_line: status_line.to_owned(),
         recording,
         failed_gen: snap.latest_failed.as_ref().map(|e| e.generation),
@@ -317,7 +326,9 @@ fn text_route_summary(
     };
 
     let engine_title = match conns.active() {
-        Some(c) if c.is_local_loopback() => format!("{} (Local) ⇄", c.name),
+        Some(c) if c.is_local_loopback() => {
+            format!("{} ({}) ⇄", c.name, if is_zh { "本地" } else { "Local" })
+        }
         Some(c) if prefs.privacy_consent.any_cloud_enabled() => format!("{} (BYOK) ⇄", c.name),
         Some(c) => {
             if is_zh {
@@ -391,9 +402,6 @@ pub fn App() -> impl IntoElement {
         .title("ChimeIn")
         .default_size(size(px(700.0), px(620.0)))
         .attributes(attrs)
-        .on_close_press(|_| {
-            main_window().hide();
-        })
         .content(surface)
 }
 
@@ -429,10 +437,38 @@ fn compute_model_statuses(s: Strings) -> HashMap<String, String> {
     out
 }
 
+#[derive(Clone, Default, PartialEq)]
+struct UiText {
+    zh: String,
+    en: String,
+}
+
+impl UiText {
+    fn new(render: impl Fn(Strings) -> String) -> Self {
+        Self {
+            zh: render(Strings::new(Locale::ZhHans)),
+            en: render(Strings::new(Locale::En)),
+        }
+    }
+
+    fn label(render: fn(&Strings) -> &'static str) -> Self {
+        Self::new(|s| render(&s).into())
+    }
+
+    fn render(&self, s: Strings) -> &str {
+        s.pick(&self.zh, &self.en)
+    }
+}
+
+fn localize_app_menu(s: Strings) {
+    set_locale(nsh_core::platform::Locale::parse(s.pick("zh-Hans", "en")));
+}
+
 fn surface() -> impl IntoElement {
-    let locale = detect_locale();
-    let s = Strings::new(locale);
-    let is_zh = s.is_zh();
+    let settings = current_window();
+    let window = settings.clone();
+    settings.on_close_press(move |_| window.hide());
+
     let dark = mac::dark();
     let pal = Palette::for_dark_mode(dark);
 
@@ -453,8 +489,13 @@ fn surface() -> impl IntoElement {
         .and_then(|p| PersonalDictionary::load(p).ok())
         .unwrap_or_default();
 
+    let s = Strings::new(initial_prefs.ui_language.unwrap_or_else(detect_locale));
+    let ui = signal((initial_prefs.ui_language, s));
+    localize_app_menu(s);
+
     let tab = signal(NavTab::Dictation);
-    let status = signal(s.loading_model().to_owned());
+    let language_save_failed = signal(false);
+    let status = signal(UiText::label(Strings::loading_model));
     let ready = signal(false);
     let active = signal(false);
     let finishing = signal(false);
@@ -466,23 +507,18 @@ fn surface() -> impl IntoElement {
         initial_prefs
             .hold_shortcut
             .as_ref()
-            .map(|b| b.label.clone())
-            .unwrap_or_else(|| s.set_shortcut().to_owned()),
+            .map(|b| b.label.clone()),
     );
     let hands_free_label = signal(
         initial_prefs
             .hands_free_shortcut
             .as_ref()
-            .map(|b| b.label.clone())
-            .unwrap_or_else(|| s.pick("未绑定", "Not set").to_owned()),
+            .map(|b| b.label.clone()),
     );
-    let mic_label = signal(if is_zh {
-        "系统默认".to_owned()
-    } else {
-        "System default".to_owned()
-    });
+    let mic_label = signal(s.system_default_mic().to_owned());
 
-    let (init_llm_title, init_llm_sub) = text_route_summary(&initial_prefs, &initial_conns, is_zh);
+    let (init_llm_title, init_llm_sub) =
+        text_route_summary(&initial_prefs, &initial_conns, s.is_zh());
     let llm_route_title = signal(init_llm_title);
     let llm_route_sub = signal(init_llm_sub);
 
@@ -495,8 +531,8 @@ fn surface() -> impl IntoElement {
     let connections_sig = signal(initial_conns.clone());
     let dictionary_sig = signal(initial_dict.clone());
     let consent_sig = signal(initial_prefs.privacy_consent.clone());
-    let test_status = signal(String::new());
-    let dict_notice = signal(String::new());
+    let test_status = signal(UiText::default());
+    let dict_notice = signal(UiText::default());
 
     let failed_text = signal(Option::<(u64, String, DraftReason)>::None);
     let success_text = signal(Option::<(u64, String)>::None);
@@ -507,7 +543,7 @@ fn surface() -> impl IntoElement {
     let (tx, mut rx) = unbounded_channel();
     UI.set(tx).ok();
 
-    mac::setup(capture::menu_icon_path(), is_zh);
+    mac::setup(capture::menu_icon_path(), s, initial_prefs.ui_language);
     apply_shortcuts_to_shell(&initial_prefs);
 
     thread::spawn(|| {
@@ -529,7 +565,8 @@ fn surface() -> impl IntoElement {
         let mut showcase_pending = showcase_mode;
         let mut session = SessionEngine::default();
         let mut recovery = RecoveryStore::default();
-        let hud = Hud::new(locale);
+        let hud = Hud::new(s.locale);
+        let mut devices = Vec::new();
         let mut route = PreviewRoute::Off;
         let mut controller = None::<mpsc::Sender<Action>>;
         let mut held = false;
@@ -546,9 +583,14 @@ fn surface() -> impl IntoElement {
             keychain_present_sig.set(compute_keychain_set(c));
             connections_sig.set(c.clone());
             dictionary_sig.set(d.clone());
-            let (t, sub) = text_route_summary(p, c, is_zh);
+            let (t, sub) = text_route_summary(p, c, ui.get_untracked().1.is_zh());
             llm_route_title.set(t);
             llm_route_sub.set(sub);
+        };
+
+        let update_menu = |line: &str, recording, recovery: &RecoveryStore| {
+            let (choice, s) = ui.get_untracked();
+            push_menu_state(s, choice, line, recording, recovery);
         };
 
         let sync_recovery_signals = |rec: &RecoveryStore, status_str: &str, is_active: bool| {
@@ -561,7 +603,7 @@ fn surface() -> impl IntoElement {
                 )
             }));
             success_text.set(snap.latest_succeeded.map(|e| (e.generation, e.text)));
-            push_menu_state(is_zh, status_str, is_active, rec);
+            update_menu(status_str, is_active, rec);
         };
 
         while let Some(msg) = rx.recv().await {
@@ -570,14 +612,48 @@ fn surface() -> impl IntoElement {
             let id = session.id();
             let dark_now = mac::dark();
 
+            let (_, s) = ui.get_untracked();
+            let is_zh = s.is_zh();
             match msg {
+                Message::SetLanguage(next) => {
+                    language_save_failed.set(false);
+                    if prefs.ui_language == next {
+                        update_menu(status.get_untracked().render(s), running, &recovery);
+                        continue;
+                    }
+                    let saved = prefs_path
+                        .as_ref()
+                        .is_some_and(|path| prefs.save_ui_language(path, next).is_ok());
+                    if !saved {
+                        update_menu(s.language_save_error(), running, &recovery);
+                        language_save_failed.set(true);
+                        continue;
+                    }
+                    let next_strings = Strings::new(next.unwrap_or_else(detect_locale));
+                    ui.set((next, next_strings));
+                    localize_app_menu(next_strings);
+                    hud.set_locale(next_strings.locale);
+                    chimein_macos::on_main(move |_| {
+                        mac::practice::set_language(next_strings.is_zh())
+                    });
+                    mic_label.set(resolve_mic_label(&prefs, &devices, next_strings.is_zh()));
+                    let (title, sub) = text_route_summary(&prefs, &conns, next_strings.is_zh());
+                    llm_route_title.set(title);
+                    llm_route_sub.set(sub);
+                    model_status_sig.set(compute_model_statuses(next_strings));
+                    update_menu(
+                        status.get_untracked().render(next_strings),
+                        running,
+                        &recovery,
+                    );
+                }
                 Message::SelectTab(t) => tab.set(t),
                 Message::ShowMainWindow => {
-                    main_window().show();
-                    main_window().focus();
+                    settings.focus();
                 }
                 Message::MicsUpdated(mics) => {
                     mic_label.set(resolve_mic_label(&prefs, &mics, is_zh));
+                    devices = mics;
                 }
                 Message::RecheckPermissions => {
                     let mut next = check.get_untracked();
@@ -594,7 +670,7 @@ fn surface() -> impl IntoElement {
                 Message::PurgeAllDrafts => {
                     recovery.purge_all();
                     original_raw_text.set(None);
-                    sync_recovery_signals(&recovery, &status.get_untracked(), running);
+                    sync_recovery_signals(&recovery, status.get_untracked().render(s), running);
                 }
 
                 Message::ToggleSmartOrg => {
@@ -642,17 +718,16 @@ fn surface() -> impl IntoElement {
                             if let Some(p) = &prefs_path {
                                 let _ = prefs.save_atomic(p);
                             }
-                            test_status.set(
-                                    s.pick(
+                            test_status.set(UiText::new(|s| s.pick(
                                         "连接已保存（云端权限默认关闭，请前往「隐私」按需授权）",
                                         "Connection saved (cloud consent remains off until enabled in Privacy)",
                                     )
-                                    .into(),
-                                );
+                                    .into()));
                             sync_v11_ui(&prefs, &conns, &dict);
                         }
                         Err(e) => {
-                            test_status.set(format!("Error: {e}"));
+                            test_status
+                                .set(UiText::new(|s| format!("{}: {e}", s.pick("错误", "Error"))));
                         }
                     }
                 }
@@ -670,13 +745,13 @@ fn surface() -> impl IntoElement {
                     if let Some(profile) =
                         conns.connections.iter().find(|c| c.id == conn_id).cloned()
                     {
-                        test_status.set(
+                        test_status.set(UiText::new(|s| {
                             s.pick(
                                 "正在用固定样句测试连通性…",
                                 "Testing reachability with fixed sample…",
                             )
-                            .into(),
-                        );
+                            .into()
+                        }));
                         thread::spawn(move || {
                             let key = keychain::get(&profile.id);
                             let res = llm::test_connection(&profile, key.as_deref())
@@ -688,14 +763,16 @@ fn surface() -> impl IntoElement {
                 }
                 Message::TestConnectionDone(name, res) => match res {
                     Ok((ms, preview)) => {
-                        test_status.set(if is_zh {
+                        test_status.set(UiText::new(|s| if s.is_zh() {
                             format!("{name} 连通正常 ({ms} ms · 返回 \"{preview}\") · 未授予文本上传权限")
                         } else {
                             format!("{name} reachable ({ms} ms · reply \"{preview}\") · No cloud consent granted")
-                        });
+                        }));
                     }
                     Err(e) => {
-                        test_status.set(format!("{name}: {e}"));
+                        test_status.set(UiText::new(|s| {
+                            format!("{name} · {}: {e}", s.pick("连接失败", "Failed"))
+                        }));
                     }
                 },
                 Message::DeleteConnection(conn_id) => {
@@ -707,13 +784,11 @@ fn surface() -> impl IntoElement {
                         if let Some(p) = &prefs_path {
                             let _ = prefs.save_atomic(p);
                         }
-                        test_status.set(
-                            s.pick(
+                        test_status.set(UiText::new(|s| s.pick(
                                 "已移除连接与钥匙串 Key，相关云端授权已自动撤销",
                                 "Connection & Keychain key removed; dependent cloud consent revoked",
                             )
-                            .into(),
-                        );
+                            .into()));
                         sync_v11_ui(&prefs, &conns, &dict);
                     }
                 }
@@ -729,11 +804,13 @@ fn surface() -> impl IntoElement {
                             if let Some(p) = &dict_path {
                                 let _ = dict.save_atomic(p);
                             }
-                            dict_notice.set(String::new());
+                            dict_notice.set(UiText::default());
                             sync_v11_ui(&prefs, &conns, &dict);
                         }
                         Err(e) => {
-                            dict_notice.set(format!("{e}"));
+                            dict_notice.set(UiText::new(|s| {
+                                format!("{}: {e}", s.pick("无法添加词条", "Could not add term"))
+                            }));
                         }
                     }
                 }
@@ -742,7 +819,7 @@ fn surface() -> impl IntoElement {
                         if let Some(p) = &dict_path {
                             let _ = dict.save_atomic(p);
                         }
-                        dict_notice.set(String::new());
+                        dict_notice.set(UiText::default());
                         sync_v11_ui(&prefs, &conns, &dict);
                     }
                 }
@@ -791,8 +868,8 @@ fn surface() -> impl IntoElement {
                                 let _ = prefs.save_atomic(p);
                             }
                             ready.set(true);
-                            status.set(s.ready().into());
-                            push_menu_state(is_zh, s.ready(), false, &recovery);
+                            status.set(UiText::label(Strings::ready));
+                            update_menu(s.ready(), false, &recovery);
                             if showcase_pending {
                                 showcase_pending = false;
                                 spawn(async move {
@@ -826,12 +903,12 @@ fn surface() -> impl IntoElement {
                             eprintln!("chimein: load error: {err}");
                             if current.is_some() {
                                 ready.set(true);
-                                status.set(s.ready().into());
+                                status.set(UiText::label(Strings::ready));
                             } else {
                                 ready.set(false);
-                                status.set(s.model_missing().into());
+                                status.set(UiText::label(Strings::model_missing));
                             }
-                            push_menu_state(is_zh, &status.get_untracked(), false, &recovery);
+                            update_menu(status.get_untracked().render(s), false, &recovery);
                         }
                     }
                     model_status_sig.set(compute_model_statuses(s));
@@ -843,12 +920,12 @@ fn surface() -> impl IntoElement {
                                 load_gen += 1;
                                 model_loading = true;
                                 ready.set(false);
-                                status.set(s.switching_model().into());
+                                status.set(UiText::label(Strings::switching_model));
                                 spawn_model_load(load_gen, next_id);
                             }
                             _ => {
                                 tab.set(NavTab::Models);
-                                status.set(s.model_missing().into());
+                                status.set(UiText::label(Strings::model_missing));
                             }
                         }
                     }
@@ -867,7 +944,7 @@ fn surface() -> impl IntoElement {
                                     load_gen += 1;
                                     model_loading = true;
                                     ready.set(false);
-                                    status.set(s.switching_model().into());
+                                    status.set(UiText::label(Strings::switching_model));
                                     spawn_model_load(load_gen, NEMOTRON_MODEL_ID.into());
                                 }
                                 if let Some(p) = &prefs_path {
@@ -875,13 +952,13 @@ fn surface() -> impl IntoElement {
                                 }
                             } else {
                                 tab.set(NavTab::Models);
-                                status.set(
+                                status.set(UiText::new(|s| {
                                     s.pick(
                                         "请先在「模型」页确认并下载 Nemotron 3.5 (751 MB)",
                                         "Download Nemotron 3.5 (751 MB) in Models first",
                                     )
-                                    .into(),
-                                );
+                                    .into()
+                                }));
                             }
                         }
                     } else {
@@ -896,7 +973,7 @@ fn surface() -> impl IntoElement {
                                     load_gen += 1;
                                     model_loading = true;
                                     ready.set(false);
-                                    status.set(s.switching_model().into());
+                                    status.set(UiText::label(Strings::switching_model));
                                     spawn_model_load(load_gen, QWEN_MODEL_ID.into());
                                 }
                             }
@@ -920,6 +997,7 @@ fn surface() -> impl IntoElement {
                     };
                     prefs.microphone_id = next;
                     mic_label.set(resolve_mic_label(&prefs, &mics, is_zh));
+                    devices = mics;
                     if let Some(p) = &prefs_path {
                         let _ = prefs.save_atomic(p);
                     }
@@ -941,20 +1019,9 @@ fn surface() -> impl IntoElement {
                             let _ = prefs.save_atomic(p);
                         }
                         apply_shortcuts_to_shell(&prefs);
-                        hold_label.set(
-                            prefs
-                                .hold_shortcut
-                                .as_ref()
-                                .map(|b| b.label.clone())
-                                .unwrap_or_else(|| s.set_shortcut().to_owned()),
-                        );
-                        hands_free_label.set(
-                            prefs
-                                .hands_free_shortcut
-                                .as_ref()
-                                .map(|b| b.label.clone())
-                                .unwrap_or_else(|| s.pick("未绑定", "Not set").to_owned()),
-                        );
+                        hold_label.set(prefs.hold_shortcut.as_ref().map(|b| b.label.clone()));
+                        hands_free_label
+                            .set(prefs.hands_free_shortcut.as_ref().map(|b| b.label.clone()));
                     }
                 }
                 Message::StartDownload(model_id) => {
@@ -980,10 +1047,10 @@ fn surface() -> impl IntoElement {
                     model_status_sig.set(compute_model_statuses(s));
                     match res {
                         Ok(()) => {
-                            status.set(
+                            status.set(UiText::new(|s| {
                                 s.pick("模型下载并校验完成", "Model downloaded and verified")
-                                    .into(),
-                            );
+                                    .into()
+                            }));
                             if current.is_none() {
                                 load_gen += 1;
                                 model_loading = true;
@@ -991,7 +1058,9 @@ fn surface() -> impl IntoElement {
                             }
                         }
                         Err(e) => {
-                            status.set(format!("Download: {e}"));
+                            status.set(UiText::new(|s| {
+                                format!("{}: {e}", s.pick("下载失败", "Download failed"))
+                            }));
                         }
                     }
                 }
@@ -1032,35 +1101,36 @@ fn surface() -> impl IntoElement {
                     }
                     let mics = list_microphones();
                     mic_label.set(resolve_mic_label(&prefs, &mics, is_zh));
-                    status.set(s.mic_unavailable().into());
-                    push_menu_state(is_zh, s.mic_unavailable(), false, &recovery);
+                    devices = mics;
+                    status.set(UiText::label(Strings::mic_unavailable));
+                    update_menu(s.mic_unavailable(), false, &recovery);
                 }
                 Message::Key(Key::Protected) if !running => {
                     hud.phase(Phase::Protected, dark_now);
-                    status.set(s.protected_input().into());
+                    status.set(UiText::label(Strings::protected_input));
                 }
                 Message::Key(Key::NeedsAccess) if !running => {
                     check.update(|state| state.set_ax(false));
                     hud.phase(Phase::NeedsAccess, dark_now);
-                    status.set(s.needs_accessibility().into());
+                    status.set(UiText::label(Strings::needs_accessibility));
                 }
                 Message::Key(Key::MicGranted) => {
                     check.update(|state| state.set_mic(MicAccess::Granted));
-                    status.set(
+                    status.set(UiText::new(|s| {
                         s.pick(
                             "已获得麦克风权限，请再次触发听写",
                             "Microphone granted · Ready",
                         )
-                        .into(),
-                    );
+                        .into()
+                    }));
                 }
                 Message::Key(Key::MicDenied) => {
                     check.update(|state| state.set_mic(MicAccess::Denied));
-                    status.set(s.mic_unavailable().into());
+                    status.set(UiText::label(Strings::mic_unavailable));
                 }
                 Message::ExpireSlot(kind, gen) => {
                     if recovery.expire_generation(kind, gen) {
-                        sync_recovery_signals(&recovery, &status.get_untracked(), running);
+                        sync_recovery_signals(&recovery, status.get_untracked().render(s), running);
                     }
                 }
                 Message::CopySlot(kind, gen) => {
@@ -1076,17 +1146,17 @@ fn surface() -> impl IntoElement {
                 Message::CopyResult(kind, gen, ok) => {
                     if gen == 0 || recovery.matches_generation(kind, gen, now) {
                         if ok {
-                            status.set(s.copied().into());
+                            status.set(UiText::label(Strings::copied));
                             hud.phase(Phase::Copied, dark_now);
                         } else {
-                            status.set(s.copy_failed().into());
+                            status.set(UiText::label(Strings::copy_failed));
                             hud.phase(Phase::CopyFailed, dark_now);
                         }
                     }
                 }
                 Message::DismissSlot(kind, gen) => {
                     if recovery.dismiss(kind, gen) {
-                        sync_recovery_signals(&recovery, &status.get_untracked(), running);
+                        sync_recovery_signals(&recovery, status.get_untracked().render(s), running);
                     }
                 }
                 Message::Timeout(ticket) if ticket == id && running => {
@@ -1104,9 +1174,9 @@ fn surface() -> impl IntoElement {
                             eng.supervisor.cancel();
                         }
                         active.set(false);
-                        status.set(s.timeout_no_write().into());
+                        status.set(UiText::label(Strings::timeout_no_write));
                         hud.phase(Phase::Failed, dark_now);
-                        push_menu_state(is_zh, s.timeout_no_write(), false, &recovery);
+                        update_menu(s.timeout_no_write(), false, &recovery);
                     }
                 }
                 Message::Delivery(ticket, result) if ticket == id && running => {
@@ -1132,14 +1202,14 @@ fn surface() -> impl IntoElement {
                             }
                             held = false;
                             active.set(false);
-                            let (lbl, ph) = match result {
-                                Receipt::Denied => (s.protected_input(), Phase::Protected),
-                                Receipt::Cancelled => (s.cancelled(), Phase::Cancelled),
-                                _ => (s.check_original_field(), Phase::CheckTarget),
+                            let (lbl, ph): (fn(&Strings) -> &'static str, Phase) = match result {
+                                Receipt::Denied => (Strings::protected_input, Phase::Protected),
+                                Receipt::Cancelled => (Strings::cancelled, Phase::Cancelled),
+                                _ => (Strings::check_original_field, Phase::CheckTarget),
                             };
-                            status.set(lbl.into());
+                            status.set(UiText::label(lbl));
                             hud.phase(ph, dark_now);
-                            push_menu_state(is_zh, lbl, false, &recovery);
+                            update_menu(lbl(&s), false, &recovery);
                         }
                         continue;
                     }
@@ -1150,13 +1220,13 @@ fn surface() -> impl IntoElement {
                     held = false;
                     route = PreviewRoute::Off;
 
-                    let (lbl, ph) = if draft_only {
+                    let (lbl, ph): (fn(&Strings) -> &'static str, Phase) = if draft_only {
                         let gen = recovery.record_failed(id, text, DraftReason::DurationLimit, now);
                         schedule(
                             chimein_core::recovery::FAILED_DRAFT_TTL,
                             Message::ExpireSlot(RecoverySlotKind::FailedDraft, gen),
                         );
-                        (s.duration_cap_draft(), Phase::DurationCapped)
+                        (Strings::duration_cap_draft, Phase::DurationCapped)
                     } else {
                         match result {
                             Receipt::Entered => {
@@ -1165,7 +1235,7 @@ fn surface() -> impl IntoElement {
                                     chimein_core::recovery::SUCCEEDED_RESULT_TTL,
                                     Message::ExpireSlot(RecoverySlotKind::RecentSuccess, gen),
                                 );
-                                (s.inserted(), Phase::Done)
+                                (Strings::inserted, Phase::Done)
                             }
                             Receipt::Local => {
                                 let gen = recovery.record_succeeded(id, text, now);
@@ -1173,7 +1243,7 @@ fn surface() -> impl IntoElement {
                                     chimein_core::recovery::SUCCEEDED_RESULT_TTL,
                                     Message::ExpireSlot(RecoverySlotKind::RecentSuccess, gen),
                                 );
-                                (s.local_done(), Phase::Done)
+                                (Strings::local_done, Phase::Done)
                             }
                             Receipt::Draft => {
                                 let gen =
@@ -1182,10 +1252,10 @@ fn surface() -> impl IntoElement {
                                     chimein_core::recovery::FAILED_DRAFT_TTL,
                                     Message::ExpireSlot(RecoverySlotKind::FailedDraft, gen),
                                 );
-                                (s.not_inserted_draft(), Phase::DraftOnly)
+                                (Strings::not_inserted_draft, Phase::DraftOnly)
                             }
-                            Receipt::Denied => (s.protected_input(), Phase::Protected),
-                            Receipt::Cancelled => (s.cancelled(), Phase::Cancelled),
+                            Receipt::Denied => (Strings::protected_input, Phase::Protected),
+                            Receipt::Cancelled => (Strings::cancelled, Phase::Cancelled),
                             _ => {
                                 let gen =
                                     recovery.record_failed(id, text, DraftReason::Uncertain, now);
@@ -1193,17 +1263,17 @@ fn surface() -> impl IntoElement {
                                     chimein_core::recovery::FAILED_DRAFT_TTL,
                                     Message::ExpireSlot(RecoverySlotKind::FailedDraft, gen),
                                 );
-                                (s.check_original_field(), Phase::CheckTarget)
+                                (Strings::check_original_field, Phase::CheckTarget)
                             }
                         }
                     };
-                    status.set(lbl.into());
+                    status.set(UiText::label(lbl));
                     hud.phase(ph, dark_now);
-                    sync_recovery_signals(&recovery, lbl, false);
+                    sync_recovery_signals(&recovery, lbl(&s), false);
                 }
                 Message::Key(Key::Cancel) if session.awaiting_receipt() => {
                     delivery::cancel(id);
-                    status.set(s.verifying_write().into());
+                    status.set(UiText::label(Strings::verifying_write));
                 }
                 Message::Key(Key::Cancel) if running => {
                     let transcribing = !session.recording();
@@ -1221,9 +1291,9 @@ fn surface() -> impl IntoElement {
                     }
                     active.set(false);
                     held = false;
-                    status.set(s.cancelled().into());
+                    status.set(UiText::label(Strings::cancelled));
                     hud.phase(Phase::Cancelled, dark_now);
-                    push_menu_state(is_zh, s.cancelled(), false, &recovery);
+                    update_menu(s.cancelled(), false, &recovery);
                 }
                 Message::Toggle | Message::Key(Key::Released) | Message::HandsFreeToggle(_)
                     if running =>
@@ -1251,9 +1321,9 @@ fn surface() -> impl IntoElement {
                     debug_assert!(recovery.can_start_next_session());
                     let Some(loaded) = current.as_ref() else {
                         status.set(if model_loading {
-                            s.loading_model().into()
+                            UiText::label(Strings::loading_model)
                         } else {
-                            s.model_missing().into()
+                            UiText::label(Strings::model_missing)
                         });
                         continue;
                     };
@@ -1264,14 +1334,14 @@ fn surface() -> impl IntoElement {
                         check.update(|state| state.set_mic(access));
                         match access {
                             MicAccess::NotAsked => {
-                                status.set(
+                                status.set(UiText::new(|s| {
                                     s.pick("等待麦克风授权…", "Waiting for microphone permission…")
-                                        .into(),
-                                );
+                                        .into()
+                                }));
                                 continue;
                             }
                             MicAccess::Denied | MicAccess::Restricted | MicAccess::Unknown => {
-                                status.set(s.mic_unavailable().into());
+                                status.set(UiText::label(Strings::mic_unavailable));
                                 hud.phase(Phase::Failed, dark_now);
                                 continue;
                             }
@@ -1299,8 +1369,8 @@ fn surface() -> impl IntoElement {
                     energy.set([0.0; 24]);
                     finishing.set(false);
                     active.set(true);
-                    status.set(s.preparing().into());
-                    push_menu_state(is_zh, s.listening(), true, &recovery);
+                    status.set(UiText::label(Strings::preparing));
+                    update_menu(s.listening(), true, &recovery);
 
                     delivery::start(
                         new_id,
@@ -1358,24 +1428,24 @@ fn surface() -> impl IntoElement {
                                 chimein_core::recovery::FAILED_DRAFT_TTL,
                                 Message::ExpireSlot(RecoverySlotKind::FailedDraft, gen),
                             );
-                            status.set(s.duration_cap_draft().into());
+                            status.set(UiText::label(Strings::duration_cap_draft));
                             hud.phase(Phase::DurationCapped, dark_now);
                             sync_recovery_signals(&recovery, s.duration_cap_draft(), false);
                         }
                     } else {
-                        status.set(s.verifying_write().into());
+                        status.set(UiText::label(Strings::verifying_write));
                         delivery::finish(id, submitted.to_owned(), deadline);
                     }
                 }
                 Message::Audio(ticket, ev) if session.accepts_audio(ticket) => match ev {
                     Event::Ready => {
                         hud.ready();
-                        let lbl = if demo {
-                            s.sample_playback()
+                        let lbl: fn(&Strings) -> &'static str = if demo {
+                            Strings::sample_playback
                         } else {
-                            s.listening()
+                            Strings::listening
                         };
-                        status.set(lbl.into());
+                        status.set(UiText::label(lbl));
                     }
                     Event::Meter(v) if session.recording() => {
                         hud.meter(v);
@@ -1396,14 +1466,14 @@ fn surface() -> impl IntoElement {
                         }
                     }
                     Event::DurationWarning => {
-                        status.set(s.warning_10s().into());
+                        status.set(UiText::label(Strings::warning_10s));
                         hud.phase(Phase::DurationWarning, dark_now);
                     }
                     Event::DurationCapped => {
                         let _ = session.stop(StopReason::DurationCap, now);
                         held = false;
                         finishing.set(true);
-                        status.set(s.duration_cap_draft().into());
+                        status.set(UiText::label(Strings::duration_cap_draft));
                     }
                     Event::Finishing => {
                         let auto_stop = session.recording();
@@ -1414,7 +1484,7 @@ fn surface() -> impl IntoElement {
                         if auto_stop {
                             schedule(session.remaining(now), Message::Timeout(id));
                         }
-                        status.set(s.transcribing().into());
+                        status.set(UiText::label(Strings::transcribing));
                         finishing.set(true);
                         hud.phase(Phase::Finishing, dark_now);
                     }
@@ -1448,9 +1518,9 @@ fn surface() -> impl IntoElement {
                         controller = None;
                         delivery::cancel(id);
                         active.set(false);
-                        status.set(s.no_speech().into());
+                        status.set(UiText::label(Strings::no_speech));
                         hud.phase(Phase::SilentExit, dark_now);
-                        push_menu_state(is_zh, s.ready(), false, &recovery);
+                        update_menu(s.ready(), false, &recovery);
                     }
                     Event::Failed(reason) => {
                         session.cancel();
@@ -1459,9 +1529,9 @@ fn surface() -> impl IntoElement {
                         delivery::cancel(id);
                         eprintln!("chimein: capture failed: {reason}");
                         active.set(false);
-                        status.set(s.mic_unavailable().into());
+                        status.set(UiText::label(Strings::mic_unavailable));
                         hud.phase(Phase::Failed, dark_now);
-                        push_menu_state(is_zh, s.mic_unavailable(), false, &recovery);
+                        update_menu(s.mic_unavailable(), false, &recovery);
                     }
                     Event::Cancelled => {
                         session.cancel();
@@ -1469,9 +1539,9 @@ fn surface() -> impl IntoElement {
                         controller = None;
                         delivery::cancel(id);
                         active.set(false);
-                        status.set(s.cancelled().into());
+                        status.set(UiText::label(Strings::cancelled));
                         hud.phase(Phase::Cancelled, dark_now);
-                        push_menu_state(is_zh, s.cancelled(), false, &recovery);
+                        update_menu(s.cancelled(), false, &recovery);
                     }
                 },
                 _ => {}
@@ -1506,52 +1576,55 @@ fn surface() -> impl IntoElement {
             )
     };
 
-    let header = view()
-        .flex_row()
-        .flex_wrap()
-        .gap_2()
-        .items_center()
-        .justify_between()
-        .child(
-            view()
-                .flex_row()
-                .items_center()
-                .gap_2()
-                .child(
-                    text("ChimeIn")
-                        .text_size(px(20.0))
-                        .font_weight(FontWeight::BOLD)
-                        .text_color(rgb(pal.text_primary)),
-                )
-                .child(
-                    view()
-                        .px_2()
-                        .py_1()
-                        .rounded_full()
-                        .bg(rgb(pal.accent_tonal))
-                        .child(
-                            text(s.product_milestone())
-                                .text_size(px(11.5))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(rgb(pal.accent_on_tonal)),
-                        ),
-                ),
-        )
-        .child(
-            view()
-                .flex_row()
-                .gap_1()
-                .p_1()
-                .rounded_full()
-                .bg(rgb(pal.surface_rail))
-                .border_1()
-                .border_color(rgb(pal.border_subtle))
-                .child(nav_pill(NavTab::Dictation, s.dictation_tab()))
-                .child(nav_pill(NavTab::Writing, s.writing_tab()))
-                .child(nav_pill(NavTab::Dictionary, s.dictionary_tab()))
-                .child(nav_pill(NavTab::Models, s.models_tab()))
-                .child(nav_pill(NavTab::Privacy, s.privacy_tab())),
-        );
+    let header = dynamic(move || {
+        let (_, s) = ui.get();
+        view()
+            .flex_row()
+            .flex_wrap()
+            .gap_2()
+            .items_center()
+            .justify_between()
+            .child(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        text("ChimeIn")
+                            .text_size(px(20.0))
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(rgb(pal.text_primary)),
+                    )
+                    .child(
+                        view()
+                            .px_2()
+                            .py_1()
+                            .rounded_full()
+                            .bg(rgb(pal.accent_tonal))
+                            .child(
+                                text(s.product_milestone())
+                                    .text_size(px(11.5))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(rgb(pal.accent_on_tonal)),
+                            ),
+                    ),
+            )
+            .child(
+                view()
+                    .flex_row()
+                    .gap_1()
+                    .p_1()
+                    .rounded_full()
+                    .bg(rgb(pal.surface_rail))
+                    .border_1()
+                    .border_color(rgb(pal.border_subtle))
+                    .child(nav_pill(NavTab::Dictation, s.dictation_tab()))
+                    .child(nav_pill(NavTab::Writing, s.writing_tab()))
+                    .child(nav_pill(NavTab::Dictionary, s.dictionary_tab()))
+                    .child(nav_pill(NavTab::Models, s.models_tab()))
+                    .child(nav_pill(NavTab::Privacy, s.privacy_tab())),
+            )
+    });
 
     let make_meter = move || {
         let mut meter = view()
@@ -1583,6 +1656,8 @@ fn surface() -> impl IntoElement {
     };
 
     let make_dictation_view = move || {
+        let (_, s) = ui.get();
+        let is_zh = s.is_zh();
         view()
             .flex_1()
             .gap_3()
@@ -1621,7 +1696,7 @@ fn surface() -> impl IntoElement {
                                             if selected_model.get() == NEMOTRON_MODEL_ID {
                                                 "Nemotron 3.5 Streaming ⇄"
                                             } else {
-                                                "Qwen3-ASR 0.6B (Batch) ⇄"
+                                                s.pick("Qwen3-ASR 0.6B（整句）⇄", "Qwen3-ASR 0.6B (Batch) ⇄")
                                             }
                                         })
                                         .text_size(px(13.5))
@@ -1677,7 +1752,7 @@ fn surface() -> impl IntoElement {
                             .items_center()
                             .justify_between()
                             .child(
-                                text(move || status.get())
+                                text(move || status.get().render(s).to_owned())
                                     .text_size(px(13.0))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(rgb(pal.accent_primary)),
@@ -1688,7 +1763,7 @@ fn surface() -> impl IntoElement {
                                     .gap_2()
                                     .child(
                                         button()
-                                            .on_press(move || mac::practice::open(is_zh))
+                                            .on_press(mac::practice::open)
                                             .disabled(move || active.get() || !ready.get())
                                             .px_3()
                                             .py_1()
@@ -2047,7 +2122,7 @@ fn surface() -> impl IntoElement {
                                                     format!(
                                                         "{}: {}",
                                                         s.pick("长按", "Hold"),
-                                                        hold_label.get()
+                                                        hold_label.get().unwrap_or_else(|| s.set_shortcut().into())
                                                     )
                                                 })
                                                 .text_size(px(12.0))
@@ -2073,7 +2148,7 @@ fn surface() -> impl IntoElement {
                                                     format!(
                                                         "{}: {}",
                                                         s.pick("免提", "Toggle"),
-                                                        hands_free_label.get()
+                                                        hands_free_label.get().unwrap_or_else(|| s.pick("未绑定", "Not set").into())
                                                     )
                                                 })
                                                 .text_size(px(12.0))
@@ -2117,6 +2192,7 @@ fn surface() -> impl IntoElement {
                             .justify_between()
                             .child(
                                 view()
+                                    .flex_1()
                                     .gap_1()
                                     .child(
                                         text(s.live_preview_row())
@@ -2170,6 +2246,7 @@ fn surface() -> impl IntoElement {
     };
 
     let make_toggle_pill = move |is_on: ReadSignal<bool>, on_click: fn()| {
+        let (_, s) = ui.get();
         button()
             .on_press(on_click)
             .px_3()
@@ -2205,6 +2282,8 @@ fn surface() -> impl IntoElement {
     };
 
     let make_writing_view = move || {
+        let (_, s) = ui.get();
+        let is_zh = s.is_zh();
         scroll().flex_1().child(
             view()
                 .gap_3()
@@ -2274,7 +2353,12 @@ fn surface() -> impl IntoElement {
                                                 .border_1()
                                                 .border_color(rgb(pal.border_subtle))
                                                 .child(
-                                                    text(move || translate_target.get())
+                                                    text(move || match translate_target.get().as_str() {
+                                                        "English" => s.pick("英语", "English").to_owned(),
+                                                        "Simplified Chinese" => s.pick("简体中文", "Simplified Chinese").to_owned(),
+                                                        "Japanese" => s.pick("日语", "Japanese").to_owned(),
+                                                        other => other.to_owned(),
+                                                    })
                                                         .text_size(px(12.0))
                                                         .text_color(rgb(pal.text_primary)),
                                                 ),
@@ -2320,9 +2404,9 @@ fn surface() -> impl IntoElement {
                                 ),
                         )
                         .child(when(
-                            move || !test_status.get().is_empty(),
+                            move || !test_status.get().render(s).is_empty(),
                             move || {
-                                text(move || test_status.get())
+                                text(move || test_status.get().render(s).to_owned())
                                     .text_size(px(12.0))
                                     .text_color(rgb(pal.status_local))
                             },
@@ -2491,6 +2575,7 @@ fn surface() -> impl IntoElement {
     };
 
     let make_dictionary_view = move || {
+        let (_, s) = ui.get();
         scroll().flex_1().child(
             view()
                 .rounded_2xl()
@@ -2526,9 +2611,9 @@ fn surface() -> impl IntoElement {
                         ),
                 )
                 .child(when(
-                    move || !dict_notice.get().is_empty(),
+                    move || !dict_notice.get().render(s).is_empty(),
                     move || {
-                        text(move || dict_notice.get())
+                        text(move || dict_notice.get().render(s).to_owned())
                             .text_size(px(12.0))
                             .text_color(rgb(pal.status_error))
                     },
@@ -2606,6 +2691,7 @@ fn surface() -> impl IntoElement {
                            desc: &'static str,
                            size_mb: u64,
                            license: &'static str| {
+        let (_, s) = ui.get();
         view()
             .rounded_2xl()
             .p_4()
@@ -2753,6 +2839,8 @@ fn surface() -> impl IntoElement {
     };
 
     let make_models_view = move || {
+        let (_, s) = ui.get();
+        let is_zh = s.is_zh();
         view()
             .flex_1()
             .gap_3()
@@ -2781,6 +2869,7 @@ fn surface() -> impl IntoElement {
     };
 
     let make_consent_row = move |feature: ConsentFeature, label: &'static str| {
+        let (_, s) = ui.get();
         view()
             .flex_row()
             .items_center()
@@ -2843,6 +2932,7 @@ fn surface() -> impl IntoElement {
     };
 
     let make_privacy_view = move || {
+        let (_, s) = ui.get();
         scroll().flex_1().child(
             view()
                 .gap_3()
@@ -3051,6 +3141,7 @@ fn surface() -> impl IntoElement {
                                         "内存临时槽位：失败草稿 5 分钟 / 最近成功 60 秒 · 锁屏与退出即清空",
                                         "In-memory retention: Failed draft 5 min / Recent result 60 s · Purged on Lock & Quit",
                                     ))
+                                    .flex_1()
                                     .text_size(px(11.5))
                                     .text_color(rgb(pal.text_secondary)),
                                 )
@@ -3072,24 +3163,27 @@ fn surface() -> impl IntoElement {
         )
     };
 
-    let footer = view()
-        .flex_row()
-        .items_center()
-        .justify_between()
-        .child(
-            text(s.audio_stays_local())
-                .text_size(px(11.5))
-                .text_color(rgb(pal.status_local)),
-        )
-        .child(
-            button()
-                .on_press(|| send(Message::SelectTab(NavTab::Privacy)))
-                .child(
-                    text(s.pick("查看隐私与云端授权 →", "Privacy & Cloud Consent →"))
-                        .text_size(px(11.5))
-                        .text_color(rgb(pal.accent_primary)),
-                ),
-        );
+    let footer = dynamic(move || {
+        let (_, s) = ui.get();
+        view()
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .child(
+                text(s.audio_stays_local())
+                    .text_size(px(11.5))
+                    .text_color(rgb(pal.status_local)),
+            )
+            .child(
+                button()
+                    .on_press(|| send(Message::SelectTab(NavTab::Privacy)))
+                    .child(
+                        text(s.pick("查看隐私与云端授权 →", "Privacy & Cloud Consent →"))
+                            .text_size(px(11.5))
+                            .text_color(rgb(pal.accent_primary)),
+                    ),
+            )
+    });
 
     view()
         .flex_1()
@@ -3098,21 +3192,33 @@ fn surface() -> impl IntoElement {
         .gap_3()
         .child(header)
         .child(when(
+            move || language_save_failed.get(),
+            move || {
+                text(move || ui.get().1.language_save_error())
+                    .accessibility_live_region(|| nsh_core::LiveRegion::Polite)
+                    .text_size(px(12.0))
+                    .text_color(rgb(pal.status_recovery))
+            },
+        ))
+        .child(when(
             move || tab.get() == NavTab::Dictation,
-            make_dictation_view,
+            move || dynamic(make_dictation_view),
         ))
         .child(when(
             move || tab.get() == NavTab::Writing,
-            make_writing_view,
+            move || dynamic(make_writing_view),
         ))
         .child(when(
             move || tab.get() == NavTab::Dictionary,
-            make_dictionary_view,
+            move || dynamic(make_dictionary_view),
         ))
-        .child(when(move || tab.get() == NavTab::Models, make_models_view))
+        .child(when(
+            move || tab.get() == NavTab::Models,
+            move || dynamic(make_models_view),
+        ))
         .child(when(
             move || tab.get() == NavTab::Privacy,
-            make_privacy_view,
+            move || dynamic(make_privacy_view),
         ))
         .child(footer)
 }

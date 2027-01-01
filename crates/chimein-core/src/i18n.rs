@@ -1,9 +1,11 @@
-//! Bilingual localization (`zh-Hans` & `en`), following macOS system locale.
+//! Bilingual localization (`zh-Hans` & `en`), following the system by default.
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Locale {
+    #[serde(rename = "zh-Hans")]
     ZhHans,
     #[default]
+    #[serde(rename = "en")]
     En,
 }
 
@@ -29,7 +31,7 @@ impl Locale {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Strings {
     pub locale: Locale,
 }
@@ -57,6 +59,10 @@ impl Strings {
 
     pub fn product_milestone(&self) -> &'static str {
         "Milestone 1.1"
+    }
+
+    pub fn language_save_error(&self) -> &'static str {
+        self.pick("无法保存语言设置", "Could not save language")
     }
 
     pub fn ready(&self) -> &'static str {

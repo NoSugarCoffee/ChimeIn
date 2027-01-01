@@ -9,12 +9,11 @@ mod target;
 
 use crate::{permissions::MicAccess, send, Message, MicInfo, RecoverySlotKind};
 use block2::RcBlock;
-use chimein_macos::{boundary, on_main};
+use chimein_macos::{boundary, menu::Action, on_main};
 use objc2::{
-    define_class, msg_send,
     rc::Retained,
     runtime::{AnyObject, Bool, ProtocolObject},
-    sel, DefinedClass, MainThreadMarker, MainThreadOnly,
+    sel, MainThreadMarker, MainThreadOnly,
 };
 use objc2_app_kit::*;
 use objc2_av_foundation::*;
@@ -64,38 +63,6 @@ fn pick<'a>(zh: bool, cn: &'a str, en: &'a str) -> &'a str {
 }
 fn rect(x: f64, y: f64, w: f64, h: f64) -> NSRect {
     NSRect::new(NSPoint::new(x, y), NSSize::new(w, h))
-}
-
-define_class!(
-    #[unsafe(super(NSObject))]
-    #[thread_kind=MainThreadOnly]
-    #[name="ChimeInAction"]
-    #[ivars=Rc<dyn Fn(MainThreadMarker)>]
-    struct Action;
-    impl Action{
-        #[unsafe(method(invoke:))]
-        fn invoke(&self,_:Option<&AnyObject>){
-            boundary((),||{let f=self.ivars().clone(); f(self.mtm())})
-        }
-    }
-);
-impl Action {
-    fn new(mtm: MainThreadMarker, f: impl Fn(MainThreadMarker) + 'static) -> Retained<Self> {
-        let this = Self::alloc(mtm).set_ivars(Rc::new(f));
-        unsafe { msg_send![super(this), init] }
-    }
-    fn button(&self, title: &str, r: NSRect) -> Retained<NSButton> {
-        let b = unsafe {
-            NSButton::buttonWithTitle_target_action(
-                &ns(title),
-                Some(self),
-                Some(sel!(invoke:)),
-                self.mtm(),
-            )
-        };
-        b.setFrame(r);
-        b
-    }
 }
 
 struct Observer(
@@ -175,15 +142,16 @@ fn refresh(m: MainThreadMarker) {
     )
 }
 
-pub fn setup(icon: PathBuf, zh: bool) {
+pub fn setup(icon: PathBuf, strings: crate::Strings, choice: Option<crate::Locale>) {
     thread_local! {
         static OBSERVERS:RefCell<Vec<Observer>>=const{RefCell::new(Vec::new())};
         static DISTRIBUTED:RefCell<Vec<Distributed>>=const{RefCell::new(Vec::new())};
     }
     on_main(move |m| {
         refresh(m);
-        menu::install(m, icon, zh);
-        shortcuts::install(m, zh);
+        menu::install(m, icon, strings, choice);
+        shortcuts::install(m);
+        practice::set_language(strings.is_zh());
         let local = NSNotificationCenter::defaultCenter();
         let workspace = NSWorkspace::sharedWorkspace().notificationCenter();
         OBSERVERS.set(unsafe {
