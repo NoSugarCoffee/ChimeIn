@@ -209,3 +209,142 @@ fn damaged_active_import_falls_back_to_bundled_dictionary() {
     };
     assert_eq!(state.candidates[0].text, "你好");
 }
+
+fn user_schema() -> String {
+    fs::read_to_string(
+        resolve_shared_data_dir(None)
+            .unwrap()
+            .join("chimein_pinyin.schema.yaml"),
+    )
+    .unwrap()
+    .replace("schema_id: chimein_pinyin", "schema_id: user_pinyin")
+}
+
+#[test]
+fn import_schema_file_deploys_and_types() {
+    let tmp = TempDir::new().unwrap();
+    let shared = resolve_shared_data_dir(None).unwrap();
+    let config = UserDictionaryConfig::for_app_data_dir(shared, tmp.path());
+    let source = tmp.path().join("user_pinyin.schema.yaml");
+    fs::write(&source, user_schema()).unwrap();
+
+    let status = import_user_dictionary(&config, &source).expect("import schema");
+    assert!(matches!(status, PinyinDictionaryStatus::Custom { .. }));
+    let opened = open_typing_engine(config).unwrap();
+    assert!(opened.fallback.is_none());
+    let mut engine = opened.engine;
+    let state = match type_ascii(&mut engine, "nihao") {
+        TypingOutcome::Composing(s) => s,
+        other => panic!("schema import should decode nihao, got {other:?}"),
+    };
+    assert_eq!(state.candidates[0].text, "你好");
+}
+
+#[test]
+fn import_directory_deploys_and_types_custom_term() {
+    let tmp = TempDir::new().unwrap();
+    let shared = resolve_shared_data_dir(None).unwrap();
+    let config = UserDictionaryConfig::for_app_data_dir(shared, tmp.path());
+    let dir = tmp.path().join("pack");
+    fs::create_dir(&dir).unwrap();
+    fs::write(dir.join("user_custom.dict.yaml"), custom_dict()).unwrap();
+
+    let status = import_user_dictionary(&config, &dir).expect("import directory");
+    assert_eq!(
+        status,
+        PinyinDictionaryStatus::Custom {
+            display_name: "user_custom".into()
+        }
+    );
+    let opened = open_typing_engine(config).unwrap();
+    assert!(opened.fallback.is_none());
+    let mut engine = opened.engine;
+    let state = match type_ascii(&mut engine, "saibotietou") {
+        TypingOutcome::Composing(s) => s,
+        other => panic!("directory import should type custom term, got {other:?}"),
+    };
+    assert_eq!(state.candidates[0].text, "赛博铁头");
+}
+
+#[test]
+fn failed_replacement_keeps_the_active_custom_dictionary() {
+    let tmp = TempDir::new().unwrap();
+    let shared = resolve_shared_data_dir(None).unwrap();
+    let config = UserDictionaryConfig::for_app_data_dir(shared, tmp.path());
+    let source = tmp.path().join("user_custom.dict.yaml");
+    fs::write(&source, custom_dict()).unwrap();
+    import_user_dictionary(&config, &source).unwrap();
+
+    let broken = tmp.path().join("broken.dict.yaml");
+    fs::write(&broken, ":::: not a rime dictionary ::::\n").unwrap();
+    assert!(import_user_dictionary(&config, &broken).is_err());
+    assert_eq!(
+        current_status(&config),
+        PinyinDictionaryStatus::Custom {
+            display_name: "user_custom".into()
+        }
+    );
+
+    let opened = open_typing_engine(config).unwrap();
+    assert!(opened.fallback.is_none());
+    let mut engine = opened.engine;
+    let state = match type_ascii(&mut engine, "saibotietou") {
+        TypingOutcome::Composing(s) => s,
+        other => panic!("previous custom dictionary should stay active, got {other:?}"),
+    };
+    assert_eq!(state.candidates[0].text, "赛博铁头");
+}
+
+#[test]
+fn restore_returns_a_preexisting_user_rime_file() {
+    let tmp = TempDir::new().unwrap();
+    let shared = resolve_shared_data_dir(None).unwrap();
+    let config = UserDictionaryConfig::for_app_data_dir(shared, tmp.path());
+    fs::create_dir_all(&config.user_data_dir).unwrap();
+    let preexisting = config.user_data_dir.join("user_custom.dict.yaml");
+    fs::write(&preexisting, "---\nname: kept\n...\n保留\tbao liu\n").unwrap();
+
+    let source = tmp.path().join("user_custom.dict.yaml");
+    fs::write(&source, custom_dict()).unwrap();
+    import_user_dictionary(&config, &source).unwrap();
+    restore_bundled_dictionary(&config).unwrap();
+
+    assert_eq!(
+        fs::read_to_string(&preexisting).unwrap(),
+        "---\nname: kept\n...\n保留\tbao liu\n"
+    );
+}
+
+#[test]
+fn corrupt_manifest_falls_back_and_clears_overlay_files() {
+    let tmp = TempDir::new().unwrap();
+    let shared = resolve_shared_data_dir(None).unwrap();
+    let config = UserDictionaryConfig::for_app_data_dir(shared, tmp.path());
+    let source = tmp.path().join("user_custom.dict.yaml");
+    fs::write(&source, custom_dict()).unwrap();
+    import_user_dictionary(&config, &source).unwrap();
+    fs::write(config.import_dir().join("import.json"), "{not json").unwrap();
+
+    let opened = open_typing_engine(config.clone()).unwrap();
+    assert!(opened.fallback.is_some());
+    assert_eq!(current_status(&config), PinyinDictionaryStatus::Bundled);
+    assert!(!config.user_data_dir.join("user_custom.dict.yaml").exists());
+    let mut engine = opened.engine;
+    let state = match type_ascii(&mut engine, "nihao") {
+        TypingOutcome::Composing(s) => s,
+        other => panic!("corrupt manifest should fall back, got {other:?}"),
+    };
+    assert_eq!(state.candidates[0].text, "你好");
+}
+
+#[test]
+fn missing_overlay_reports_bundled_status() {
+    let tmp = TempDir::new().unwrap();
+    let shared = resolve_shared_data_dir(None).unwrap();
+    let config = UserDictionaryConfig::for_app_data_dir(shared, tmp.path());
+    let source = tmp.path().join("user_custom.dict.yaml");
+    fs::write(&source, custom_dict()).unwrap();
+    import_user_dictionary(&config, &source).unwrap();
+    fs::remove_file(config.import_dir().join("user_custom.dict.yaml")).unwrap();
+    assert_eq!(current_status(&config), PinyinDictionaryStatus::Bundled);
+}

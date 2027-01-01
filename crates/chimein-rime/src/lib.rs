@@ -7,7 +7,7 @@ mod import;
 pub use import::{
     activate_imported_overlay, current_status, import_generation, import_user_dictionary,
     open_typing_engine, resolve_shared_data_dir_for_app, restore_bundled_dictionary,
-    OpenedTypingEngine,
+    ImportGeneration, OpenedTypingEngine,
 };
 
 use anyhow::{bail, Context, Result};

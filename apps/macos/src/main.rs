@@ -732,6 +732,9 @@ fn surface() -> impl IntoElement {
                     );
                 }
                 Message::SelectTab(t) => {
+                    if t == NavTab::Dictionary {
+                        dictionary.refresh_rime_status();
+                    }
                     select_tab(t);
                 }
                 Message::FinishGuide => {

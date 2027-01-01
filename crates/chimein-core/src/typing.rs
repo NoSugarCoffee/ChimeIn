@@ -311,7 +311,10 @@ impl UserDictionaryConfig {
     /// Returns `true` when a validated user import is recorded under [`Self::import_dir`].
     #[must_use]
     pub fn has_imported_dictionary(&self) -> bool {
-        crate::rime_dict::read_manifest(&self.import_dir()).is_ok()
+        matches!(
+            crate::rime_dict::dictionary_status(&self.import_dir()),
+            crate::rime_dict::PinyinDictionaryStatus::Custom { .. }
+        )
     }
 }
 

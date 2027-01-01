@@ -15,6 +15,7 @@ use std::{
     io::Read,
     path::{Path, PathBuf},
     sync::Arc,
+    thread,
 };
 
 const PAGE: usize = 12;
@@ -30,6 +31,7 @@ pub enum Action {
     Confirm,
     Cancel,
     ImportRime(PathBuf),
+    ImportRimeFinished(Result<PinyinDictionaryStatus, DictionaryMessage>),
     RestoreRime,
 }
 
@@ -59,12 +61,19 @@ fn load_rime_status() -> PinyinDictionaryStatus {
 }
 
 fn to_message(err: anyhow::Error) -> DictionaryMessage {
-    err.downcast::<DictionaryMessage>().unwrap_or_else(|err| {
-        DictionaryMessage::new(
-            format!("无法更新拼音词库：{err:#}"),
-            format!("Could not update the Pinyin dictionary: {err:#}"),
-        )
-    })
+    if let Some(message) = err.downcast_ref::<DictionaryMessage>() {
+        return message.clone();
+    }
+    if let Some(message) = err
+        .chain()
+        .find_map(|cause| cause.downcast_ref::<DictionaryMessage>())
+    {
+        return message.clone();
+    }
+    DictionaryMessage::new(
+        format!("无法更新拼音词库：{err:#}"),
+        format!("Could not update the Pinyin dictionary: {err:#}"),
+    )
 }
 
 fn import_rime(source: &Path) -> Result<PinyinDictionaryStatus, DictionaryMessage> {
@@ -86,6 +95,7 @@ pub struct Panel {
     notice_ok: Signal<bool>,
     page: Signal<usize>,
     rime_status: Signal<PinyinDictionaryStatus>,
+    rime_importing: Signal<bool>,
 }
 
 impl Panel {
@@ -110,21 +120,46 @@ impl Panel {
             notice_ok: signal(false),
             page: signal(0),
             rime_status: signal(load_rime_status()),
+            rime_importing: signal(false),
         }
+    }
+
+    pub fn refresh_rime_status(self) {
+        self.rime_status.set(load_rime_status());
     }
 
     pub fn handle(self, action: Action, dict: &mut PersonalDictionary, path: Option<&Path>) {
         self.notice.set(UiText::default());
         self.notice_ok.set(false);
-        if let Action::ImportRime(source) = &action {
-            match import_rime(source) {
+        self.refresh_rime_status();
+        if let Action::ImportRime(source) = action {
+            if self.rime_importing.get_untracked() {
+                return;
+            }
+            self.rime_importing.set(true);
+            self.notice.set(UiText::new(|s| {
+                s.pick(
+                    "正在导入自定义 Rime 词库…",
+                    "Importing the custom Rime dictionary…",
+                )
+                .into()
+            }));
+            thread::spawn(move || {
+                let result = import_rime(&source);
+                send(Message::Dictionary(Action::ImportRimeFinished(result)));
+            });
+            return;
+        }
+        if let Action::ImportRimeFinished(result) = action {
+            self.rime_importing.set(false);
+            match result {
                 Ok(status) => {
                     self.rime_status.set(status);
                     self.notice_ok.set(true);
                     self.notice.set(UiText::new(|s| {
                         s.pick(
-                            "已导入自定义 Rime 词库。ChimeIn Inline 会自动重新加载。",
-                            "Imported the custom Rime dictionary. ChimeIn Inline will reload it automatically.",
+                            "已导入自定义 Rime 词库。ChimeIn Inline 会在导入文件变化后重新加载。",
+                            "Imported the custom Rime dictionary. ChimeIn Inline reloads after the imported files change.",
                         )
                         .into()
                     }));
@@ -191,7 +226,7 @@ impl Panel {
                     return;
                 }
             }
-            Action::ImportRime(_) | Action::RestoreRime => return,
+            Action::ImportRime(_) | Action::ImportRimeFinished(_) | Action::RestoreRime => return,
             Action::Add { preferred, aliases } => {
                 let id = (1..)
                     .map(|n| format!("personal-{n}"))
@@ -230,6 +265,7 @@ impl Panel {
         let notice = self.notice.get();
         let notice_ok = self.notice_ok.get();
         let rime_status = self.rime_status.get();
+        let rime_importing = self.rime_importing.get();
         let add = if let Some(preview) = &pending {
             action(
                 pal,
@@ -400,12 +436,15 @@ impl Panel {
             .child(row(
                 detail(pal, s.pick("当前词库", "Current dictionary"), status_label),
                 actions()
-                    .child(action(
-                        pal,
-                        Secondary,
-                        s.pick("导入 Rime 词库…", "Import Rime dictionary…"),
-                        move || mac::dialogs::choose_rime_dictionary(s.is_zh()),
-                    ))
+                    .child(
+                        action(
+                            pal,
+                            Secondary,
+                            s.pick("导入 Rime 词库…", "Import Rime dictionary…"),
+                            move || mac::dialogs::choose_rime_dictionary(s.is_zh()),
+                        )
+                        .disabled(rime_importing),
+                    )
                     .child(
                         action(
                             pal,

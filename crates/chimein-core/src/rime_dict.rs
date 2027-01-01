@@ -25,6 +25,9 @@ pub struct ImportManifest {
     pub display_name: String,
     pub schema_id: String,
     pub overlay_files: Vec<String>,
+    /// Pre-existing user Rime files moved aside before an overlay write.
+    #[serde(default)]
+    pub preserved_files: Vec<String>,
 }
 
 /// User-visible status of the Pinyin typing dictionary.
@@ -121,19 +124,29 @@ fn is_plugin_or_binary(path: &Path) -> bool {
     )
 }
 
+fn dict_error(message: DictionaryMessage) -> anyhow::Error {
+    anyhow::Error::new(message)
+}
+
 fn reject_symlink(path: &Path) -> Result<()> {
     let meta =
         fs::symlink_metadata(path).with_context(|| format!("cannot stat {}", path.display()))?;
     if meta.file_type().is_symlink() {
-        bail!(
-            "{}",
-            DictionaryMessage::new(
-                format!("拒绝符号链接：{}", path.display()),
-                format!("Refusing symbolic link: {}", path.display()),
-            )
-        );
+        return Err(dict_error(DictionaryMessage::new(
+            format!("拒绝符号链接：{}", path.display()),
+            format!("Refusing symbolic link: {}", path.display()),
+        )));
     }
     Ok(())
+}
+
+/// Rejects a symlink at `path` when the path exists.
+pub fn reject_symlink_if_present(path: &Path) -> Result<()> {
+    match fs::symlink_metadata(path) {
+        Ok(_) => reject_symlink(path),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(err) => Err(err).with_context(|| format!("cannot stat {}", path.display())),
+    }
 }
 
 fn ensure_under_root(root: &Path, path: &Path) -> Result<PathBuf> {
@@ -142,34 +155,28 @@ fn ensure_under_root(root: &Path, path: &Path) -> Result<PathBuf> {
     let canonical =
         fs::canonicalize(path).with_context(|| format!("cannot resolve {}", path.display()))?;
     if !canonical.starts_with(&canonical_root) {
-        bail!(
-            "{}",
-            DictionaryMessage::new(
-                "拒绝路径穿越：导入文件必须位于所选目录内。",
-                "Refusing path traversal: imported files must stay inside the selected directory.",
-            )
-        );
+        return Err(dict_error(DictionaryMessage::new(
+            "拒绝路径穿越：导入文件必须位于所选目录内。",
+            "Refusing path traversal: imported files must stay inside the selected directory.",
+        )));
     }
     Ok(canonical)
 }
 
 fn check_file_size(path: &Path, bytes: u64) -> Result<()> {
     if bytes > MAX_IMPORT_FILE_BYTES {
-        bail!(
-            "{}",
-            DictionaryMessage::new(
-                format!(
-                    "文件过大：{}（上限 {} MiB）。",
-                    path.display(),
-                    MAX_IMPORT_FILE_BYTES / (1024 * 1024)
-                ),
-                format!(
-                    "File too large: {} (limit {} MiB).",
-                    path.display(),
-                    MAX_IMPORT_FILE_BYTES / (1024 * 1024)
-                ),
-            )
-        );
+        return Err(dict_error(DictionaryMessage::new(
+            format!(
+                "文件过大：{}（上限 {} MiB）。",
+                path.display(),
+                MAX_IMPORT_FILE_BYTES / (1024 * 1024)
+            ),
+            format!(
+                "File too large: {} (limit {} MiB).",
+                path.display(),
+                MAX_IMPORT_FILE_BYTES / (1024 * 1024)
+            ),
+        )));
     }
     Ok(())
 }
@@ -191,9 +198,7 @@ fn collect_dir_files(root: &Path, current: &Path, out: &mut Vec<ImportFile>) -> 
             continue;
         }
         if is_plugin_or_binary(&path) {
-            bail!(
-                "{}",
-                DictionaryMessage::new(
+            return Err(dict_error(DictionaryMessage::new(
                     format!(
                         "不支持的插件或二进制文件：{}。ChimeIn 仅导入本地 Rime YAML/TXT 词库。",
                         path.file_name().and_then(|n| n.to_str()).unwrap_or("?")
@@ -202,8 +207,7 @@ fn collect_dir_files(root: &Path, current: &Path, out: &mut Vec<ImportFile>) -> 
                         "Unsupported plugin or binary file: {}. ChimeIn imports local Rime YAML/TXT dictionaries only.",
                         path.file_name().and_then(|n| n.to_str()).unwrap_or("?")
                     ),
-                )
-            );
+                )));
         }
         if !is_rime_source_file(&path) {
             continue;
@@ -213,13 +217,10 @@ fn collect_dir_files(root: &Path, current: &Path, out: &mut Vec<ImportFile>) -> 
             .context("imported path escaped the selected directory")?
             .to_path_buf();
         if !is_safe_relative_path(&relative) {
-            bail!(
-                "{}",
-                DictionaryMessage::new(
-                    "拒绝路径穿越：导入文件名包含非法路径。",
-                    "Refusing path traversal: an imported file name is not a safe relative path.",
-                )
-            );
+            return Err(dict_error(DictionaryMessage::new(
+                "拒绝路径穿越：导入文件名包含非法路径。",
+                "Refusing path traversal: an imported file name is not a safe relative path.",
+            )));
         }
         let _ = ensure_under_root(root, &path)?;
         check_file_size(&path, meta.len())?;
@@ -229,13 +230,12 @@ fn collect_dir_files(root: &Path, current: &Path, out: &mut Vec<ImportFile>) -> 
             bytes: meta.len(),
         });
         if out.len() > MAX_IMPORT_FILES {
-            bail!(
-                "{}",
-                DictionaryMessage::new(
-                    format!("文件过多：一次最多导入 {MAX_IMPORT_FILES} 个词库文件。"),
-                    format!("Too many files: import at most {MAX_IMPORT_FILES} dictionary files at once."),
-                )
-            );
+            return Err(dict_error(DictionaryMessage::new(
+                format!("文件过多：一次最多导入 {MAX_IMPORT_FILES} 个词库文件。"),
+                format!(
+                    "Too many files: import at most {MAX_IMPORT_FILES} dictionary files at once."
+                ),
+            )));
         }
     }
     Ok(())
@@ -244,25 +244,19 @@ fn collect_dir_files(root: &Path, current: &Path, out: &mut Vec<ImportFile>) -> 
 /// Collects a safe file list from a user-selected file or directory.
 pub fn collect_import_files(source: &Path) -> Result<Vec<ImportFile>> {
     if source.as_os_str().is_empty() {
-        bail!(
-            "{}",
-            DictionaryMessage::new(
-                "未选择词库文件或目录。",
-                "No dictionary file or directory was selected."
-            )
-        );
+        return Err(dict_error(DictionaryMessage::new(
+            "未选择词库文件或目录。",
+            "No dictionary file or directory was selected.",
+        )));
     }
     if source
         .components()
         .any(|component| matches!(component, Component::ParentDir))
     {
-        bail!(
-            "{}",
-            DictionaryMessage::new(
-                "拒绝路径穿越：所选路径包含 `..`。",
-                "Refusing path traversal: the selected path contains `..`.",
-            )
-        );
+        return Err(dict_error(DictionaryMessage::new(
+            "拒绝路径穿越：所选路径包含 `..`。",
+            "Refusing path traversal: the selected path contains `..`.",
+        )));
     }
     reject_symlink(source)?;
     let meta = fs::symlink_metadata(source)
@@ -270,13 +264,10 @@ pub fn collect_import_files(source: &Path) -> Result<Vec<ImportFile>> {
     let mut files = Vec::new();
     if meta.is_file() {
         if !is_importable_file_name(source) {
-            bail!(
-                "{}",
-                DictionaryMessage::new(
-                    "请选择 `.dict.yaml`、`.schema.yaml` 文件或包含这些文件的目录。",
-                    "Choose a `.dict.yaml` or `.schema.yaml` file, or a directory that contains them.",
-                )
-            );
+            return Err(dict_error(DictionaryMessage::new(
+                "请选择 `.dict.yaml`、`.schema.yaml` 文件或包含这些文件的目录。",
+                "Choose a `.dict.yaml` or `.schema.yaml` file, or a directory that contains them.",
+            )));
         }
         check_file_size(source, meta.len())?;
         let name = source
@@ -291,39 +282,30 @@ pub fn collect_import_files(source: &Path) -> Result<Vec<ImportFile>> {
     } else if meta.is_dir() {
         collect_dir_files(source, source, &mut files)?;
         if files.is_empty() {
-            bail!(
-                "{}",
-                DictionaryMessage::new(
-                    "所选目录中没有可导入的 Rime YAML/TXT 词库文件。",
-                    "The selected directory contains no importable Rime YAML/TXT dictionary files.",
-                )
-            );
+            return Err(dict_error(DictionaryMessage::new(
+                "所选目录中没有可导入的 Rime YAML/TXT 词库文件。",
+                "The selected directory contains no importable Rime YAML/TXT dictionary files.",
+            )));
         }
     } else {
-        bail!(
-            "{}",
-            DictionaryMessage::new(
-                "请选择本地文件或目录。",
-                "Choose a local file or directory.",
-            )
-        );
+        return Err(dict_error(DictionaryMessage::new(
+            "请选择本地文件或目录。",
+            "Choose a local file or directory.",
+        )));
     }
 
     let total: u64 = files.iter().map(|file| file.bytes).sum();
     if total > MAX_IMPORT_TOTAL_BYTES {
-        bail!(
-            "{}",
-            DictionaryMessage::new(
-                format!(
-                    "导入总大小超过上限 {} MiB。",
-                    MAX_IMPORT_TOTAL_BYTES / (1024 * 1024)
-                ),
-                format!(
-                    "Import exceeds the {} MiB total size limit.",
-                    MAX_IMPORT_TOTAL_BYTES / (1024 * 1024)
-                ),
-            )
-        );
+        return Err(dict_error(DictionaryMessage::new(
+            format!(
+                "导入总大小超过上限 {} MiB。",
+                MAX_IMPORT_TOTAL_BYTES / (1024 * 1024)
+            ),
+            format!(
+                "Import exceeds the {} MiB total size limit.",
+                MAX_IMPORT_TOTAL_BYTES / (1024 * 1024)
+            ),
+        )));
     }
     files.sort_by(|a, b| a.relative.cmp(&b.relative));
     Ok(files)
@@ -354,7 +336,7 @@ fn yaml_header_field(text: &str, key: &str) -> Option<String> {
         let Some(value) = rest.strip_prefix(':') else {
             continue;
         };
-        let value = value.trim().trim_matches('"').trim_matches('\'').to_owned();
+        let value = yaml_scalar_value(value);
         if !value.is_empty() {
             return Some(value);
         }
@@ -362,17 +344,80 @@ fn yaml_header_field(text: &str, key: &str) -> Option<String> {
     None
 }
 
+fn yaml_scalar_value(raw: &str) -> String {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return String::new();
+    }
+    let quote = raw.as_bytes()[0];
+    if quote == b'"' || quote == b'\'' {
+        let mut value = String::new();
+        let mut chars = raw[1..].chars();
+        while let Some(ch) = chars.next() {
+            if ch as u32 == u32::from(quote) {
+                break;
+            }
+            if ch == '\\' {
+                if let Some(escaped) = chars.next() {
+                    value.push(escaped);
+                }
+                continue;
+            }
+            value.push(ch);
+        }
+        return value;
+    }
+    let uncommented = match raw.find(" #") {
+        Some(index) => &raw[..index],
+        None if raw.starts_with('#') => "",
+        None => raw,
+    };
+    uncommented.trim().to_owned()
+}
+
+fn require_regular_overlay(import_dir: &Path, relative: &str) -> Result<()> {
+    if !is_safe_relative_path(Path::new(relative)) {
+        bail!("import manifest contains an unsafe overlay path");
+    }
+    let path = import_dir.join(relative);
+    reject_symlink_if_present(&path)?;
+    let meta = fs::symlink_metadata(&path)
+        .with_context(|| format!("imported overlay is missing: {}", path.display()))?;
+    if !meta.is_file() {
+        bail!("imported overlay is not a regular file: {}", path.display());
+    }
+    Ok(())
+}
+
+/// Returns `true` when every manifest overlay is an existing regular file.
+#[must_use]
+pub fn overlay_files_are_present(import_dir: &Path, manifest: &ImportManifest) -> bool {
+    !manifest.overlay_files.is_empty()
+        && manifest
+            .overlay_files
+            .iter()
+            .all(|relative| require_regular_overlay(import_dir, relative).is_ok())
+}
+
 /// Loads the import manifest from an isolated import directory.
 pub fn read_manifest(import_dir: &Path) -> Result<ImportManifest> {
+    reject_symlink(import_dir)?;
     let path = import_dir.join(IMPORT_MANIFEST_NAME);
     reject_symlink(&path)?;
     let bytes = fs::read(&path).with_context(|| format!("cannot read {}", path.display()))?;
     let manifest: ImportManifest =
         serde_json::from_slice(&bytes).with_context(|| format!("invalid {}", path.display()))?;
-    if manifest.display_name.trim().is_empty() || manifest.schema_id.trim().is_empty() {
+    if manifest.display_name.trim().is_empty()
+        || manifest.schema_id.trim().is_empty()
+        || manifest.overlay_files.is_empty()
+    {
         bail!("import manifest is incomplete");
     }
-    for file in &manifest.overlay_files {
+    for file in manifest
+        .overlay_files
+        .iter()
+        .chain(manifest.preserved_files.iter())
+    {
         if !is_safe_relative_path(Path::new(file)) {
             bail!("import manifest contains an unsafe overlay path");
         }
@@ -394,10 +439,12 @@ pub fn write_manifest(import_dir: &Path, manifest: &ImportManifest) -> Result<()
 #[must_use]
 pub fn dictionary_status(import_dir: &Path) -> PinyinDictionaryStatus {
     match read_manifest(import_dir) {
-        Ok(manifest) => PinyinDictionaryStatus::Custom {
-            display_name: manifest.display_name,
-        },
-        Err(_) => PinyinDictionaryStatus::Bundled,
+        Ok(manifest) if overlay_files_are_present(import_dir, &manifest) => {
+            PinyinDictionaryStatus::Custom {
+                display_name: manifest.display_name,
+            }
+        }
+        _ => PinyinDictionaryStatus::Bundled,
     }
 }
 
@@ -488,5 +535,53 @@ mod tests {
         assert_eq!(yaml_header_name(dict).as_deref(), Some("user_custom"));
         let schema = "schema:\n  schema_id: luna_pinyin\n  name: Luna\n";
         assert_eq!(yaml_schema_id(schema).as_deref(), Some("luna_pinyin"));
+        let commented = "schema:\n  schema_id: my_schema # comment\n  name: \"My Schema\" # keep\n";
+        assert_eq!(yaml_schema_id(commented).as_deref(), Some("my_schema"));
+        assert_eq!(yaml_header_name(commented).as_deref(), Some("My Schema"));
+        let quoted_hash = "schema_id: \"my # schema\" # comment\n";
+        assert_eq!(yaml_schema_id(quoted_hash).as_deref(), Some("my # schema"));
+    }
+
+    #[test]
+    fn rejects_symlink_import_root_before_reading_manifest() {
+        let tmp = TempDir::new().unwrap();
+        let real = tmp.path().join("real");
+        fs::create_dir(&real).unwrap();
+        fs::write(
+            real.join(IMPORT_MANIFEST_NAME),
+            r#"{"display_name":"custom","schema_id":"chimein_pinyin","overlay_files":["custom.dict.yaml"]}"#,
+        )
+        .unwrap();
+        fs::write(real.join("custom.dict.yaml"), "---\nname: custom\n...\n").unwrap();
+        let linked = tmp.path().join("user");
+        symlink(&real, &linked).unwrap();
+        let err = read_manifest(&linked).unwrap_err().to_string();
+        assert!(err.contains("符号链接") || err.contains("symbolic link"));
+        assert_eq!(dictionary_status(&linked), PinyinDictionaryStatus::Bundled);
+    }
+
+    #[test]
+    fn status_is_bundled_when_manifest_overlays_are_missing() {
+        let tmp = TempDir::new().unwrap();
+        fs::write(
+            tmp.path().join(IMPORT_MANIFEST_NAME),
+            r#"{"display_name":"custom","schema_id":"chimein_pinyin","overlay_files":["custom.dict.yaml"]}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            dictionary_status(tmp.path()),
+            PinyinDictionaryStatus::Bundled
+        );
+        fs::write(
+            tmp.path().join("custom.dict.yaml"),
+            "---\nname: custom\n...\n",
+        )
+        .unwrap();
+        assert_eq!(
+            dictionary_status(tmp.path()),
+            PinyinDictionaryStatus::Custom {
+                display_name: "custom".into()
+            }
+        );
     }
 }

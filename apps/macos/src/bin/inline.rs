@@ -18,8 +18,8 @@ use chimein_macos::{
     wire::{self, Op, Payload},
 };
 use chimein_rime::{
-    import_generation, open_typing_engine, resolve_shared_data_dir, OpenedTypingEngine,
-    RimeTypingEngine,
+    import_generation, open_typing_engine, resolve_shared_data_dir, ImportGeneration,
+    OpenedTypingEngine, RimeTypingEngine,
 };
 use objc2::{
     define_class, msg_send,
@@ -122,7 +122,7 @@ struct NativePanel {
 struct DictionaryWatcher {
     path: Option<PathBuf>,
     modified: Option<SystemTime>,
-    rime_generation: Option<SystemTime>,
+    rime_generation: Option<ImportGeneration>,
     shared_dir: PathBuf,
 }
 
@@ -144,7 +144,10 @@ impl DictionaryWatcher {
         }
     }
 
-    fn reload_if_changed(&mut self, session: &mut InlineSession<UnifiedEngine>) {
+    fn reload_if_changed(&mut self, slot: &mut Option<InlineSession<UnifiedEngine>>) {
+        let Some(session) = slot.as_mut() else {
+            return;
+        };
         if let Some(path) = self.path.as_deref() {
             let current = std::fs::metadata(path).ok().and_then(|m| m.modified().ok());
             if current != self.modified {
@@ -162,18 +165,26 @@ impl DictionaryWatcher {
         if generation == self.rime_generation {
             return;
         }
-        self.rime_generation = generation;
-        match open_typing_engine(config) {
+        self.rime_generation = generation.clone();
+        let dict = session.engine().dictionary().clone();
+        let _ = session.on_deactivate();
+        // Drop the live librime session before opening a replacement. The runtime
+        // waits for the previous session to release when user files change.
+        drop(slot.take());
+        match open_typing_engine(config.clone()).or_else(|err| {
+            eprintln!("chimein-inline: failed to reload Rime dictionary: {err:#}");
+            open_typing_engine(config)
+        }) {
             Ok(OpenedTypingEngine { engine, fallback }) => {
                 if let Some(message) = fallback {
                     eprintln!("chimein-inline: {}", message.en);
                 }
-                let dict = session.engine().dictionary().clone();
-                *session.engine_mut() = PersonalDictionaryTypingEngine::new(engine, dict);
-                let _ = session.on_deactivate();
+                *slot = Some(InlineSession::new(PersonalDictionaryTypingEngine::new(
+                    engine, dict,
+                )));
             }
             Err(err) => {
-                eprintln!("chimein-inline: failed to reload Rime dictionary: {err:#}");
+                eprintln!("chimein-inline: Rime dictionary reload left no engine: {err:#}");
             }
         }
     }
@@ -751,8 +762,8 @@ fn event_to_key_input(event: &NSEvent) -> KeyEventInput {
 fn refresh_dictionary_if_changed() {
     SESSION.with_borrow_mut(|s_slot| {
         DICT_WATCHER.with_borrow_mut(|w_slot| {
-            if let (Some(session), Some(watcher)) = (s_slot.as_mut(), w_slot.as_mut()) {
-                watcher.reload_if_changed(session);
+            if let Some(watcher) = w_slot.as_mut() {
+                watcher.reload_if_changed(s_slot);
             }
         });
     });
