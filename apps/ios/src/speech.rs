@@ -28,8 +28,8 @@ fn resolve_model() -> Result<(
     &'static chimein_core::registry::ModelDescriptor,
 )> {
     if let Ok(root) = crate::models::live_root() {
-        if let Some(desc) = crate::models::preferred_ready_model(&root, true) {
-            return Ok((crate::models::registry_for(&root).managed_path(desc), desc));
+        if let Some((desc, path)) = crate::models::preferred_ready_path(&root, true) {
+            return Ok((path, desc));
         }
         if let Ok(path) = crate::models::resolve_ready_model(&root) {
             let desc = crate::models::default_descriptor();

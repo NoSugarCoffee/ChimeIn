@@ -68,20 +68,28 @@ fn publish_voice_ipc(text: Option<&str>) {
     let Ok(bus) = crate::ipc::Bus::open(&root) else {
         return;
     };
-    let current = bus.read_voice().ok().flatten();
     match text {
         Some(text) => {
-            let id = current
-                .as_ref()
-                .filter(|message| {
-                    message.kind == crate::ipc::VoiceKind::Request
-                        && message.status == crate::ipc::VoiceStatus::Pending
-                })
-                .map(|message| message.id)
-                .unwrap_or_else(uuid::Uuid::new_v4);
-            let _ = bus.complete_voice(id, crate::ipc::VoiceStatus::Ready, Some(text.to_owned()));
+            // A keyboard cancel must win over a later host share of the same take.
+            if matches!(bus.complete_pending_voice(text), Ok(Some(_))) {
+                return;
+            }
+            let current = bus.read_voice().ok().flatten();
+            if current.as_ref().is_some_and(|message| {
+                message.status == crate::ipc::VoiceStatus::Cancelled
+                    || (message.kind == crate::ipc::VoiceKind::Request
+                        && message.status == crate::ipc::VoiceStatus::Pending)
+            }) {
+                return;
+            }
+            let _ = bus.complete_voice(
+                uuid::Uuid::new_v4(),
+                crate::ipc::VoiceStatus::Ready,
+                Some(text.to_owned()),
+            );
         }
         None => {
+            let current = bus.read_voice().ok().flatten();
             let id = current
                 .as_ref()
                 .map(|message| message.id)

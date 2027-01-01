@@ -96,9 +96,13 @@ impl TypingSession {
     }
 
     pub fn toggle_mode(&mut self) {
-        self.mode = self.mode.toggle();
+        self.set_mode(self.mode.toggle());
+    }
+
+    pub fn set_mode(&mut self, mode: TypingMode) {
+        self.mode = mode;
         if let Some(engine) = self.engine.as_mut() {
-            engine.set_mode(self.mode);
+            engine.set_mode(mode);
         }
     }
 
@@ -168,6 +172,8 @@ mod tests {
         ));
         assert_eq!(session.mode(), TypingMode::English);
         assert_eq!(session.process_char('n'), TypingOutcome::PassThrough);
+        session.set_mode(TypingMode::Chinese);
+        assert_eq!(session.mode(), TypingMode::Chinese);
     }
 
     #[test]
@@ -196,6 +202,30 @@ mod tests {
 
     #[cfg(chimein_rime_linked)]
     #[test]
+    fn mode_set_before_rime_open_is_kept_when_the_engine_starts() {
+        use chimein_core::typing::UserDictionaryConfig;
+        let _lock = crate::rime::test_runtime_lock();
+        let shared = crate::rime::bundled_data_dir(None).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let mut session = TypingSession::new(PersonalDictionary::default());
+        session.set_mode(TypingMode::English);
+        session
+            .open_rime(
+                UserDictionaryConfig::new(shared, dir.path().join("rime")),
+                PersonalDictionary::default(),
+            )
+            .unwrap();
+        assert_eq!(session.mode(), TypingMode::English);
+        assert_eq!(session.process_char('n'), TypingOutcome::PassThrough);
+        session.set_mode(TypingMode::Chinese);
+        assert!(matches!(
+            session.process_char('n'),
+            TypingOutcome::Composing(_)
+        ));
+    }
+
+    #[cfg(chimein_rime_linked)]
+    #[test]
     fn linked_rime_pages_selects_and_commits_raw_pinyin() {
         use chimein_core::typing::UserDictionaryConfig;
         let _lock = crate::rime::test_runtime_lock();
@@ -216,13 +246,27 @@ mod tests {
                 "pinyin {ch} should compose, got {outcome:?}"
             );
         }
+        let before_page = match session.page(false) {
+            TypingOutcome::Composing(state) => state.page_no,
+            other => panic!("first page should stay composing, got {other:?}"),
+        };
         let page1 = session.page(true);
         match page1 {
             TypingOutcome::Composing(state) => {
                 assert!(!state.candidates.is_empty());
-                assert!(state.page_no > 0 || state.has_more || !state.candidates.is_empty());
+                assert!(
+                    state.page_no > before_page,
+                    "PageDown did not advance to another page"
+                );
             }
             other => panic!("page should stay composing, got {other:?}"),
+        }
+        let page_back = session.page(false);
+        match page_back {
+            TypingOutcome::Composing(state) => {
+                assert_eq!(state.page_no, before_page);
+            }
+            other => panic!("PageUp should return to the first page, got {other:?}"),
         }
         let selected = session.select_candidate(0);
         match selected {
@@ -235,7 +279,7 @@ mod tests {
             let _ = session.process_char(ch);
         }
         let raw = session.commit_raw().expect("raw pinyin commit");
-        assert!(raw.contains('n') || raw.contains('i') || !raw.is_empty());
+        assert_eq!(raw, "ni");
         session.reset();
         session.toggle_mode();
         assert_eq!(session.mode(), TypingMode::English);

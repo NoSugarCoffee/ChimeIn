@@ -9,7 +9,8 @@ use crate::group::ipc_dir;
 use chimein_core::dictionary::PersonalDictionary;
 use serde::{Deserialize, Serialize};
 use std::{
-    fs, io,
+    fs::{self, File, OpenOptions},
+    io,
     path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -120,19 +121,104 @@ impl Bus {
 
     #[cfg(any(test, feature = "keyboard"))]
     pub fn request_voice(&self) -> io::Result<VoiceMessage> {
-        let message = VoiceMessage {
-            version: PROTOCOL_VERSION,
-            id: Uuid::new_v4(),
-            kind: VoiceKind::Request,
-            status: VoiceStatus::Pending,
-            text: None,
-            updated_at_ms: now_ms(),
-        };
-        self.write_voice(&message)?;
-        Ok(message)
+        self.with_voice_lock(|| {
+            let message = VoiceMessage {
+                version: PROTOCOL_VERSION,
+                id: Uuid::new_v4(),
+                kind: VoiceKind::Request,
+                status: VoiceStatus::Pending,
+                text: None,
+                updated_at_ms: now_ms(),
+            };
+            self.write_voice_unlocked(&message)?;
+            Ok(message)
+        })
     }
 
     pub fn complete_voice(
+        &self,
+        id: Uuid,
+        status: VoiceStatus,
+        text: Option<String>,
+    ) -> io::Result<VoiceMessage> {
+        self.with_voice_lock(|| self.complete_voice_unlocked(id, status, text))
+    }
+
+    /// Completes a keyboard request only while that same pending ID is still current.
+    #[cfg(any(test, feature = "app"))]
+    pub fn complete_pending_voice(&self, text: &str) -> io::Result<Option<VoiceMessage>> {
+        self.with_voice_lock(|| {
+            let Some(current) = self.read_voice_unlocked()? else {
+                return Ok(None);
+            };
+            if current.kind != VoiceKind::Request
+                || current.status != VoiceStatus::Pending
+                || !voice_is_fresh(&current)
+                || !voice_text_allowed(text)
+            {
+                return Ok(None);
+            }
+            self.complete_voice_unlocked(current.id, VoiceStatus::Ready, Some(text.to_owned()))
+                .map(Some)
+        })
+    }
+
+    /// Rewrites a fresh Ready result. Expired or rejected edits cancel the offer.
+    #[cfg(any(test, feature = "app"))]
+    pub fn update_ready_voice_text(&self, text: &str) -> io::Result<Option<VoiceMessage>> {
+        self.with_voice_lock(|| {
+            let Some(current) = self.read_voice_unlocked()? else {
+                return Ok(None);
+            };
+            if current.status != VoiceStatus::Ready {
+                return Ok(Some(current));
+            }
+            if voice_is_fresh(&current) && voice_text_allowed(text) {
+                return self
+                    .complete_voice_unlocked(current.id, VoiceStatus::Ready, Some(text.to_owned()))
+                    .map(Some);
+            }
+            self.complete_voice_unlocked(current.id, VoiceStatus::Cancelled, None)
+                .map(Some)
+        })
+    }
+
+    pub fn read_voice(&self) -> io::Result<Option<VoiceMessage>> {
+        self.with_voice_lock(|| self.read_voice_unlocked())
+    }
+
+    /// Drops an expired request or result so a later poll cannot insert it.
+    #[cfg(any(test, feature = "keyboard"))]
+    pub fn expire_stale_voice(&self) -> io::Result<Option<VoiceMessage>> {
+        self.with_voice_lock(|| {
+            let Some(message) = self.read_voice_unlocked()? else {
+                return Ok(None);
+            };
+            if voice_is_fresh(&message) {
+                return Ok(Some(message));
+            }
+            if matches!(
+                message.status,
+                VoiceStatus::Pending | VoiceStatus::Ready | VoiceStatus::MissingModel
+            ) {
+                let latest = self.read_voice_unlocked()?;
+                if latest.as_ref().is_some_and(|current| {
+                    current.id == message.id
+                        && current.updated_at_ms == message.updated_at_ms
+                        && current.status == message.status
+                        && !voice_is_fresh(current)
+                }) {
+                    let _ =
+                        self.complete_voice_unlocked(message.id, VoiceStatus::Cancelled, None)?;
+                } else if latest.as_ref().is_some_and(voice_is_fresh) {
+                    return Ok(latest);
+                }
+            }
+            Ok(None)
+        })
+    }
+
+    fn complete_voice_unlocked(
         &self,
         id: Uuid,
         status: VoiceStatus,
@@ -156,11 +242,21 @@ impl Bus {
             text,
             updated_at_ms: now_ms(),
         };
-        self.write_voice(&message)?;
+        self.write_voice_unlocked(&message)?;
         Ok(message)
     }
 
-    pub fn read_voice(&self) -> io::Result<Option<VoiceMessage>> {
+    #[cfg(test)]
+    fn write_voice(&self, message: &VoiceMessage) -> io::Result<()> {
+        self.with_voice_lock(|| self.write_voice_unlocked(message))
+    }
+
+    fn write_voice_unlocked(&self, message: &VoiceMessage) -> io::Result<()> {
+        validate_voice(message)?;
+        write_json(&self.root.join("voice.json"), message)
+    }
+
+    fn read_voice_unlocked(&self) -> io::Result<Option<VoiceMessage>> {
         let message: Option<VoiceMessage> = read_json(&self.root.join("voice.json"))?;
         if let Some(message) = message.as_ref() {
             validate_voice(message)?;
@@ -168,27 +264,9 @@ impl Bus {
         Ok(message)
     }
 
-    /// Drops an expired request or result so a later poll cannot insert it.
-    #[cfg(any(test, feature = "keyboard"))]
-    pub fn expire_stale_voice(&self) -> io::Result<Option<VoiceMessage>> {
-        let Some(message) = self.read_voice()? else {
-            return Ok(None);
-        };
-        if voice_is_fresh(&message) {
-            return Ok(Some(message));
-        }
-        if matches!(
-            message.status,
-            VoiceStatus::Pending | VoiceStatus::Ready | VoiceStatus::MissingModel
-        ) {
-            let _ = self.complete_voice(message.id, VoiceStatus::Cancelled, None)?;
-        }
-        Ok(None)
-    }
-
-    fn write_voice(&self, message: &VoiceMessage) -> io::Result<()> {
-        validate_voice(message)?;
-        write_json(&self.root.join("voice.json"), message)
+    fn with_voice_lock<T>(&self, op: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
+        let _guard = VoiceLock::acquire(&self.root.join("voice.lock"))?;
+        op()
     }
 
     fn path(&self, prefix: &str, role: Role) -> PathBuf {
@@ -250,6 +328,67 @@ fn now_ms() -> u64 {
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis() as u64
+}
+
+struct VoiceLock {
+    file: File,
+}
+
+impl VoiceLock {
+    fn acquire(path: &Path) -> io::Result<Self> {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let file = OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(false)
+            .open(path)?;
+        lock_exclusive(&file)?;
+        Ok(Self { file })
+    }
+}
+
+impl Drop for VoiceLock {
+    fn drop(&mut self) {
+        let _ = unlock(&self.file);
+    }
+}
+
+fn lock_exclusive(file: &File) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::io::AsRawFd;
+        let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) };
+        if rc == 0 {
+            Ok(())
+        } else {
+            Err(io::Error::last_os_error())
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = file;
+        Ok(())
+    }
+}
+
+fn unlock(file: &File) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::io::AsRawFd;
+        let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_UN) };
+        if rc == 0 {
+            Ok(())
+        } else {
+            Err(io::Error::last_os_error())
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = file;
+        Ok(())
+    }
 }
 
 #[cfg(any(test, feature = "app"))]
@@ -372,6 +511,103 @@ mod tests {
         let cancelled = bus.read_voice().unwrap().unwrap();
         assert_eq!(cancelled.status, VoiceStatus::Cancelled);
         assert_eq!(cancelled.id, request.id);
+    }
+
+    #[test]
+    fn expire_stale_voice_does_not_clobber_a_concurrent_ready_write() {
+        let dir = tempfile::tempdir().unwrap();
+        let bus = Bus::open(dir.path()).unwrap();
+        for _ in 0..32 {
+            let request = bus.request_voice().unwrap();
+            let mut stale = bus
+                .complete_voice(request.id, VoiceStatus::Ready, Some("过期结果".into()))
+                .unwrap();
+            stale.updated_at_ms = stale.updated_at_ms.saturating_sub(VOICE_TTL_MS + 1);
+            bus.write_voice(&stale).unwrap();
+            let start = std::sync::Barrier::new(2);
+            std::thread::scope(|scope| {
+                let expire_bus = bus.clone();
+                let write_bus = bus.clone();
+                let start = &start;
+                let id = request.id;
+                scope.spawn(move || {
+                    start.wait();
+                    let _ = expire_bus.expire_stale_voice();
+                });
+                scope.spawn(move || {
+                    start.wait();
+                    write_bus
+                        .complete_voice(id, VoiceStatus::Ready, Some("新结果".into()))
+                        .unwrap();
+                });
+            });
+            let current = bus.read_voice().unwrap().unwrap();
+            assert_eq!(current.status, VoiceStatus::Ready);
+            assert_eq!(current.text.as_deref(), Some("新结果"));
+        }
+    }
+
+    #[test]
+    fn expire_stale_voice_keeps_a_newer_ready_result() {
+        let dir = tempfile::tempdir().unwrap();
+        let bus = Bus::open(dir.path()).unwrap();
+        let request = bus.request_voice().unwrap();
+        let mut stale = bus
+            .complete_voice(request.id, VoiceStatus::Ready, Some("过期结果".into()))
+            .unwrap();
+        stale.updated_at_ms = stale.updated_at_ms.saturating_sub(VOICE_TTL_MS + 1);
+        bus.write_voice(&stale).unwrap();
+        let fresh = bus
+            .complete_voice(request.id, VoiceStatus::Ready, Some("新结果".into()))
+            .unwrap();
+        let kept = bus.expire_stale_voice().unwrap().unwrap();
+        assert_eq!(kept.status, VoiceStatus::Ready);
+        assert_eq!(kept.text.as_deref(), Some("新结果"));
+        assert_eq!(kept.updated_at_ms, fresh.updated_at_ms);
+    }
+
+    #[test]
+    fn pending_completion_does_not_overwrite_a_keyboard_cancel() {
+        let dir = tempfile::tempdir().unwrap();
+        let bus = Bus::open(dir.path()).unwrap();
+        let request = bus.request_voice().unwrap();
+        bus.complete_voice(request.id, VoiceStatus::Cancelled, None)
+            .unwrap();
+        assert!(bus
+            .complete_pending_voice("请 Lisa 确认 API。")
+            .unwrap()
+            .is_none());
+        let current = bus.read_voice().unwrap().unwrap();
+        assert_eq!(current.status, VoiceStatus::Cancelled);
+        assert_eq!(current.id, request.id);
+    }
+
+    #[test]
+    fn rejected_or_expired_ready_edits_cancel_the_old_offer() {
+        let dir = tempfile::tempdir().unwrap();
+        let bus = Bus::open(dir.path()).unwrap();
+        let request = bus.request_voice().unwrap();
+        bus.complete_voice(
+            request.id,
+            VoiceStatus::Ready,
+            Some("请 Lisa 确认 API。".into()),
+        )
+        .unwrap();
+        let cancelled = bus
+            .update_ready_voice_text("https://example.invalid/audio")
+            .unwrap()
+            .unwrap();
+        assert_eq!(cancelled.status, VoiceStatus::Cancelled);
+
+        let request = bus.request_voice().unwrap();
+        let mut stale = bus
+            .complete_voice(request.id, VoiceStatus::Ready, Some("过期结果".into()))
+            .unwrap();
+        stale.updated_at_ms = stale.updated_at_ms.saturating_sub(VOICE_TTL_MS + 1);
+        bus.write_voice(&stale).unwrap();
+        let expired = bus.update_ready_voice_text("新编辑").unwrap().unwrap();
+        assert_eq!(expired.status, VoiceStatus::Cancelled);
+        assert_ne!(expired.text.as_deref(), Some("新编辑"));
     }
 
     #[test]

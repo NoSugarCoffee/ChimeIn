@@ -62,8 +62,8 @@ pub fn default_descriptor() -> &'static ModelDescriptor {
 
 #[cfg(any(test, feature = "app"))]
 pub fn resolve_ready_model(root: &Path) -> Result<PathBuf> {
-    if let Some(desc) = preferred_ready_model(root, true) {
-        return Ok(registry_for(root).managed_path(desc));
+    if let Some((_, path)) = preferred_ready_path(root, true) {
+        return Ok(path);
     }
     match registry_for(root).status(DEFAULT_MODEL_ID, true)? {
         ModelStatus::Ready { path, .. } => Ok(path),
@@ -121,17 +121,71 @@ pub fn preferred_model_ids() -> [&'static str; 5] {
 }
 
 #[cfg(any(test, feature = "app"))]
-pub fn preferred_ready_model(root: &Path, verify_digest: bool) -> Option<&'static ModelDescriptor> {
+fn selected_model_file(root: &Path) -> PathBuf {
+    root.join("selected-model")
+}
+
+/// Last model the host asked to download or activate. Missing files keep Qwen.
+#[cfg(any(test, feature = "app"))]
+pub fn selected_model_id(root: &Path) -> String {
+    std::fs::read_to_string(selected_model_file(root))
+        .ok()
+        .map(|value| value.trim().to_owned())
+        .filter(|value| {
+            !value.is_empty() && V1_CATALOG.iter().any(|model| model.id == value.as_str())
+        })
+        .unwrap_or_else(|| DEFAULT_MODEL_ID.to_owned())
+}
+
+#[cfg(any(test, feature = "app"))]
+pub fn set_selected_model_id(root: &Path, model_id: &str) -> Result<()> {
+    anyhow::ensure!(
+        V1_CATALOG.iter().any(|model| model.id == model_id),
+        "unknown model id: {model_id}"
+    );
+    std::fs::write(selected_model_file(root), model_id)?;
+    Ok(())
+}
+
+#[cfg(any(test, feature = "app"))]
+fn ready_path_for(
+    registry: &ModelRegistry,
+    id: &str,
+    verify_digest: bool,
+) -> Option<(&'static ModelDescriptor, PathBuf)> {
+    match registry.status(id, verify_digest) {
+        Ok(ModelStatus::Ready { path, .. }) => V1_CATALOG
+            .iter()
+            .find(|model| model.id == id)
+            .map(|desc| (desc, path)),
+        _ => None,
+    }
+}
+
+#[cfg(any(test, feature = "app"))]
+pub fn preferred_ready_path(
+    root: &Path,
+    verify_digest: bool,
+) -> Option<(&'static ModelDescriptor, PathBuf)> {
     let registry = registry_for(root);
+    let selected = selected_model_id(root);
+    if let Some(found) = ready_path_for(&registry, &selected, verify_digest) {
+        return Some(found);
+    }
     for id in preferred_model_ids() {
-        if matches!(
-            registry.status(id, verify_digest),
-            Ok(ModelStatus::Ready { .. })
-        ) {
-            return V1_CATALOG.iter().find(|model| model.id == id);
+        if id == selected {
+            continue;
+        }
+        if let Some(found) = ready_path_for(&registry, id, verify_digest) {
+            return Some(found);
         }
     }
     None
+}
+
+#[cfg(any(test, feature = "app"))]
+pub fn preferred_ready_model(root: &Path, verify_digest: bool) -> Option<&'static ModelDescriptor> {
+    preferred_ready_path(root, verify_digest).map(|(desc, _)| desc)
 }
 
 #[cfg(any(test, feature = "app"))]
@@ -193,5 +247,56 @@ mod tests {
             .iter()
             .any(|row| row.item.id == chimein_core::registry::QWEN_1_7B_MODEL_ID));
         assert!(preferred_ready_model(dir.path(), false).is_none());
+    }
+
+    fn stage_sized_file(path: &Path, bytes: u64) {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).unwrap();
+        }
+        let file = std::fs::File::create(path).unwrap();
+        file.set_len(bytes).unwrap();
+    }
+
+    #[test]
+    fn resolve_ready_model_keeps_the_shared_cache_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let registry = registry_for(dir.path());
+        let desc = default_descriptor();
+        stage_sized_file(&registry.shared_cache_path(desc), desc.bytes);
+        assert_eq!(
+            preferred_ready_path(dir.path(), false).map(|(_, path)| path),
+            Some(registry.shared_cache_path(desc))
+        );
+        assert_ne!(
+            registry.shared_cache_path(desc),
+            registry.managed_path(desc)
+        );
+        assert!(!registry.managed_path(desc).exists());
+    }
+
+    #[test]
+    fn selected_ready_model_can_replace_the_default_while_qwen_stays_installed() {
+        let dir = tempfile::tempdir().unwrap();
+        let registry = registry_for(dir.path());
+        let qwen = default_descriptor();
+        let sense = V1_CATALOG
+            .iter()
+            .find(|model| model.id == chimein_core::registry::SENSEVOICE_SMALL_MODEL_ID)
+            .unwrap();
+        stage_sized_file(&registry.managed_path(qwen), qwen.bytes);
+        stage_sized_file(&registry.managed_path(sense), sense.bytes);
+        assert_eq!(
+            preferred_ready_model(dir.path(), false).map(|model| model.id),
+            Some(DEFAULT_MODEL_ID)
+        );
+        set_selected_model_id(dir.path(), sense.id).unwrap();
+        assert_eq!(
+            preferred_ready_model(dir.path(), false).map(|model| model.id),
+            Some(sense.id)
+        );
+        assert_eq!(
+            preferred_ready_path(dir.path(), false).map(|(_, path)| path),
+            Some(registry.managed_path(sense))
+        );
     }
 }

@@ -46,6 +46,7 @@ struct State {
     candidates: Retained<UIScrollView>,
     candidate_row: Retained<UIStackView>,
     page: Retained<UIButton>,
+    page_prev: Retained<UIButton>,
     timer: RefCell<Option<Retained<NSTimer>>>,
     delete_timer: RefCell<Option<Retained<NSTimer>>>,
     keys: RefCell<Keys>,
@@ -83,6 +84,7 @@ define_class!(
                 candidates: UIScrollView::new(mtm),
                 candidate_row: UIStackView::new(mtm),
                 page: UIButton::buttonWithType(UIButtonType::System, mtm),
+                page_prev: UIButton::buttonWithType(UIButtonType::System, mtm),
                 timer: RefCell::default(),
                 delete_timer: RefCell::default(),
                 keys: RefCell::default(),
@@ -200,6 +202,13 @@ define_class!(
                 self.apply_ime_outcome(outcome);
             }
         }
+        #[unsafe(method(chimePageUp))]
+        fn page_up(&self) {
+            if self.ivars().marked.borrow().composing() {
+                let outcome = self.ivars().session.borrow_mut().page(false);
+                self.apply_ime_outcome(outcome);
+            }
+        }
         #[unsafe(method(chimePick:))]
         fn pick(&self, button: &UIButton) {
             let index = button.tag() as usize;
@@ -255,6 +264,8 @@ impl Controller {
             .setBackgroundColor(Some(&Self::color(palette.candidate)));
         s.page
             .setBackgroundColor(Some(&Self::color(palette.function_key)));
+        s.page_prev
+            .setBackgroundColor(Some(&Self::color(palette.function_key)));
         s.voice.setTitleColor_forState(
             Some(&Self::color(palette.voice_text)),
             UIControlState::Normal,
@@ -262,6 +273,8 @@ impl Controller {
         s.status
             .setTitleColor_forState(Some(&Self::color(palette.text)), UIControlState::Normal);
         s.page
+            .setTitleColor_forState(Some(&Self::color(palette.accent)), UIControlState::Normal);
+        s.page_prev
             .setTitleColor_forState(Some(&Self::color(palette.accent)), UIControlState::Normal);
     }
 
@@ -298,9 +311,11 @@ impl Controller {
         let dictionary = load_dictionary(&group::dictionary_path(&root));
         let mut session = self.ivars().session.borrow_mut();
         let _ = session.open_rime(config, dictionary);
-        if !self.ivars().layout.borrow().chinese {
-            session.set_mode_english();
-        }
+        session.set_mode(if self.ivars().layout.borrow().chinese {
+            TypingMode::Chinese
+        } else {
+            TypingMode::English
+        });
     }
 
     fn host_model_ready(&self) -> bool {
@@ -327,16 +342,11 @@ impl Controller {
                         self.clear_composition();
                     }
                 }
-                let mut session = self.ivars().session.borrow_mut();
-                let is_chinese = if session.ready() {
-                    session.mode() == TypingMode::Chinese
+                self.ivars().session.borrow_mut().set_mode(if want_chinese {
+                    TypingMode::Chinese
                 } else {
-                    !want_chinese
-                };
-                if is_chinese != want_chinese {
-                    session.toggle_mode();
-                }
-                drop(session);
+                    TypingMode::English
+                });
                 self.build_rows();
                 self.refresh();
                 return;
@@ -376,6 +386,32 @@ impl Controller {
             return false;
         }
         if session.mode() == TypingMode::English {
+            return false;
+        }
+        if self.ivars().marked.borrow().composing() && layout::interrupts_composition(label) {
+            let highlighted = self
+                .ivars()
+                .composition
+                .borrow()
+                .as_ref()
+                .map(|state| state.highlighted_index)
+                .unwrap_or(0);
+            let outcome = session.select_candidate(highlighted);
+            if matches!(
+                outcome,
+                TypingOutcome::PassThrough | TypingOutcome::Composing(_) | TypingOutcome::Cancelled
+            ) {
+                let raw = session.commit_raw();
+                drop(session);
+                if let Some(text) = raw {
+                    self.apply_ime_outcome(TypingOutcome::Commit { text, next: None });
+                } else {
+                    self.clear_composition();
+                }
+            } else {
+                drop(session);
+                self.apply_ime_outcome(outcome);
+            }
             return false;
         }
         if label == "↵" && self.ivars().marked.borrow().composing() {
@@ -454,7 +490,9 @@ impl Controller {
         let palette = self.palette();
         s.status.setHidden(true);
         s.candidates.setHidden(false);
-        s.page.setHidden(!(state.has_more || state.page_no > 0));
+        s.page_prev.setHidden(state.page_no == 0);
+        s.page_prev.setEnabled(state.page_no > 0);
+        s.page.setHidden(!state.has_more);
         s.page.setEnabled(state.has_more);
         for (index, candidate) in state.candidates.iter().enumerate() {
             let personal = candidate.source == CandidateSource::PersonalDictionary;
@@ -716,6 +754,7 @@ impl Controller {
         let s = self.ivars();
         s.candidates.setHidden(true);
         s.page.setHidden(true);
+        s.page_prev.setHidden(true);
         s.status.setHidden(false);
         s.status.setEnabled(enabled);
         s.status
@@ -897,6 +936,10 @@ impl Controller {
             .setTitle_forState(Some(&NSString::from_str("语音")), UIControlState::Normal);
         s.page
             .setTitle_forState(Some(&NSString::from_str("›")), UIControlState::Normal);
+        s.page_prev
+            .setTitle_forState(Some(&NSString::from_str("‹")), UIControlState::Normal);
+        s.page.setHidden(true);
+        s.page_prev.setHidden(true);
         s.status
             .setContentHorizontalAlignment(UIControlContentHorizontalAlignment::Left);
         if let Some(label) = s.status.titleLabel() {
@@ -916,6 +959,7 @@ impl Controller {
         s.strip.addArrangedSubview(&s.voice);
         s.strip.addArrangedSubview(&s.status);
         s.strip.addArrangedSubview(&s.candidates);
+        s.strip.addArrangedSubview(&s.page_prev);
         s.strip.addArrangedSubview(&s.page);
         layout.addArrangedSubview(&s.strip);
         layout.addArrangedSubview(&s.rows);
@@ -926,6 +970,7 @@ impl Controller {
             height,
             s.strip.heightAnchor().constraintEqualToConstant(48.),
             s.voice.widthAnchor().constraintEqualToConstant(56.),
+            s.page_prev.widthAnchor().constraintEqualToConstant(36.),
             s.page.widthAnchor().constraintEqualToConstant(36.),
             s.candidate_row
                 .leadingAnchor()
@@ -958,7 +1003,7 @@ impl Controller {
             constraint.setActive(true);
         }
         unsafe {
-            for button in [&s.voice, &s.status, &s.page] {
+            for button in [&s.voice, &s.status, &s.page_prev, &s.page] {
                 button.layer().setCornerRadius(10.);
             }
             s.voice.addTarget_action_forControlEvents(
@@ -984,6 +1029,11 @@ impl Controller {
             s.page.addTarget_action_forControlEvents(
                 Some(self),
                 sel!(chimePage),
+                UIControlEvents::TouchUpInside,
+            );
+            s.page_prev.addTarget_action_forControlEvents(
+                Some(self),
+                sel!(chimePageUp),
                 UIControlEvents::TouchUpInside,
             );
         }
@@ -1071,17 +1121,5 @@ impl Controller {
             row.addArrangedSubview(&b);
         }
         self.ivars().rows.addArrangedSubview(&row);
-    }
-}
-
-trait SessionMode {
-    fn set_mode_english(&mut self);
-}
-
-impl SessionMode for TypingSession {
-    fn set_mode_english(&mut self) {
-        if self.mode() != TypingMode::English {
-            self.toggle_mode();
-        }
     }
 }

@@ -16,6 +16,12 @@ use std::ffi::{CStr, CString};
 #[cfg(any(test, feature = "app"))]
 use std::path::PathBuf;
 use std::{fs, path::Path};
+#[cfg(chimein_rime_linked)]
+use std::{
+    path::PathBuf as RuntimePathBuf,
+    sync::{Condvar, Mutex, OnceLock},
+    time::Duration,
+};
 
 pub const PINYIN_SIMP_DICT_SHA256: &str =
     "e341598343a0f0f2035bb1aafc34a7f3bb7887deeecb3f60796262aaa2983e6b";
@@ -155,6 +161,172 @@ impl TypingEngine for Engine {
 }
 
 #[cfg(chimein_rime_linked)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct RuntimeDirs {
+    shared_data_dir: RuntimePathBuf,
+    user_data_dir: RuntimePathBuf,
+    prebuilt_data_dir: Option<RuntimePathBuf>,
+}
+
+#[cfg(chimein_rime_linked)]
+type DataFingerprint = Vec<(RuntimePathBuf, u64, Option<std::time::SystemTime>)>;
+
+#[cfg(chimein_rime_linked)]
+struct RuntimeState {
+    setup_done: bool,
+    active_dirs: Option<RuntimeDirs>,
+    active_fingerprint: DataFingerprint,
+    active_sessions: usize,
+}
+
+#[cfg(chimein_rime_linked)]
+static RUNTIME: OnceLock<(Mutex<RuntimeState>, Condvar)> = OnceLock::new();
+
+#[cfg(chimein_rime_linked)]
+fn runtime_sync() -> &'static (Mutex<RuntimeState>, Condvar) {
+    RUNTIME.get_or_init(|| {
+        (
+            Mutex::new(RuntimeState {
+                setup_done: false,
+                active_dirs: None,
+                active_fingerprint: Vec::new(),
+                active_sessions: 0,
+            }),
+            Condvar::new(),
+        )
+    })
+}
+
+#[cfg(chimein_rime_linked)]
+fn fingerprint_data_dirs(dirs: &RuntimeDirs) -> DataFingerprint {
+    let mut entries = Vec::new();
+    for root in [&dirs.shared_data_dir, &dirs.user_data_dir] {
+        let Ok(read_dir) = fs::read_dir(root) else {
+            continue;
+        };
+        for entry in read_dir.flatten() {
+            let path = entry.path();
+            let is_rime_source = path.is_file()
+                && matches!(
+                    path.extension().and_then(|e| e.to_str()),
+                    Some("yaml" | "yml" | "txt")
+                );
+            if !is_rime_source {
+                continue;
+            }
+            if let Ok(meta) = entry.metadata() {
+                entries.push((path, meta.len(), meta.modified().ok()));
+            }
+        }
+    }
+    entries.sort_by(|a, b| a.0.cmp(&b.0));
+    entries
+}
+
+#[cfg(chimein_rime_linked)]
+fn acquire_runtime(config: &UserDictionaryConfig) -> Result<()> {
+    let desired = RuntimeDirs {
+        shared_data_dir: config.shared_data_dir.clone(),
+        user_data_dir: config.user_data_dir.clone(),
+        prebuilt_data_dir: config.prebuilt_data_dir.clone(),
+    };
+    fs::create_dir_all(&desired.user_data_dir)?;
+    let desired_fingerprint = fingerprint_data_dirs(&desired);
+    let (lock, cvar) = runtime_sync();
+    let mut state = lock.lock().unwrap_or_else(|e| e.into_inner());
+
+    while state.active_sessions > 0 && state.active_dirs.as_ref() != Some(&desired) {
+        let (next, timeout) = cvar
+            .wait_timeout(state, Duration::from_secs(30))
+            .unwrap_or_else(|e| e.into_inner());
+        state = next;
+        if timeout.timed_out() && state.active_sessions > 0 {
+            bail!("timed out waiting for active librime session with different directories");
+        }
+    }
+
+    // Live sessions may rewrite user files; reuse the running runtime for the same dirs.
+    if state.active_sessions > 0 && state.active_dirs.as_ref() == Some(&desired) {
+        state.active_sessions += 1;
+        return Ok(());
+    }
+
+    if state.active_dirs.as_ref() == Some(&desired)
+        && state.active_fingerprint == desired_fingerprint
+    {
+        state.active_sessions += 1;
+        return Ok(());
+    }
+
+    let api = unsafe { rime_api()? };
+    if state.active_dirs.is_some() {
+        if let Some(finalize) = api.finalize {
+            unsafe { finalize() };
+        }
+        state.active_dirs = None;
+        state.setup_done = false;
+    }
+
+    let shared = path_to_cstring(&desired.shared_data_dir)?;
+    let user = path_to_cstring(&desired.user_data_dir)?;
+    let prebuilt = desired
+        .prebuilt_data_dir
+        .as_deref()
+        .map(path_to_cstring)
+        .transpose()?;
+    let dist_name = CString::new("ChimeIn")?;
+    let dist_code = CString::new("ChimeIn")?;
+    let dist_ver = CString::new(env!("CARGO_PKG_VERSION"))?;
+    let app_name = CString::new("rime.chimein.ios")?;
+    let log_dir = CString::new("")?;
+    let mut traits = ffi::RimeTraits::zeroed();
+    traits.shared_data_dir = shared.as_ptr();
+    traits.user_data_dir = user.as_ptr();
+    traits.distribution_name = dist_name.as_ptr();
+    traits.distribution_code_name = dist_code.as_ptr();
+    traits.distribution_version = dist_ver.as_ptr();
+    traits.app_name = app_name.as_ptr();
+    traits.min_log_level = 3;
+    traits.log_dir = log_dir.as_ptr();
+    if let Some(ref prebuilt) = prebuilt {
+        traits.prebuilt_data_dir = prebuilt.as_ptr();
+    }
+    unsafe {
+        if !state.setup_done {
+            ffi::RimeSetLogHandler(Some(quiet_log), std::ptr::null_mut());
+            if let Some(setup) = api.setup {
+                setup(&mut traits);
+            }
+            state.setup_done = true;
+        }
+        let initialize = api.initialize.context("librime missing initialize")?;
+        initialize(&mut traits);
+        if desired.prebuilt_data_dir.is_none() {
+            if let Some(start) = api.start_maintenance {
+                let _ = start(ffi::RIME_TRUE);
+            }
+            if let Some(join) = api.join_maintenance_thread {
+                join();
+            }
+        }
+    }
+    state.active_dirs = Some(desired);
+    state.active_fingerprint = desired_fingerprint;
+    state.active_sessions = 1;
+    Ok(())
+}
+
+#[cfg(chimein_rime_linked)]
+fn release_runtime() {
+    let (lock, cvar) = runtime_sync();
+    let mut state = lock.lock().unwrap_or_else(|e| e.into_inner());
+    state.active_sessions = state.active_sessions.saturating_sub(1);
+    if state.active_sessions == 0 {
+        cvar.notify_all();
+    }
+}
+
+#[cfg(chimein_rime_linked)]
 pub(crate) struct LinkedEngine {
     session_id: ffi::RimeSessionId,
     mode: TypingMode,
@@ -164,54 +336,18 @@ pub(crate) struct LinkedEngine {
 #[cfg(chimein_rime_linked)]
 impl LinkedEngine {
     fn new(config: UserDictionaryConfig) -> Result<Self> {
-        fs::create_dir_all(&config.user_data_dir)?;
+        acquire_runtime(&config)?;
+        match Self::open_session(config) {
+            Ok(engine) => Ok(engine),
+            Err(err) => {
+                release_runtime();
+                Err(err)
+            }
+        }
+    }
+
+    fn open_session(config: UserDictionaryConfig) -> Result<Self> {
         let api = unsafe { rime_api()? };
-        let shared = path_to_cstring(&config.shared_data_dir)?;
-        let user = path_to_cstring(&config.user_data_dir)?;
-        let prebuilt = config
-            .prebuilt_data_dir
-            .as_deref()
-            .map(path_to_cstring)
-            .transpose()?;
-        let dist_name = CString::new("ChimeIn")?;
-        let dist_code = CString::new("ChimeIn")?;
-        let dist_ver = CString::new(env!("CARGO_PKG_VERSION"))?;
-        let app_name = CString::new("rime.chimein.ios")?;
-        let log_dir = CString::new("")?;
-        let mut traits = ffi::RimeTraits::zeroed();
-        traits.shared_data_dir = shared.as_ptr();
-        traits.user_data_dir = user.as_ptr();
-        traits.distribution_name = dist_name.as_ptr();
-        traits.distribution_code_name = dist_code.as_ptr();
-        traits.distribution_version = dist_ver.as_ptr();
-        traits.app_name = app_name.as_ptr();
-        traits.min_log_level = 3;
-        traits.log_dir = log_dir.as_ptr();
-        if let Some(ref prebuilt) = prebuilt {
-            traits.prebuilt_data_dir = prebuilt.as_ptr();
-        }
-        unsafe {
-            ffi::RimeSetLogHandler(Some(quiet_log), std::ptr::null_mut());
-            // librime keeps process-global directories from the first initialize.
-            // Finalize so a later open against a new App Group or test temp dir
-            // actually deploys and types against that tree.
-            if let Some(finalize) = api.finalize {
-                finalize();
-            }
-            if let Some(setup) = api.setup {
-                setup(&mut traits);
-            }
-            let initialize = api.initialize.context("librime missing initialize")?;
-            initialize(&mut traits);
-            if config.prebuilt_data_dir.is_none() {
-                if let Some(start) = api.start_maintenance {
-                    let _ = start(ffi::RIME_TRUE);
-                }
-                if let Some(join) = api.join_maintenance_thread {
-                    join();
-                }
-            }
-        }
         let create = api
             .create_session
             .context("librime missing create_session")?;
@@ -372,6 +508,7 @@ impl Drop for LinkedEngine {
                 unsafe { destroy(self.session_id) };
             }
         }
+        release_runtime();
     }
 }
 
@@ -511,5 +648,29 @@ mod tests {
         assert_eq!(caret_utf16("nihao", 2), 2);
         assert_eq!(caret_utf16("你好", 3), 1);
         assert_eq!(caret_utf16("你好", 99), 2);
+    }
+
+    #[cfg(chimein_rime_linked)]
+    #[test]
+    fn opening_a_second_session_keeps_the_first_session_alive() {
+        use chimein_core::typing::UserDictionaryConfig;
+        let _lock = test_runtime_lock();
+        let shared = bundled_data_dir(None).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let config = UserDictionaryConfig::new(shared, dir.path().join("rime"));
+        let mut first = Engine::open(config.clone()).unwrap();
+        let outcome = first.process_key(chimein_core::typing::KeyInput::Char('n'));
+        assert!(
+            matches!(outcome, chimein_core::typing::TypingOutcome::Composing(_)),
+            "first session should compose, got {outcome:?}"
+        );
+        let _second = Engine::open(config).unwrap();
+        let still = first.process_key(chimein_core::typing::KeyInput::Char('i'));
+        match still {
+            chimein_core::typing::TypingOutcome::Composing(state) => {
+                assert_eq!(state.raw_input, "ni");
+            }
+            other => panic!("first session was torn down by the second open: {other:?}"),
+        }
     }
 }

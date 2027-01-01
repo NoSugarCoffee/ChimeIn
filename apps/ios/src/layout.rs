@@ -154,6 +154,15 @@ fn chars(value: &str) -> Vec<String> {
     value.chars().map(|ch| ch.to_string()).collect()
 }
 
+/// Direct inserts that must finish an active Pinyin composition first.
+#[must_use]
+pub fn interrupts_composition(label: &str) -> bool {
+    matches!(
+        label,
+        "，" | "。" | "," | "." | "?" | "!" | "'" | "\"" | ";" | ":" | "、"
+    )
+}
+
 /// Candidate chip text. Personal-dictionary hits carry a compact badge.
 #[must_use]
 pub fn candidate_label(index: usize, text: &str, personal: bool) -> String {
@@ -223,5 +232,16 @@ mod tests {
     fn personal_candidates_keep_a_visible_badge() {
         assert_eq!(candidate_label(0, "你好", false), "1 你好");
         assert_eq!(candidate_label(0, "ChimeIn", true), "1 ChimeIn ·");
+    }
+
+    #[test]
+    fn chinese_punctuation_interrupts_an_active_composition() {
+        assert!(interrupts_composition("，"));
+        assert!(interrupts_composition("。"));
+        assert!(interrupts_composition(","));
+        assert!(interrupts_composition("."));
+        assert!(!interrupts_composition("n"));
+        assert!(!interrupts_composition("空格"));
+        assert!(!interrupts_composition("↵"));
     }
 }

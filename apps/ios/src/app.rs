@@ -92,6 +92,11 @@ static DOWNLOAD_PROGRESS: Mutex<(u64, u64)> = Mutex::new((0, 0));
 static SELECTED_MODEL: Mutex<String> = Mutex::new(String::new());
 
 fn selected_model() -> String {
+    if let Ok(root) = crate::models::live_root() {
+        let stored = crate::models::selected_model_id(&root);
+        *SELECTED_MODEL.lock().unwrap_or_else(|e| e.into_inner()) = stored.clone();
+        return stored;
+    }
     let current = SELECTED_MODEL
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -105,6 +110,9 @@ fn selected_model() -> String {
 
 fn set_selected_model(id: &str) {
     *SELECTED_MODEL.lock().unwrap_or_else(|e| e.into_inner()) = id.to_owned();
+    if let Ok(root) = crate::models::live_root() {
+        let _ = crate::models::set_selected_model_id(&root, id);
+    }
 }
 
 fn download_progress() -> (u64, u64) {
@@ -128,36 +136,17 @@ fn publish_ready_voice_edit(text: &str) {
     let Ok(bus) = crate::ipc::Bus::open(&root) else {
         return;
     };
-    let Some(current) = bus.read_voice().ok().flatten() else {
-        return;
-    };
-    if current.status == crate::ipc::VoiceStatus::Ready && crate::ipc::voice_text_allowed(text) {
-        let _ = bus.complete_voice(
-            current.id,
-            crate::ipc::VoiceStatus::Ready,
-            Some(text.to_owned()),
-        );
-    }
+    let _ = bus.update_ready_voice_text(text);
 }
 
 fn publish_pending_voice(text: &str) {
-    if !keyboard_voice_pending() {
-        return;
-    }
     let Ok(root) = crate::group::shared_root() else {
         return;
     };
     let Ok(bus) = crate::ipc::Bus::open(&root) else {
         return;
     };
-    let Some(current) = bus.read_voice().ok().flatten() else {
-        return;
-    };
-    let _ = bus.complete_voice(
-        current.id,
-        crate::ipc::VoiceStatus::Ready,
-        Some(text.to_owned()),
-    );
+    let _ = bus.complete_pending_voice(text);
 }
 
 fn mark_missing_model_if_requested() {
@@ -785,8 +774,8 @@ fn Dictation() -> impl IntoElement {
                 .child(
                     text(|| {
                         tr(
-                            "打开「设置 → 通用 → 键盘 → 键盘 → 添加新键盘 → ChimeIn」，然后允许「完全访问」。完全访问只用于与本 App 的本机 App Group 通信。音频永不离开这台 iPhone，键盘扩展不发起任何网络请求。",
-                            "Open Settings → General → Keyboard → Keyboards → Add New Keyboard → ChimeIn, then allow Full Access. Full Access is only for local App Group IPC with this app. Audio never leaves this iPhone, and the keyboard extension makes no network requests.",
+                            "请手动打开「设置 → 通用 → 键盘 → 键盘 → 添加新键盘 → ChimeIn」，然后允许「完全访问」。下面的按钮只打开 ChimeIn 自己的系统设置页，不是键盘完全访问页面。完全访问只用于与本 App 的本机 App Group 通信。音频永不离开这台 iPhone，键盘扩展不发起任何网络请求。",
+                            "Open Settings → General → Keyboard → Keyboards → Add New Keyboard → ChimeIn, then allow Full Access. The button below opens ChimeIn's own Settings page, not the Keyboard Full Access screen. Full Access is only for local App Group IPC with this app. Audio never leaves this iPhone, and the keyboard extension makes no network requests.",
                         )
                     })
                     .text_color(muted)
@@ -801,7 +790,7 @@ fn Dictation() -> impl IntoElement {
                         .bg(|| tone(0xd3e3fd, 0x12386b))
                         .on_press(open_keyboard_settings)
                         .child(
-                            text(|| tr("打开系统设置", "Open Settings"))
+                            text(|| tr("打开 ChimeIn 设置", "Open ChimeIn Settings"))
                                 .text_color(blue)
                                 .font_weight(FontWeight::SEMIBOLD),
                         ),

@@ -58,6 +58,20 @@ impl VoiceLoop {
         model_ready: bool,
         document: Option<String>,
     ) -> VoiceEffect {
+        match &self.phase {
+            VoicePhase::Requested { id, .. } => {
+                let id = *id;
+                self.phase = VoicePhase::Idle;
+                return VoiceEffect::Cancel { id };
+            }
+            VoicePhase::Ready { id, text, .. } => {
+                return VoiceEffect::Insert {
+                    id: *id,
+                    text: text.clone(),
+                };
+            }
+            _ => {}
+        }
         if !open_access {
             self.phase = VoicePhase::NeedsAccess;
             return VoiceEffect::None;
@@ -66,25 +80,12 @@ impl VoiceLoop {
             self.phase = VoicePhase::NeedsModel;
             return VoiceEffect::None;
         }
-        match &self.phase {
-            VoicePhase::Requested { id, .. } => {
-                let id = *id;
-                self.phase = VoicePhase::Idle;
-                VoiceEffect::Cancel { id }
-            }
-            VoicePhase::Ready { id, text, .. } => VoiceEffect::Insert {
-                id: *id,
-                text: text.clone(),
-            },
-            _ => {
-                let id = Uuid::new_v4();
-                self.phase = VoicePhase::Requested {
-                    id,
-                    document: document.clone(),
-                };
-                VoiceEffect::PublishRequest
-            }
-        }
+        let id = Uuid::new_v4();
+        self.phase = VoicePhase::Requested {
+            id,
+            document: document.clone(),
+        };
+        VoiceEffect::PublishRequest
     }
 
     /// Records the identifier assigned by App Group IPC after a request is written.
@@ -121,15 +122,12 @@ impl VoiceLoop {
                 document,
                 ..
             } if *ready == id => document.clone(),
-            VoicePhase::Idle | VoicePhase::NeedsAccess | VoicePhase::NeedsModel => None,
-            _ => {
-                self.phase = VoicePhase::Ready {
-                    id,
-                    text: text.clone(),
-                    document: None,
-                };
+            VoicePhase::Requested { .. }
+            | VoicePhase::Ready { .. }
+            | VoicePhase::Inserted { .. } => {
                 return VoiceEffect::None;
             }
+            VoicePhase::Idle | VoicePhase::NeedsAccess | VoicePhase::NeedsModel => None,
         };
         let same_field = document
             .as_deref()
@@ -263,6 +261,60 @@ mod tests {
         assert_eq!(
             loop_.on_host_result(id, "过期".into(), Some("doc"), false),
             VoiceEffect::None
+        );
+    }
+
+    #[test]
+    fn pending_request_ignores_a_late_result_with_another_id() {
+        let mut loop_ = VoiceLoop::default();
+        let _ = loop_.on_voice_tap(true, true, Some("doc".into()));
+        let pending = match loop_.phase() {
+            VoicePhase::Requested { id, .. } => *id,
+            other => panic!("expected request, got {other:?}"),
+        };
+        let stale = Uuid::new_v4();
+        assert_eq!(
+            loop_.on_host_result(stale, "旧结果".into(), Some("doc"), true),
+            VoiceEffect::None
+        );
+        assert_eq!(
+            loop_.phase(),
+            &VoicePhase::Requested {
+                id: pending,
+                document: Some("doc".into()),
+            }
+        );
+    }
+
+    #[test]
+    fn cancel_and_insert_still_work_when_access_or_model_status_flips() {
+        let mut loop_ = VoiceLoop::default();
+        let _ = loop_.on_voice_tap(true, true, Some("doc".into()));
+        let id = match loop_.phase() {
+            VoicePhase::Requested { id, .. } => *id,
+            other => panic!("expected request, got {other:?}"),
+        };
+        assert_eq!(
+            loop_.on_voice_tap(false, false, Some("doc".into())),
+            VoiceEffect::Cancel { id }
+        );
+        assert_eq!(loop_.phase(), &VoicePhase::Idle);
+
+        let _ = loop_.on_voice_tap(true, true, Some("doc".into()));
+        let id = match loop_.phase() {
+            VoicePhase::Requested { id, .. } => *id,
+            other => panic!("expected request, got {other:?}"),
+        };
+        assert_eq!(
+            loop_.on_host_result(id, "请确认".into(), Some("other"), true),
+            VoiceEffect::None
+        );
+        assert_eq!(
+            loop_.on_voice_tap(false, false, Some("doc".into())),
+            VoiceEffect::Insert {
+                id,
+                text: "请确认".into()
+            }
         );
     }
 }
