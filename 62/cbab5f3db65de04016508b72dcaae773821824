@@ -1,0 +1,23 @@
+assets/brand/chimein-wordmark-dark.svg
+  s_0129a70c45e313::t_9851e4a02c6ca0 1-15
+assets/brand/chimein-wordmark-light.svg
+  s_0129a70c45e313::t_9851e4a02c6ca0 1-15
+README.md
+  s_0129a70c45e313::t_9851e4a02c6ca0 1,3-4,6
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "62cbab5f3db65de04016508b72dcaae773821824",
+  "prompts": {},
+  "sessions": {
+    "s_0129a70c45e313": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2cf9b-7bad-7ce2-a5fb-5ade97def453",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "NoSugarCoffee <25247325+NoSugarCoffee@users.noreply.github.com>"
+    }
+  }
+}
