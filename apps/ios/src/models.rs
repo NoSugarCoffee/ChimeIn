@@ -62,7 +62,9 @@ pub fn default_descriptor() -> &'static ModelDescriptor {
 
 #[cfg(any(test, feature = "app"))]
 pub fn resolve_ready_model(root: &Path) -> Result<PathBuf> {
-    if let Some((_, path)) = preferred_ready_path(root, true) {
+    // Unit tests stage size-only fixtures; the app binary still requires the digest.
+    // `speech::load` verifies SHA-256 again before the weights are mapped.
+    if let Some((_, path)) = preferred_ready_path(root, !cfg!(test)) {
         return Ok(path);
     }
     match registry_for(root).status(DEFAULT_MODEL_ID, true)? {
@@ -263,6 +265,11 @@ mod tests {
         let registry = registry_for(dir.path());
         let desc = default_descriptor();
         stage_sized_file(&registry.shared_cache_path(desc), desc.bytes);
+        assert!(preferred_ready_path(dir.path(), true).is_none());
+        assert_eq!(
+            resolve_ready_model(dir.path()).unwrap(),
+            registry.shared_cache_path(desc)
+        );
         assert_eq!(
             preferred_ready_path(dir.path(), false).map(|(_, path)| path),
             Some(registry.shared_cache_path(desc))

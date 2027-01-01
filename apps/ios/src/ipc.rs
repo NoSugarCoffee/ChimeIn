@@ -145,21 +145,58 @@ impl Bus {
     }
 
     /// Completes a keyboard request only while that same pending ID is still current.
-    #[cfg(any(test, feature = "app"))]
+    #[cfg(test)]
     pub fn complete_pending_voice(&self, text: &str) -> io::Result<Option<VoiceMessage>> {
+        self.with_voice_lock(|| self.complete_pending_voice_unlocked(None, text))
+    }
+
+    /// Completes only the pending request that started this host take.
+    #[cfg(any(test, feature = "app"))]
+    pub fn complete_pending_voice_for(
+        &self,
+        id: Uuid,
+        text: &str,
+    ) -> io::Result<Option<VoiceMessage>> {
+        self.with_voice_lock(|| self.complete_pending_voice_unlocked(Some(id), text))
+    }
+
+    #[cfg(any(test, feature = "app"))]
+    fn complete_pending_voice_unlocked(
+        &self,
+        expected: Option<Uuid>,
+        text: &str,
+    ) -> io::Result<Option<VoiceMessage>> {
+        let Some(current) = self.read_voice_unlocked()? else {
+            return Ok(None);
+        };
+        if current.kind != VoiceKind::Request
+            || current.status != VoiceStatus::Pending
+            || !voice_is_fresh(&current)
+            || !voice_text_allowed(text)
+            || expected.is_some_and(|id| id != current.id)
+        {
+            return Ok(None);
+        }
+        self.complete_voice_unlocked(current.id, VoiceStatus::Ready, Some(text.to_owned()))
+            .map(Some)
+    }
+
+    /// Withdraws a share or finished result. A fresh keyboard request stays pending
+    /// so the host take that follows can still complete that same ID.
+    #[cfg(any(test, feature = "app"))]
+    pub fn revoke_share_keeping_pending_request(&self) -> io::Result<()> {
         self.with_voice_lock(|| {
             let Some(current) = self.read_voice_unlocked()? else {
-                return Ok(None);
+                return Ok(());
             };
-            if current.kind != VoiceKind::Request
-                || current.status != VoiceStatus::Pending
-                || !voice_is_fresh(&current)
-                || !voice_text_allowed(text)
+            if current.kind == VoiceKind::Request
+                && current.status == VoiceStatus::Pending
+                && voice_is_fresh(&current)
             {
-                return Ok(None);
+                return Ok(());
             }
-            self.complete_voice_unlocked(current.id, VoiceStatus::Ready, Some(text.to_owned()))
-                .map(Some)
+            self.complete_voice_unlocked(current.id, VoiceStatus::Cancelled, None)?;
+            Ok(())
         })
     }
 
@@ -580,6 +617,37 @@ mod tests {
         let current = bus.read_voice().unwrap().unwrap();
         assert_eq!(current.status, VoiceStatus::Cancelled);
         assert_eq!(current.id, request.id);
+
+        let newer = bus.request_voice().unwrap();
+        assert!(bus
+            .complete_pending_voice_for(request.id, "旧转写")
+            .unwrap()
+            .is_none());
+        let current = bus.read_voice().unwrap().unwrap();
+        assert_eq!(current.id, newer.id);
+        assert_eq!(current.status, VoiceStatus::Pending);
+    }
+
+    #[test]
+    fn starting_a_take_keeps_a_fresh_keyboard_request_pending() {
+        let dir = tempfile::tempdir().unwrap();
+        let bus = Bus::open(dir.path()).unwrap();
+        let request = bus.request_voice().unwrap();
+        bus.revoke_share_keeping_pending_request().unwrap();
+        let current = bus.read_voice().unwrap().unwrap();
+        assert_eq!(current.id, request.id);
+        assert_eq!(current.status, VoiceStatus::Pending);
+        let ready = bus
+            .complete_pending_voice_for(request.id, "请确认")
+            .unwrap()
+            .unwrap();
+        assert_eq!(ready.status, VoiceStatus::Ready);
+        assert_eq!(ready.id, request.id);
+
+        bus.revoke_share_keeping_pending_request().unwrap();
+        let cancelled = bus.read_voice().unwrap().unwrap();
+        assert_eq!(cancelled.status, VoiceStatus::Cancelled);
+        assert_eq!(cancelled.id, request.id);
     }
 
     #[test]

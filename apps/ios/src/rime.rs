@@ -201,26 +201,40 @@ fn runtime_sync() -> &'static (Mutex<RuntimeState>, Condvar) {
 fn fingerprint_data_dirs(dirs: &RuntimeDirs) -> DataFingerprint {
     let mut entries = Vec::new();
     for root in [&dirs.shared_data_dir, &dirs.user_data_dir] {
-        let Ok(read_dir) = fs::read_dir(root) else {
-            continue;
-        };
-        for entry in read_dir.flatten() {
-            let path = entry.path();
-            let is_rime_source = path.is_file()
-                && matches!(
-                    path.extension().and_then(|e| e.to_str()),
-                    Some("yaml" | "yml" | "txt")
-                );
-            if !is_rime_source {
-                continue;
-            }
-            if let Ok(meta) = entry.metadata() {
-                entries.push((path, meta.len(), meta.modified().ok()));
-            }
-        }
+        collect_fingerprint_files(root, &mut entries, false);
+    }
+    if let Some(prebuilt) = dirs.prebuilt_data_dir.as_ref() {
+        collect_fingerprint_files(prebuilt, &mut entries, true);
     }
     entries.sort_by(|a, b| a.0.cmp(&b.0));
     entries
+}
+
+#[cfg(chimein_rime_linked)]
+fn collect_fingerprint_files(
+    root: &RuntimePathBuf,
+    entries: &mut DataFingerprint,
+    include_compiled: bool,
+) {
+    let Ok(read_dir) = fs::read_dir(root) else {
+        return;
+    };
+    for entry in read_dir.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            collect_fingerprint_files(&path, entries, include_compiled);
+            continue;
+        }
+        let ext = path.extension().and_then(|e| e.to_str());
+        let tracked = matches!(ext, Some("yaml" | "yml" | "txt"))
+            || (include_compiled && matches!(ext, Some("bin" | "prism" | "reverse")));
+        if !tracked {
+            continue;
+        }
+        if let Ok(meta) = entry.metadata() {
+            entries.push((path, meta.len(), meta.modified().ok()));
+        }
+    }
 }
 
 #[cfg(chimein_rime_linked)]
@@ -672,5 +686,30 @@ mod tests {
             }
             other => panic!("first session was torn down by the second open: {other:?}"),
         }
+    }
+
+    #[cfg(chimein_rime_linked)]
+    #[test]
+    fn fingerprint_changes_when_prebuilt_artifacts_are_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let shared = dir.path().join("shared");
+        let user = dir.path().join("user");
+        let prebuilt = dir.path().join("prebuilt");
+        fs::create_dir_all(&shared).unwrap();
+        fs::create_dir_all(&user).unwrap();
+        fs::create_dir_all(&prebuilt).unwrap();
+        fs::write(prebuilt.join("chimein_pinyin.table.bin"), b"old").unwrap();
+        let dirs = RuntimeDirs {
+            shared_data_dir: shared,
+            user_data_dir: user,
+            prebuilt_data_dir: Some(prebuilt.clone()),
+        };
+        let before = fingerprint_data_dirs(&dirs);
+        fs::write(prebuilt.join("chimein_pinyin.table.bin"), b"replaced-bytes").unwrap();
+        let after = fingerprint_data_dirs(&dirs);
+        assert_ne!(before, after);
+        assert!(before
+            .iter()
+            .any(|(path, _, _)| path.ends_with("chimein_pinyin.table.bin")));
     }
 }

@@ -397,20 +397,37 @@ impl Controller {
                 .map(|state| state.highlighted_index)
                 .unwrap_or(0);
             let outcome = session.select_candidate(highlighted);
-            if matches!(
-                outcome,
-                TypingOutcome::PassThrough | TypingOutcome::Composing(_) | TypingOutcome::Cancelled
-            ) {
-                let raw = session.commit_raw();
-                drop(session);
-                if let Some(text) = raw {
+            match outcome {
+                TypingOutcome::Commit {
+                    text,
+                    next: Some(_),
+                } => {
+                    // A partial commit leaves the rest of the Pinyin marked. Finish
+                    // that continuation before the punctuation is inserted.
+                    let raw = session.commit_raw();
+                    drop(session);
                     self.apply_ime_outcome(TypingOutcome::Commit { text, next: None });
-                } else {
-                    self.clear_composition();
+                    if let Some(raw) = raw {
+                        self.apply_ime_outcome(TypingOutcome::Commit {
+                            text: raw,
+                            next: None,
+                        });
+                    }
                 }
-            } else {
-                drop(session);
-                self.apply_ime_outcome(outcome);
+                TypingOutcome::Commit { .. } => {
+                    drop(session);
+                    self.apply_ime_outcome(outcome);
+                }
+                _ => {
+                    let raw = session.commit_raw();
+                    drop(session);
+                    if let Some(text) = raw {
+                        self.apply_ime_outcome(TypingOutcome::Commit { text, next: None });
+                    }
+                }
+            }
+            if self.ivars().marked.borrow().composing() {
+                self.clear_composition();
             }
             return false;
         }
@@ -938,6 +955,7 @@ impl Controller {
             .setTitle_forState(Some(&NSString::from_str("›")), UIControlState::Normal);
         s.page_prev
             .setTitle_forState(Some(&NSString::from_str("‹")), UIControlState::Normal);
+        self.refresh_page_accessibility();
         s.page.setHidden(true);
         s.page_prev.setHidden(true);
         s.status
@@ -1041,7 +1059,29 @@ impl Controller {
         self.build_rows();
     }
 
+    fn refresh_page_accessibility(&self) {
+        let chinese = self.ivars().layout.borrow().chinese;
+        let s = self.ivars();
+        s.page_prev.setAccessibilityLabel(
+            Some(&NSString::from_str(if chinese {
+                "上一页候选"
+            } else {
+                "Previous candidates"
+            })),
+            self.mtm(),
+        );
+        s.page.setAccessibilityLabel(
+            Some(&NSString::from_str(if chinese {
+                "下一页候选"
+            } else {
+                "Next candidates"
+            })),
+            self.mtm(),
+        );
+    }
+
     fn build_rows(&self) {
+        self.refresh_page_accessibility();
         let s = self.ivars();
         for row in s.rows.arrangedSubviews().to_vec() {
             row.removeFromSuperview();

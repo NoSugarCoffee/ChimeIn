@@ -155,12 +155,17 @@ fn chars(value: &str) -> Vec<String> {
 }
 
 /// Direct inserts that must finish an active Pinyin composition first.
+/// Digits 1-9 stay candidate selectors while composing.
 #[must_use]
 pub fn interrupts_composition(label: &str) -> bool {
-    matches!(
-        label,
-        "，" | "。" | "," | "." | "?" | "!" | "'" | "\"" | ";" | ":" | "、"
-    )
+    let mut chars = label.chars();
+    let Some(ch) = chars.next() else {
+        return false;
+    };
+    if chars.next().is_some() || matches!(ch, '⌫' | '↵') {
+        return false;
+    }
+    !ch.is_ascii_alphabetic() && !matches!(ch, '1'..='9')
 }
 
 /// Candidate chip text. Personal-dictionary hits carry a compact badge.
@@ -240,8 +245,14 @@ mod tests {
         assert!(interrupts_composition("。"));
         assert!(interrupts_composition(","));
         assert!(interrupts_composition("."));
+        assert!(interrupts_composition("-"));
+        assert!(interrupts_composition("["));
+        assert!(interrupts_composition("$"));
+        assert!(interrupts_composition("0"));
+        assert!(!interrupts_composition("1"));
         assert!(!interrupts_composition("n"));
         assert!(!interrupts_composition("空格"));
         assert!(!interrupts_composition("↵"));
+        assert!(!interrupts_composition("⌫"));
     }
 }

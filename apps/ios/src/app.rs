@@ -8,6 +8,7 @@ use std::{
 };
 
 static DEPLOY_ERROR: Mutex<Option<String>> = Mutex::new(None);
+static MODEL_ERROR: Mutex<Option<String>> = Mutex::new(None);
 
 fn set_deploy_error(error: Option<String>) {
     *DEPLOY_ERROR.lock().unwrap_or_else(|e| e.into_inner()) = error;
@@ -15,6 +16,17 @@ fn set_deploy_error(error: Option<String>) {
 
 fn deploy_error() -> Option<String> {
     DEPLOY_ERROR
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+}
+
+fn set_model_error(error: Option<String>) {
+    *MODEL_ERROR.lock().unwrap_or_else(|e| e.into_inner()) = error;
+}
+
+fn model_error() -> Option<String> {
+    MODEL_ERROR
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .clone()
@@ -108,10 +120,25 @@ fn selected_model() -> String {
     }
 }
 
-fn set_selected_model(id: &str) {
-    *SELECTED_MODEL.lock().unwrap_or_else(|e| e.into_inner()) = id.to_owned();
-    if let Ok(root) = crate::models::live_root() {
-        let _ = crate::models::set_selected_model_id(&root, id);
+fn set_selected_model(id: &str) -> bool {
+    match crate::models::live_root()
+        .and_then(|root| crate::models::set_selected_model_id(&root, id))
+    {
+        Ok(()) => {
+            *SELECTED_MODEL.lock().unwrap_or_else(|e| e.into_inner()) = id.to_owned();
+            set_model_error(None);
+            true
+        }
+        Err(err) => {
+            set_model_error(Some(format!(
+                "{} {err}",
+                tr(
+                    "无法保存所选语音模型。",
+                    "Could not save the selected speech model.",
+                )
+            )));
+            false
+        }
     }
 }
 
@@ -140,13 +167,16 @@ fn publish_ready_voice_edit(text: &str) {
 }
 
 fn publish_pending_voice(text: &str) {
+    let Some(id) = recording::bound_keyboard_voice_request() else {
+        return;
+    };
     let Ok(root) = crate::group::shared_root() else {
         return;
     };
     let Ok(bus) = crate::ipc::Bus::open(&root) else {
         return;
     };
-    let _ = bus.complete_pending_voice(text);
+    let _ = bus.complete_pending_voice_for(id, text);
 }
 
 fn mark_missing_model_if_requested() {
@@ -437,7 +467,9 @@ fn model_row(index: usize, jobs: mpsc::Sender<Work>, phase: Signal<Phase>) -> im
                 .disabled(move || phase.get().busy())
                 .disabled_style(|s| s.opacity(0.5))
                 .on_press(move || {
-                    set_selected_model(&id);
+                    if !set_selected_model(&id) {
+                        return;
+                    }
                     phase.set(Phase::Downloading);
                     let _ = jobs.send(Work::Download(id.clone()));
                 })
@@ -530,10 +562,15 @@ fn Dictation() -> impl IntoElement {
                     match phase.get_untracked().action() {
                         Action::Wait => (),
                         Action::Load => {
+                            let model = selected_model();
+                            if !set_selected_model(&model) {
+                                return;
+                            }
                             phase.set(Phase::Downloading);
-                            let _ = jobs.send(Work::Download(selected_model()));
+                            let _ = jobs.send(Work::Download(model));
                         }
                         Action::Start => {
+                            recording::capture_keyboard_voice_request();
                             revoke();
                             dismiss_keyboard();
                             phase.set(Phase::Starting);
@@ -875,6 +912,9 @@ fn Dictation() -> impl IntoElement {
             .text_size(px(13.)),
         )
         .child(text(move || {
+            if let Some(error) = model_error() {
+                return error;
+            }
             if let Some(error) = deploy_error() {
                 format!(
                     "{} {error}",

@@ -25,6 +25,31 @@ use std::{
     sync::{Arc, Mutex},
     time::Duration,
 };
+use uuid::Uuid;
+
+static BOUND_VOICE_REQUEST: Mutex<Option<Uuid>> = Mutex::new(None);
+
+pub fn capture_keyboard_voice_request() {
+    let pending = crate::group::shared_root()
+        .ok()
+        .and_then(|root| crate::ipc::Bus::open(&root).ok())
+        .and_then(|bus| bus.read_voice().ok().flatten())
+        .filter(|message| {
+            message.kind == crate::ipc::VoiceKind::Request
+                && message.status == crate::ipc::VoiceStatus::Pending
+                && crate::ipc::voice_is_fresh(message)
+        })
+        .map(|message| message.id);
+    *BOUND_VOICE_REQUEST
+        .lock()
+        .unwrap_or_else(|e| e.into_inner()) = pending;
+}
+
+pub fn bound_keyboard_voice_request() -> Option<Uuid> {
+    *BOUND_VOICE_REQUEST
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+}
 
 extern "C" {
     fn activity_active(id: *const c_char) -> bool;
@@ -70,31 +95,27 @@ fn publish_voice_ipc(text: Option<&str>) {
     };
     match text {
         Some(text) => {
-            // A keyboard cancel must win over a later host share of the same take.
-            if matches!(bus.complete_pending_voice(text), Ok(Some(_))) {
-                return;
+            if let Some(id) = bound_keyboard_voice_request() {
+                if matches!(bus.complete_pending_voice_for(id, text), Ok(Some(_))) {
+                    return;
+                }
             }
             let current = bus.read_voice().ok().flatten();
             if current.as_ref().is_some_and(|message| {
-                message.status == crate::ipc::VoiceStatus::Cancelled
-                    || (message.kind == crate::ipc::VoiceKind::Request
-                        && message.status == crate::ipc::VoiceStatus::Pending)
+                message.kind == crate::ipc::VoiceKind::Request
+                    && message.status == crate::ipc::VoiceStatus::Pending
+                    && crate::ipc::voice_is_fresh(message)
             }) {
                 return;
             }
             let _ = bus.complete_voice(
-                uuid::Uuid::new_v4(),
+                Uuid::new_v4(),
                 crate::ipc::VoiceStatus::Ready,
                 Some(text.to_owned()),
             );
         }
         None => {
-            let current = bus.read_voice().ok().flatten();
-            let id = current
-                .as_ref()
-                .map(|message| message.id)
-                .unwrap_or_else(uuid::Uuid::new_v4);
-            let _ = bus.complete_voice(id, crate::ipc::VoiceStatus::Cancelled, None);
+            let _ = bus.revoke_share_keeping_pending_request();
         }
     }
 }
@@ -175,7 +196,11 @@ extern "C" fn control_available() -> bool {
 #[no_mangle]
 unsafe extern "C" fn control_start(id: *const c_char, activity_active: bool) -> bool {
     let id = unsafe { CStr::from_ptr(id) };
-    if !control_available() || !activity_active || offer(None) != 0 {
+    if !control_available() || !activity_active {
+        return false;
+    }
+    capture_keyboard_voice_request();
+    if offer(None) != 0 {
         return false;
     }
     app::send(app::Event::OfferChanged);
