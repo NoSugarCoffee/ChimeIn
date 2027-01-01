@@ -89,7 +89,9 @@ Both installer workflows check the event and current repository visibility befor
 
 Extract the artifact and run `shasum -a 256 -c SHA256SUMS` in its directory. Check the version, build and both the checkout and source SHAs in `BUILD.txt`. On an isolated Apple Silicon test Mac with macOS 14 or later, mount the DMG and drag ChimeIn to Applications. The app and Inline helper are ad-hoc signed. The DMG is unsigned and the build is unnotarized, so Gatekeeper may block launch. Keep it private and use it only for testing. The bundle includes a synthetic sample and pinned Silero VAD. Download a speech recognition model separately in the app.
 
-To repeat CI verification from a matching checkout, run `./scripts/ci-macos-dmg.sh verify /absolute/path/to/image.dmg`. It mounts the image read-only, checks the Applications link and validates a temporary copy of the app and helper without installing them.
+CI builds a read-only HFS+ filesystem, checks each file against the staging directory and verifies the compressed image. If the dedicated runner denies read-only mounting, CI compares the decompressed filesystem byte for byte and checks a copy of the staged app. The job logs a warning in this case.
+
+Always verify the downloaded image on a Mac. From a matching checkout, run `./scripts/ci-macos-dmg.sh verify /absolute/path/to/image.dmg`. It mounts the image read-only, checks the Applications link and validates a temporary copy of the app and helper without installing them.
 
 ## Rehearse without credentials
 

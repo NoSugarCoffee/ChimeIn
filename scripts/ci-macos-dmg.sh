@@ -24,16 +24,33 @@ mkdir "$CHIMEIN_DATA_DIR" "$mountpoint"
 verify_image() {
   local image=$1 app="$work/ChimeIn.app" res helper bundle plist exe commands
   hdiutil verify "$image"
-  hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$mountpoint" "$image"
-  mount | grep -F " on $mountpoint (" | grep 'read-only'
-  test "$(readlink "$mountpoint/Applications")" = /Applications || {
+  local source
+  if hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$mountpoint" "$image" 2>"$work/attach.log"; then
+    mount | grep -F " on $mountpoint (" | grep 'read-only'
+    source=$mountpoint
+  elif [[ ${2:-} == build && ${RUNNER_ENVIRONMENT:-} == self-hosted ]] &&
+       grep -Eq 'Operation not permitted|Permission denied' "$work/attach.log"; then
+    # Only for a permission denial on the dedicated runner. Compare the entire
+    # uncompressed image with the validated HFS+ tree. Download verification
+    # always requires a real read-only mount.
+    echo "::warning::Runner denied mounting. Verify the downloaded DMG on a Mac."
+    hdiutil convert "$image" -format UDTO -o "$work/roundtrip.cdr"
+    cmp "$work/raw.dmg" "$work/roundtrip.cdr"
+    source="$work/stage"
+  else
+    cat "$work/attach.log" >&2
+    exit 1
+  fi
+  test "$(readlink "$source/Applications")" = /Applications || {
     echo "Missing or incorrect Applications link" >&2
     exit 1
   }
-  codesign --verify --strict --deep "$mountpoint/ChimeIn.app"
-  ditto "$mountpoint/ChimeIn.app" "$app"
-  diff -qr "$mountpoint/ChimeIn.app" "$app"
-  hdiutil detach "$mountpoint"
+  codesign --verify --strict --deep "$source/ChimeIn.app"
+  ditto "$source/ChimeIn.app" "$app"
+  diff -qr "$source/ChimeIn.app" "$app"
+  if [[ $source == "$mountpoint" ]]; then
+    hdiutil detach "$mountpoint"
+  fi
 
   release bundle "$app"
   res="$app/Contents/Resources"
@@ -88,13 +105,12 @@ name="ChimeIn-$version-build$build-${GITHUB_SHA:0:12}-macos-arm64-test"
 dest="$RUNNER_TEMP/chimein-dmg"
 mkdir "$dest"
 image="$dest/$name.dmg"
-# The headless runner denies the writable mount used by legacy HFS+ creation.
-if diskutil image create from --help >/dev/null 2>&1; then
-  diskutil image create from --format UDZO --volumeName "ChimeIn $version Test" "$work/stage" "$image"
-else
-  hdiutil create -volname "ChimeIn $version Test" -srcfolder "$work/stage" -fs HFS+ -format UDZO "$image"
-fi
-verify_image "$image"
+# Build a read-only filesystem directly. Creating a writable disk first
+# requires permissions unavailable to the headless macOS runner.
+hdiutil makehybrid -hfs -hfs-volume-name "ChimeIn $version Test" -o "$work/raw.dmg" "$work/stage"
+python3 scripts/ci-hfs.py "$work/raw.dmg" "$work/stage"
+hdiutil convert "$work/raw.dmg" -format UDZO -o "$image"
+verify_image "$image" build
 
 cat > "$dest/BUILD.txt" <<NOTES
 ChimeIn $version (build $build) for Apple Silicon, macOS 14+
