@@ -3,13 +3,15 @@ use nsh_base::{button, input};
 use nsh_core::prelude::*;
 use nsh_platform_ios::{run_app, AppOptions, AppSource, Root};
 use std::{
-    sync::{mpsc, OnceLock},
+    sync::{mpsc, Mutex, OnceLock},
     thread,
 };
 use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
 
 extern "C" {
     fn begin_capture();
+    fn offer_candidate(bytes: *const u8, count: usize) -> i32;
+    fn candidate_seconds() -> i32;
     fn read_sample(index: i32);
     fn stop_capture();
     fn copy_local(bytes: *const u8, count: usize);
@@ -61,33 +63,63 @@ unsafe extern "C" fn captured(data: *const f32, count: usize) {
     send(Event::Audio(pcm));
 }
 
+// A control can cold-launch the app without mounting the foreground scene.
+fn with_model<T>(
+    f: impl FnOnce(&mut transcribe_cpp::Session) -> Result<T, Phase>,
+) -> Result<T, Phase> {
+    static MODEL: Mutex<Option<transcribe_cpp::Session>> = Mutex::new(None);
+    let mut session = MODEL.lock().map_err(|_| Phase::Failed)?;
+    if session.is_none() {
+        *session = speech::load().ok();
+    }
+    f(session.as_mut().ok_or(Phase::Missing)?)
+}
+
+#[no_mangle]
+unsafe extern "C" fn recognize_for_keyboard(
+    samples: *const f32,
+    count: usize,
+    result: *mut u8,
+    capacity: usize,
+) -> usize {
+    if samples.is_null() || result.is_null() || count > 480000 {
+        return 0;
+    }
+    // Swift lends both buffers exclusively for this synchronous call.
+    let pcm = unsafe { std::slice::from_raw_parts(samples, count) };
+    let Ok(text) = with_model(|s| speech::recognize(s, pcm)) else {
+        return 0;
+    };
+    if text.len() > capacity {
+        return 0;
+    }
+    unsafe { std::ptr::copy_nonoverlapping(text.as_ptr(), result, text.len()) };
+    text.len()
+}
+
 fn worker(rx: mpsc::Receiver<Work>) {
-    let mut session = None;
     let verify = std::env::args().any(|arg| arg == "--verify-samples");
     let mut index = 0;
     for job in rx {
         match job {
             Work::Load => {
-                session = speech::load().ok();
+                let ready = with_model(|_| Ok(())).is_ok();
                 if verify {
-                    if session.is_none() {
+                    if !ready {
                         eprintln!("sample model unavailable");
                         std::process::exit(1);
                     }
                     unsafe { read_sample(index) };
                     continue;
                 }
-                send(Event::State(if session.is_some() {
+                send(Event::State(if ready {
                     Phase::Ready
                 } else {
                     Phase::Missing
                 }));
             }
             Work::Decode(pcm) => {
-                let result = session
-                    .as_mut()
-                    .ok_or(Phase::Missing)
-                    .and_then(|s| speech::recognize(s, &pcm));
+                let result = with_model(|s| speech::recognize(s, &pcm));
                 if verify {
                     match result {
                         Ok(text) => eprintln!("sample {index}: {text}"),
@@ -221,6 +253,20 @@ fn Dictation() -> impl IntoElement {
     let phase = signal(Phase::Loading);
     let draft = signal(String::new());
     let copied = signal(false);
+    let shared = signal(unsafe { candidate_seconds() });
+    let revoke = move || {
+        if shared.get_untracked() != 0 {
+            shared.set(unsafe { offer_candidate(std::ptr::null(), 0) });
+        }
+    };
+    spawn(async move {
+        loop {
+            timer(std::time::Duration::from_secs(1)).await;
+            if shared.get_untracked() >= 0 {
+                shared.set(unsafe { candidate_seconds() });
+            }
+        }
+    });
     let (tx, mut rx) = unbounded_channel();
     let _ = EVENTS.set(tx);
     let (jobs, work) = mpsc::channel();
@@ -236,6 +282,7 @@ fn Dictation() -> impl IntoElement {
                         let _ = jobs.send(Work::Load);
                     }
                     Action::Start => {
+                        revoke();
                         dismiss_keyboard();
                         phase.set(Phase::Starting);
                         unsafe { begin_capture() };
@@ -381,13 +428,24 @@ fn Dictation() -> impl IntoElement {
                         .value(move || draft.get())
                         .disabled(disabled)
                         .on_change(move |value: &str| {
+                            revoke();
                             draft.set(value.to_owned());
                             copied.set(false);
                         }),
                 )
                 .child(
                     text(move || {
-                        if copied.get() {
+                        if shared.get() > 0 {
+                            tr(
+                                "切回输入框，选择 ChimeIn 键盘，点候选插入。",
+                                "Switch to ChimeIn at the cursor and tap the candidate.",
+                            )
+                        } else if shared.get() < 0 {
+                            tr(
+                                "请用单行短句，检查共享权限后重试。",
+                                "Check access and retry with one short line.",
+                            )
+                        } else if copied.get() {
                             tr(
                                 "回到其他应用，长按输入框粘贴。",
                                 "Return to your app, touch and hold, then paste.",
@@ -406,6 +464,38 @@ fn Dictation() -> impl IntoElement {
                     })
                     .text_color(muted)
                     .text_size(px(14.)),
+                ),
+        )
+        .child(
+            button()
+                .h(px(46.))
+                .rounded_full()
+                .items_center()
+                .justify_center()
+                .bg(|| tone(0xd3e3fd, 0x12386b))
+                .disabled(move || disabled() || (shared.get() == 0 && is_empty()))
+                .disabled_style(|s| s.opacity(0.5))
+                .on_press(move || {
+                    dismiss_keyboard();
+                    if shared.get_untracked() != 0 {
+                        revoke();
+                    } else {
+                        let text = draft.get_untracked();
+                        shared.set(unsafe { offer_candidate(text.as_ptr(), text.len()) });
+                    }
+                })
+                .child(
+                    text(move || match shared.get() {
+                        -1 => tr("共享异常 · 点按撤销", "Sharing error · Tap to revoke").to_owned(),
+                        0 => tr(
+                            "提供给键盘 · 90 秒内一次",
+                            "Share with keyboard · Once for 90s",
+                        )
+                        .to_owned(),
+                        n => format!("{} · {n}s", tr("撤销键盘候选", "Revoke keyboard access")),
+                    })
+                    .text_color(blue)
+                    .font_weight(FontWeight::SEMIBOLD),
                 ),
         )
         .child(text(move || status(phase.get())).text_color(move || {

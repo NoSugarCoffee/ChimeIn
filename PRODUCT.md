@@ -8,7 +8,7 @@ adaptive
 
 ## Stack
 
-delegated: Native macOS shell (Rust + NSH + AppKit via objc2) with Handy upstream `audio_toolkit` + `engine_supervisor` + `transcribe.cpp` (Metal); iPhone foreground app (Rust + NSH/UIKit, Swift AVFAudio and pasteboard bridge, transcribe.cpp on CPU). Keyboard extensions and Android InputMethodService remain future work.
+delegated: Native macOS shell (Rust + NSH + AppKit via objc2) with Handy upstream `audio_toolkit` + `engine_supervisor` + `transcribe.cpp` (Metal); iPhone app (Rust + NSH/UIKit, Swift AVFAudio, transcribe.cpp on CPU), optional system keyboard extension and recording control. Android InputMethodService remains future work.
 
 ## Users
 
@@ -31,7 +31,7 @@ ChimeIn is a model-agnostic, local-first voice input platform ("Orca for voice i
 ## Capabilities and Constraints
 
 - **Confirmed:** Local-first offline dictation; decoupled ASR and text-processing layers; BYOK with per-feature cloud consent and zero silent cloud fallback; target-verified single insertion; non-blocking 5-minute failed draft recovery; strict non-agent boundary (produces editable text only, never answers questions or hits Send).
-- **Platform constraints:** macOS native menu-bar app + floating HUD + settings window; iPhone uses foreground capture and manual copy/paste alongside the system keyboard; Android uses InputMethodService.
+- **Platform constraints:** macOS native menu-bar app + floating HUD + settings window; iPhone offers tap-to-insert alongside Apple Pinyin, with explicit copy/paste for hosts that prohibit third-party keyboards; Android uses InputMethodService.
 - **Open decisions:** Final embedded local LLM runtime (`llama.cpp` vs. MLX), optional BYOK cloud streaming ASR, and mobile codebase selection.
 
 ## Brand Commitments

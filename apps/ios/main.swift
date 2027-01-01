@@ -1,5 +1,6 @@
 import AVFAudio
 import UIKit
+import ActivityKit
 import UniformTypeIdentifiers
 
 @_cdecl("copy_local")
@@ -59,16 +60,23 @@ private final class Audio {
         return first
     }
 
-    func submit() {
+    func pcm() -> [Float] {
         lock.lock()
         let audio = samples
         let sampleRate = rate
         lock.unlock()
-        convert(audio, rate: sampleRate)
+        return convert(audio, rate: sampleRate)
+    }
+
+    func submit() {
+        let data = pcm()
+        data.withUnsafeBufferPointer { captured($0.baseAddress, $0.count) }
     }
 }
 
 private final class Take {
+    let activity: Activity<Recording>?
+    init(activity: Activity<Recording>? = nil) { self.activity = activity }
     private var capture = Capture()
     private var engine: AVAudioEngine?
     private var activated = false
@@ -86,6 +94,19 @@ private final class Take {
     }
 
     func request() {
+        if let activity {
+            observe(UIApplication.protectedDataWillBecomeUnavailableNotification) { _ in .background }
+            Task { @MainActor [weak self] in
+                for await state in activity.activityStateUpdates {
+                    if state != .active {
+                        self?.handle(.background)
+                        break
+                    }
+                }
+            }
+            handle(.granted(active: true))
+            return
+        }
         observe(UIApplication.didEnterBackgroundNotification) { _ in .background }
         observe(UIApplication.willResignActiveNotification) { _ in .lostFocus }
         observe(UIApplication.didBecomeActiveNotification) { _ in .becameActive }
@@ -108,12 +129,26 @@ private final class Take {
 
     func handle(_ event: Capture.Event) {
         guard current === self else { return }
-        switch capture.handle(event) {
+        let effect = capture.handle(event)
+        if let activity, effect != .none, effect != .start {
+            close()
+            if effect == .submit {
+                finishWithCandidate(audio, activity)
+            } else {
+                end(activity, "Discarded")
+            }
+            return
+        }
+        switch effect {
         case .none: break
         case .wait: armDeadline()
         case .start:
             do { try start() }
-            catch { close(); capture_state(0) }
+            catch {
+                close()
+                if let activity { end(activity, "Open ChimeIn and retry") }
+                else { capture_state(0) }
+            }
         case .submit:
             close()
             DispatchQueue.global(qos: .userInitiated).async { [audio] in audio.submit() }
@@ -151,14 +186,16 @@ private final class Take {
                 DispatchQueue.main.async { [weak self] in
                     guard let self, current === self else { return }
                     self.deadline?.invalidate()
-                    capture_state(1)
+                    if let activity = self.activity {
+                        Task { await activity.update(ActivityContent(state: .init(status: "Listening"), staleDate: nil)) }
+                    } else { capture_state(1) }
                 }
             }
         }
         try engine.start()
         armDeadline()
         limit = Timer.scheduledTimer(withTimeInterval: 30, repeats: false) { [weak self] _ in
-            self?.handle(.stop)
+            self?.handle(self?.activity == nil ? .stop : .background)
         }
     }
 
@@ -175,15 +212,14 @@ private final class Take {
     }
 }
 
-private func convert(_ audio: [Float], rate: Double) {
+private func convert(_ audio: [Float], rate: Double) -> [Float] {
     guard !audio.isEmpty,
           let source = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1),
           let target = AVAudioFormat(standardFormatWithSampleRate: 16000, channels: 1),
           let converter = AVAudioConverter(from: source, to: target),
           let input = AVAudioPCMBuffer(pcmFormat: source, frameCapacity: AVAudioFrameCount(audio.count)),
           let output = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: 480000) else {
-        captured(nil, 0)
-        return
+        return []
     }
     input.frameLength = input.frameCapacity
     input.floatChannelData![0].update(from: audio, count: audio.count)
@@ -198,8 +234,8 @@ private func convert(_ audio: [Float], rate: Double) {
         state.pointee = .haveData
         return input
     }
-    if status == .error { captured(nil, 0) }
-    else { captured(output.floatChannelData![0], Int(output.frameLength)) }
+    guard status != .error else { return [] }
+    return Array(UnsafeBufferPointer(start: output.floatChannelData![0], count: Int(output.frameLength)))
 }
 
 @_cdecl("read_sample")
@@ -223,9 +259,73 @@ private var fixture: Int32 = 0
 #endif
 
 private var current: Take?
+private var finishing: String?
+
+private enum ControlFailure: LocalizedError {
+    case unavailable
+    var errorDescription: String? { "Open ChimeIn, allow microphone access and enable Live Activities. Finish any current recording first." }
+}
+
+@MainActor func startControlRecording() async throws {
+    guard current == nil, finishing == nil, UIApplication.shared.isProtectedDataAvailable,
+          AVAudioApplication.shared.recordPermission == .granted,
+          ActivityAuthorizationInfo().areActivitiesEnabled else { throw ControlFailure.unavailable }
+    let activity = try Activity.request(attributes: Recording(),
+        content: ActivityContent(state: .init(status: "Preparing"), staleDate: nil), pushType: nil)
+    guard Candidate.revoke(), activity.activityState == .active else {
+        end(activity, "Open ChimeIn and retry")
+        throw ControlFailure.unavailable
+    }
+    let take = Take(activity: activity)
+    current = take
+    take.request()
+}
+
+@MainActor func finishControlRecording(_ id: String, share: Bool) {
+    guard let take = current, let activity = take.activity, activity.id == id else { return }
+    take.handle(share && activity.activityState == .active ? .stop : .background)
+}
+
+private func end(_ activity: Activity<Recording>, _ status: String) {
+    Task { await activity.end(ActivityContent(state: .init(status: status), staleDate: nil),
+                              dismissalPolicy: .after(Date().addingTimeInterval(5))) }
+}
+
+private func finishWithCandidate(_ audio: Audio, _ activity: Activity<Recording>) {
+    finishing = activity.id
+    let app = UIApplication.shared
+    var task = UIBackgroundTaskIdentifier.invalid
+    task = app.beginBackgroundTask(withName: "Local dictation") {
+        guard finishing == activity.id else { return }
+        finishing = nil
+        end(activity, "Time expired · Retry in ChimeIn")
+        app.endBackgroundTask(task)
+    }
+    guard task != .invalid else {
+        finishing = nil
+        end(activity, "Open ChimeIn and retry")
+        return
+    }
+    Task { await activity.update(ActivityContent(state: .init(status: "Transcribing"), staleDate: nil)) }
+    DispatchQueue.global(qos: .userInitiated).async {
+        let pcm = audio.pcm()
+        var bytes = [UInt8](repeating: 0, count: 4096)
+        let length = recognize_for_keyboard(pcm, pcm.count, &bytes, 4096)
+        let text = String(decoding: bytes.prefix(length), as: UTF8.self)
+        DispatchQueue.main.async {
+            guard finishing == activity.id else { return }
+            finishing = nil
+            let success = app.isProtectedDataAvailable && activity.activityState == .active &&
+                !text.isEmpty && Candidate.publish(text)
+            end(activity, success ? "Ready in keyboard · 90s" : "Open ChimeIn and retry")
+            app.endBackgroundTask(task)
+        }
+    }
+}
 
 @_cdecl("begin_capture")
 func beginCapture() {
+    guard current == nil, finishing == nil else { capture_state(0); return }
     #if targetEnvironment(simulator)
     if fixtureMode {
         capture_state(1)
@@ -250,3 +350,17 @@ func stopCapture() {
 }
 
 launch_chimein()
+
+@_cdecl("offer_candidate")
+func offerCandidate(_ bytes: UnsafePointer<UInt8>?, _ count: Int) -> Int32 {
+    guard finishing == nil, current?.activity == nil else { return -1 }
+    guard let bytes else { return Candidate.revoke() ? 0 : -1 }
+    let text = String(decoding: UnsafeBufferPointer(start: bytes, count: count), as: UTF8.self)
+    return Candidate.publish(text) ? 90 : -1
+}
+
+@_cdecl("candidate_seconds")
+func candidateSeconds() -> Int32 {
+    do { return try Candidate.read()?.remaining ?? 0 }
+    catch { return -1 }
+}

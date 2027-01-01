@@ -134,5 +134,5 @@ Never steals keyboard focus (`NSWindow` non-activating panel on macOS). Displays
 | Platform | Native Toolkit | Structural Guarantees |
 |---|---|---|
 | **macOS** | Rust + **NSH** (Canvas HUD & native windows) + AppKit via objc2 | Non-activating floating HUD, menu-bar status item, macOS 14+ compatibility without macOS 26-only private glass dependencies, full keyboard navigation. |
-| **iOS** | **NSH + UIKit** foreground app | Strict safe-area insets (Dynamic Island / Home Indicator), `44×44 pt` minimum touch targets, Dynamic Type (`SF Pro`), keyboard-aware editing and explicit copy. |
+| **iOS** | **NSH + UIKit** app, UIKit keyboard, WidgetKit control | Strict safe-area insets (Dynamic Island / Home Indicator), `44×44 pt` minimum touch targets, Dynamic Type (`SF Pro`), keyboard-aware editing and explicit copy. |
 | **Android** | **Jetpack Compose (Material 3)** + `InputMethodService` | Native M3 color roles & Dynamic Color fallback, `48×48 dp` minimum touch targets, edge-to-edge IME insets, predictive Back gesture, long-press spacebar voice trigger. |

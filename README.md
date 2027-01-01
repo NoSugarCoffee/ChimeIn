@@ -31,7 +31,7 @@ ChimeIn is a model-agnostic, local-first voice input platform — the “Orca”
 - **Choose what leaves your Mac.** Cloud text processing is off by default. Store your API key in Keychain via **Writing**. In **Privacy**, allow text sharing separately for organization, English proofreading, or translation. Changing the provider, endpoint, or model requires fresh consent.
 - **Recover a draft.** If focus moves or insertion is uncertain, the latest failed draft stays in memory for up to five minutes. Retrieve it from the menu bar or keep dictating. Your clipboard stays untouched unless you choose **Copy**.
 
-On iPhone, [build the development app](apps/ios/README.md) to dictate Mandarin with English terms, edit the result and copy it for pasting. The model runs on the phone. Keep Apple Pinyin enabled.
+On iPhone, [build the development app](apps/ios/README.md) to dictate Mandarin with English terms, edit the result and offer it once to the [ChimeIn keyboard](apps/ios/README.md#keyboard-setup). Copy and paste is also available. The model runs on the phone. Keep Apple Pinyin enabled.
 
 ## Quick start
 
