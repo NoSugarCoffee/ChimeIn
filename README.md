@@ -44,7 +44,7 @@ Delivery stays conservative: one verified write, one automatic copy only when a 
 
 Cross-platform roadmap around shared Rust contracts — **macOS**: Available now · **iOS**: Coming soon (in progress) · **Android**: Deferred.
 
-- **macOS (`0.12.0` · Available now)** — Apple silicon, macOS 14+. Native Rust app with local Metal speech recognition, shortcut dictation, Live Preview, the unified **ChimeIn Inline** input method, model downloads, writing tools, and the personal dictionary. Build from source; there is no public signed installer yet. See [CHANGELOG.md](CHANGELOG.md) and the [macOS guide](apps/macos/README.md).
+- **macOS (Available now)** — Apple silicon, macOS 14+. Native Rust app with local Metal speech recognition, shortcut dictation, Live Preview, the unified **ChimeIn Inline** input method, model downloads, writing tools, and the personal dictionary. Build from source; there is no public signed installer yet. See [CHANGELOG.md](CHANGELOG.md) and the [macOS guide](apps/macos/README.md).
 - **iOS (Coming soon · in progress, iOS 18+)** — Phase 2 development build from source. The host app is a lightweight installer (about 30 MB in the architecture target) and no longer bundles the roughly 850 MB speech weights; download a local model on first voice use. The keyboard extension is a 26-key librime Pinyin/English keyboard kept within this phase’s 35 MB budget. Open the host once so it can deploy the typing dictionary, then tap the keyboard **Voice** key for the on-device App Group dictation loop. Offline typing works before any speech model is installed. See the [iPhone guide](apps/ios/README.md).
 - **Android (Deferred)** — Planned system input method; not implemented.
 
