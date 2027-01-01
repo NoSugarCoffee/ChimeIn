@@ -8,7 +8,7 @@ Native macOS 14+ (Apple Silicon) client for **ChimeIn**, built with **Rust + Lon
 ./package.sh
 ```
 
-`package.sh` verifies the pinned `longbridge/nsh` checkout (`v0.12.0`), generates `ChimeIn.icns` and the 18pt@2x monochrome **Balanced Arch Chime** menu bar template icon from `../../assets/brand/`, builds both Rust binaries, assembles `out/ChimeIn.app` and the nested optional `ChimeIn Inline.app` InputMethodKit helper, signs both, and verifies the bundle with `codesign --verify --strict --deep`.
+`package.sh` verifies the pinned `longbridge/nsh` checkout (`v0.12.0`), runs `./generate-icons.sh` for the **G-M3 B** app icon and 18 pt @2x monochrome menu bar template, builds both Rust binaries, assembles `out/ChimeIn.app` and the nested optional `ChimeIn Inline.app` InputMethodKit helper, signs both, and verifies the bundle with `codesign --verify --strict --deep`.
 
 For version changes, a credential-free candidate or external distribution, follow the [release guide](../../docs/release.md). Local builds automatically select the first valid Apple Development or Developer ID Application identity and fall back to ad-hoc signing. To select an identity explicitly, run
 

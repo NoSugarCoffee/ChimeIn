@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/brand/chimein-icon-dark-512.png">
-    <img src="assets/brand/chimein-icon-512.png" width="96" height="96" alt="ChimeIn’s Balanced Arch Chime icon">
+    <img src="assets/brand/chimein-icon-512.png" width="96" height="96" alt="ChimeIn’s open blue C and three sound bars">
   </picture>
 </p>
 
