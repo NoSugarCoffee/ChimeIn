@@ -80,7 +80,10 @@ Use a disposable directory and the packaged synthetic speech from the build. Run
  export HANDY_TRANSCRIBE_WORKER_EXE="$PWD/out/ChimeIn.app/Contents/MacOS/chimein" &&
  cargo test --locked --release --bin chimein capture::tests -- --nocapture &&
  cargo test --locked --release --bin chimein delayed_begin &&
+ cargo test --locked --release --bin chimein fake_device_startup -- --ignored --nocapture &&
  cargo test --locked --release --bin chimein compare_synthetic_first_words -- --ignored --nocapture)
 ```
 
 The marker test starts at the fake device callback before stereo downmix and resampling. The speech comparison uses a 16 kHz mono fake device to match direct input exactly. Neither exercises physical device activation, real shortcut timing, display presentation or host insertion. Keep these logs under `artifacts/simulation/`.
+
+The device fault test independently checks pre-frame cancellation, a two-second ring overrun and a first callback after the four-second timeout. An overrun must produce an incomplete-capture error. An expired device must close without Ready or a final. The C006 sample driver starts the 360 ms cancellation or 1600 ms stop interval on Ready. Check the first-frame deadline separately. C005 cancels before playback.

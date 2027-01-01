@@ -278,3 +278,89 @@ fn compare_synthetic_first_words() -> Result<()> {
     }
     Ok(())
 }
+
+// These device fault controls need only the bundled Silero weights. Any
+// unexpected finalization would fail because there is no loaded ASR worker.
+#[test]
+#[ignore]
+fn fake_device_startup_distinguishes_cancel_timeout_and_overrun() -> Result<()> {
+    let vad = SileroVad::load(resources_dir().join("silero.gguf"))?;
+    for case in ["cancel", "overrun", "timeout"] {
+        let mic = FakeMic::new(16_000, 1);
+        let engine = Arc::new(EngineSupervisor::new(false));
+        let (tx, actions) = mpsc::channel();
+        let (send, events) = mpsc::channel();
+        let job = Capture {
+            mark: engine.cancel_mark(),
+            engine,
+            vad: vad.clone(),
+            stream: None,
+            notify: Arc::new(move |ev| {
+                let _ = send.send(ev);
+            }),
+        };
+        let start = Instant::now();
+        let result = std::thread::scope(|scope| {
+            run_with(job, Input::Microphone, actions, |config| {
+                let recorder = mic.open(config, None, Duration::from_secs(2))?;
+                scope.spawn(|| {
+                    match case {
+                        "cancel" => {
+                            std::thread::sleep(Duration::from_millis(360));
+                            tx.send(Action::Cancel).unwrap();
+                        }
+                        "overrun" => {
+                            std::thread::sleep(Duration::from_millis(30));
+                            // One callback larger than the two-second recorder ring.
+                            assert!(mic.push(&[0.0; 48_000]));
+                            std::thread::sleep(Duration::from_millis(40));
+                            tx.send(Action::Stop).unwrap();
+                            for _ in 0..100 {
+                                if !mic.push(&[0.0; 16]) {
+                                    break;
+                                }
+                                std::thread::sleep(Duration::from_millis(2));
+                            }
+                        }
+                        _ => {
+                            // A late callback must never turn a timeout into Ready.
+                            std::thread::sleep(Duration::from_millis(4150));
+                            mic.push(&[0.0; N]);
+                        }
+                    }
+                });
+                Ok(recorder)
+            })
+        });
+        let events: Vec<_> = events
+            .try_iter()
+            .filter(|e| !matches!(e, Event::Meter(_)))
+            .collect();
+        println!(
+            "case={case} elapsed_ms={} result={result:?} events={events:?}",
+            start.elapsed().as_millis()
+        );
+        assert!(!mic.is_streaming());
+        match case {
+            "cancel" => {
+                result?;
+                assert!(matches!(events.as_slice(), [Event::Cancelled]));
+            }
+            "overrun" => {
+                assert!(result
+                    .unwrap_err()
+                    .to_string()
+                    .contains("Incomplete audio capture"));
+                assert!(matches!(events.as_slice(), [Event::Ready]));
+            }
+            _ => {
+                assert!(result
+                    .unwrap_err()
+                    .to_string()
+                    .contains("not ready within 4 seconds"));
+                assert!(events.is_empty());
+            }
+        }
+    }
+    Ok(())
+}

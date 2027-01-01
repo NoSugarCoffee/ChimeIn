@@ -144,6 +144,7 @@ fn detector(model: &transcribe_cpp::Model) -> Result<CaptureVad> {
 }
 
 pub type Notify = Arc<dyn Fn(Event) + Sync + Send>;
+const STARTUP_LIMIT: Duration = Duration::from_secs(4);
 
 #[cfg(test)]
 mod tests;
@@ -288,8 +289,11 @@ fn run_with(
             }
         }),
         move || {
-            let _ = ready.send(Instant::now());
-            on_ready(Event::Ready);
+            let at = Instant::now();
+            if source == Input::Demo || at.duration_since(start) < STARTUP_LIMIT {
+                let _ = ready.send(at);
+                on_ready(Event::Ready);
+            }
         },
     );
 
@@ -344,8 +348,10 @@ fn run_with(
             if ready_at.is_none() {
                 ready_at = rx.try_recv().ok();
             }
-            if ready_at.is_none() && start.elapsed() > Duration::from_secs(4) {
-                let _ = recorder.stop();
+            if ready_at.is_none() && start.elapsed() >= STARTUP_LIMIT {
+                // stop() requests another block. A timed-out input must never
+                // advertise readiness or feed a late boundary block.
+                drop(recorder);
                 bail!("Microphone not ready within 4 seconds");
             }
             if let Some(t_ready) = ready_at {
@@ -507,19 +513,31 @@ pub fn cycles() -> Result<()> {
         let (tx, rx) = mpsc::channel();
         let (record, events) = mpsc::channel();
         let start = Instant::now();
-        let driver = std::thread::spawn(move || {
+        // C006 exercises cancellation and completion *during* playback.
+        // C005 separately cancels before the first frame.
+        let (ready, first) = mpsc::channel::<Instant>();
+        let driver = std::thread::spawn(move || -> Result<Duration> {
+            let at = first
+                .recv_timeout(STARTUP_LIMIT.saturating_sub(start.elapsed()))
+                .context("Cycle ended or timed out before the first frame")?;
+            let latency = at.duration_since(start);
+            ensure!(latency < STARTUP_LIMIT, "Cycle first frame timed out");
             std::thread::sleep(Duration::from_millis(if cancel { 360 } else { 1600 }));
-            tx.send(if cancel { Action::Cancel } else { Action::Stop })
+            tx.send(if cancel { Action::Cancel } else { Action::Stop })?;
+            Ok(latency)
         });
         Capture::prepare(
             &loaded,
             true,
             Arc::new(move |ev| {
+                if matches!(ev, Event::Ready) {
+                    let _ = ready.send(Instant::now());
+                }
                 let _ = record.send(ev);
             }),
         )?
         .run(Input::Demo, rx)?;
-        driver.join().unwrap()?;
+        let ready_after = driver.join().unwrap()?;
         let events = events.try_iter().collect::<Vec<_>>();
         let count =
             |predicate: fn(&Event) -> bool| events.iter().filter(|ev| predicate(ev)).count();
@@ -528,9 +546,10 @@ pub fn cycles() -> Result<()> {
         ensure!(done == usize::from(!cancel) && aborted == usize::from(cancel));
         ensure!(count(|ev| matches!(ev, Event::Ready)) == 1);
         println!(
-            "round={:>2} cancelled={aborted} done={done} elapsed_ms={}",
+            "round={:>2} cancelled={aborted} done={done} elapsed_ms={} ready_ms={}",
             round + 1,
-            start.elapsed().as_millis()
+            start.elapsed().as_millis(),
+            ready_after.as_millis()
         );
     }
     Ok(())

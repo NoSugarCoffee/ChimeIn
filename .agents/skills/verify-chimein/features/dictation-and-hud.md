@@ -46,6 +46,7 @@ Preconditions:
 - **Interrupt delivery.** Switch to a second empty scratch field before finalization. Check both fields remain unchanged and the failed draft is available. A password field must receive nothing.
 - **Run Metal CLI probes.** Run `.agents/skills/verify-chimein/scripts/verify-chimein.sh cli "$RUN_DIR" --probe --batch` and `... --probe`, saving outputs to `$RUN_DIR/artifacts/dictation-and-hud/probes.log`. Both exit `0` with `backend=MTL0` and non-empty `Done { text: ... }`.
 
+- **Distinguish early and active cancellation (C005, C006).** Run `"$V" cli "$RUN_DIR" --probe --cancel` and require Cancelled without Ready, Preview or Done. Then run `CHIMEIN_TRACE_TIMING=1 "$V" cli "$RUN_DIR" --cycles`. Require 20 rounds, each with one Ready in under four seconds. Confirm ten cancellations and ten nonempty finals. For each round compare `ready_ms` with total `elapsed_ms`. No round may count a pre-frame cancellation as a successful active cancellation.
 - **Drive all case IDs.** Run `python3 "$VERIFY/scripts/cases.py" dictation-and-hud` or select any ID above in the [case matrix](../cases.csv). Follow [fixture setup, evidence and teardown](../RUNBOOK.md) for **every** row of this feature, including failure paths.
 
 ## Gotchas
