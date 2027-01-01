@@ -32,15 +32,8 @@ export TRANSCRIBE_CMAKE_ARGS="-DTRANSCRIBE_USE_SYSTEM_BLAS=OFF"
 mkdir -p "$CHIMEIN_DATA_DIR" apps/macos/out
 cargo test --workspace --locked
 
-vad=apps/macos/out/silero.gguf
-digest=0d871a800c420fdd5d1b17a3aea4296d1c39608f0ff4a9295eb76457eb1c88e6
-if [[ ! -e "$vad" ]]; then
-  curl --fail --silent --show-error --retry 2 --output "$work/silero.gguf" \
-    https://raw.githubusercontent.com/cjpais/Handy/cbde284ecdd9c157a9fea81ee7459b4967f9d840/src-tauri/resources/models/silero-vad-v6.2-F32.gguf
-  echo "$digest  $work/silero.gguf" | shasum -a 256 -c -
-  cp "$work/silero.gguf" "$vad"
-fi
-echo "$digest  $vad" | shasum -a 256 -c -
+source scripts/macos-vad.sh
+prepare_vad "$work"
 ./apps/macos/package.sh
 (cd apps/macos && cargo test --locked --release -- --test-threads=1)
 
@@ -50,7 +43,7 @@ ditto -x -k "$work/$archive" "$work/unpacked"
 app="$work/unpacked/ChimeIn.app"
 helper="$app/Contents/Resources/ChimeIn Inline.app"
 release bundle "$app"
-echo "$digest  $app/Contents/Resources/silero.gguf" | shasum -a 256 -c -
+verify_vad "$app/Contents/Resources/silero.gguf"
 for item in "$helper" "$app"/Contents/Frameworks/*.dylib "$app"; do
   [[ -e "$item" ]] || continue
   codesign --verify --strict --deep "$item"

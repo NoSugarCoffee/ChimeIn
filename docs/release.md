@@ -81,6 +81,18 @@ git diff -- apps/macos CHANGELOG.md
 
 The [version job](../.github/workflows/release.yml) checks PRs and branch pushes against the base or previous tip, falling back to main on branch creation. It also runs fixture tests. Keep all four [CI jobs](../.github/workflows/ci.yml) green, including native checks with the disposable CI Keychain.
 
+## Download a CI test DMG
+
+Open the [CI run](https://github.com/NoSugarCoffee/ChimeIn/actions/workflows/ci.yml) and download the Apple Silicon test artifact under **Artifacts** within three days. The existing macOS app job packages successful release builds for owner-triggered, same-repository owner PRs to main and owner pushes to main on the dedicated runner. Opening, updating or reopening such a PR builds the GitHub test merge commit. After merge, use the new main push artifact. Manual CI dispatches and external PRs skip packaging. When the repository is public, the same owner events only verify the DMG on GitHub-hosted macOS. They upload no installation files.
+
+Both installer workflows check the event and current repository visibility before uploading. Before making the repository public, isolate self-hosted runners, stop in-flight uploads and review historical logs and artifacts. Existing artifacts remain accessible to signed-in readers until expiry or removal.
+
+Extract the artifact and run `shasum -a 256 -c SHA256SUMS` in its directory. Check the version, build and both the checkout and source SHAs in `BUILD.txt`. On an isolated Apple Silicon test Mac with macOS 14 or later, mount the DMG and drag ChimeIn to Applications. The app and Inline helper are ad-hoc signed. The DMG is unsigned and the build is unnotarized, so Gatekeeper may block launch. Keep it private and use it only for testing. The bundle includes a synthetic sample and pinned Silero VAD. Download a speech recognition model separately in the app.
+
+CI builds a read-only HFS+ filesystem, checks each file against the staging directory and verifies the compressed image. If the dedicated runner denies read-only mounting, CI compares the decompressed filesystem byte for byte and checks a copy of the staged app. The job logs a warning in this case.
+
+Always verify the downloaded image on a Mac. From a matching checkout, run `./scripts/ci-macos-dmg.sh verify /absolute/path/to/image.dmg`. It mounts the image read-only, checks the Applications link and validates a temporary copy of the app and helper without installing them.
+
 ## Rehearse without credentials
 
 Use a clean checkout at the proposed commit. Set `TAG` to the exact proposed tag and `SHA` to the reviewed 40-character commit ID. For the current checkout, obtain the ID with `git rev-parse HEAD`. The tag must still be absent and Unreleased must be empty.
@@ -93,7 +105,7 @@ The script runs locked workspace and macOS tests, reuses [package.sh](../apps/ma
 
 Each success prints a fresh `dist/<tag>-<sha>.<suffix>` directory with `ChimeIn-<tag>-macos-arm64-adhoc.zip`, `ReleaseNotes.md` and `SHA256SUMS`. Run `shasum -a 256 -c SHA256SUMS` there. The script reopens the ZIP and checks both bundle IDs, versions, arm64 executables, absence of /Users runtime search paths, Silero digest, and ad-hoc signatures for the app, helper and bundled dylibs. Notes include only the matching changelog section, build, SHA and platform. Review them for accuracy.
 
-For CI, run **macOS release checks** manually on **main** in NoSugarCoffee/ChimeIn with the proposed tag. The candidate job checks out the dispatch SHA and retains the rehearsal files as a workflow artifact for seven days. No branch push, PR or tag triggers that job. There is no publishing job.
+In the private repository, run **macOS release checks** manually on **main** in NoSugarCoffee/ChimeIn with the proposed tag. The candidate job checks out the dispatch SHA and retains the rehearsal files as a workflow artifact for seven days. No branch push, PR or tag triggers that job. There is no publishing job.
 
 ## Distribute only with owner approval
 
