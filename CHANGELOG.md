@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.6.0
+
+- feat(macos): copy final dictation when no editor is focused
+- feat(macos): put shortcuts first and keep practice in setup and help
+
 ## 0.5.1
 
 - fix(ios): use read-only app group access for keyboard candidates
