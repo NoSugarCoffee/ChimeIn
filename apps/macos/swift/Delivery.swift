@@ -319,9 +319,22 @@ private final class Delivery {
       result = target.insertOnce(text, unchanged: { !hot.changed }, claim: claim)
     }
     if !remote && target.route == .webText && result == .uncertain {
-      DispatchQueue.main.asyncAfter(deadline: .now() + 0.09) { [self] in
-        inform(target.readback(text) == .applied ? .entered : .uncertain)
+      // Chromium / Electron AX trees can lag 100-300 ms behind CGEvent delivery;
+      // poll readback read-only up to 3 times without ever re-writing.
+      func pollReadback(_ delays: [TimeInterval]) {
+        guard let next = delays.first else {
+          inform(.uncertain)
+          return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + next) { [self] in
+          if target.readback(text) == .applied {
+            inform(.entered)
+          } else {
+            pollReadback(Array(delays.dropFirst()))
+          }
+        }
       }
+      pollReadback([0.09, 0.13, 0.16])
       return
     }
     switch result {

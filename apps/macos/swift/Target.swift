@@ -31,10 +31,9 @@ private func writable(_ field: AXUIElement) -> Bool {
     == .success && can.boolValue
 }
 private func sensitive(_ field: AXUIElement) -> Bool {
-  guard attribute(field, kAXRoleAttribute) as? String != nil else { return true }
   let sub = attribute(field, kAXSubroleAttribute) as? String
-  return sub == kAXSecureTextFieldSubrole
-    || (attribute(field, "AXProtectedContent") as? Bool) == true
+  if sub == kAXSecureTextFieldSubrole { return true }
+  return (attribute(field, "AXProtectedContent") as? Bool) == true
 }
 private func same(_ object: CFTypeRef?, _ expected: AXUIElement) -> Bool {
   guard let object = element(object) else { return false }
@@ -70,17 +69,34 @@ struct InsertionSnapshot: Equatable {
     let n = text.utf16.count
     guard !text.isEmpty else { return false }
     if web && newCount != count + n {
+      // Case A: Virtual prompt with zero-width markers (e.g. Feishu / rich web composers)
       let local = offset - start
       let old = context as NSString
-      guard local > 0, old.character(at: local - 1) == 10, start + old.length == count,
+      if local > 0, old.character(at: local - 1) == 10, start + old.length == count,
         selection == NSRange(location: n, length: 0),
         newCount == n + count - offset
-      else { return false }
-      let end = old.substring(from: local)
-      guard end.hasPrefix("\u{200b}"), end.allSatisfy({ $0 == "\u{200b}" || $0 == "\n" }),
+      {
+        let end = old.substring(from: local)
+        if end.hasPrefix("\u{200b}"), end.allSatisfy({ $0 == "\u{200b}" || $0 == "\n" }),
+          let actual = read(NSRange(location: 0, length: newCount))
+        {
+          return actual.utf16.elementsEqual((text + end).utf16)
+        }
+      }
+      // Case B: Empty rich-text web composer exposing placeholder text in kAXValue
+      // (e.g. Orca / TipTap / ProseMirror: "Ask anything, @ or /" at offset 0 disappears on input)
+      if offset == 0, start == 0, selection == NSRange(location: n, length: 0),
+        newCount >= n, newCount <= n + 2,
+        !(count == n && context.utf16.elementsEqual(text.utf16)),
         let actual = read(NSRange(location: 0, length: newCount))
-      else { return false }
-      return actual.utf16.elementsEqual((text + end).utf16)
+      {
+        let nsActual = actual as NSString
+        let prefix = nsActual.substring(to: n)
+        let suffix = nsActual.substring(from: n)
+        return prefix.utf16.elementsEqual(text.utf16)
+          && suffix.allSatisfy({ $0 == "\u{200b}" || $0 == "\n" })
+      }
+      return false
     }
     guard newCount == count + n,
       selection == NSRange(location: offset + n, length: 0),
@@ -180,13 +196,13 @@ struct Destination {
   private let role: String
   private let web: Bool
 
-  static func blocked(requireFocus: Bool = true) -> Bool {
+  static func blocked(requireFocus: Bool = false) -> Bool {
     if IsSecureEventInputEnabled() { return true }
     guard AXIsProcessTrusted(), let front = NSWorkspace.shared.frontmostApplication else {
-      return true
+      return false
     }
     let app = AXUIElementCreateApplication(front.processIdentifier)
-    AXUIElementSetMessagingTimeout(app, 0.18)
+    AXUIElementSetMessagingTimeout(app, 0.35)
     if let field = element(attribute(app, kAXFocusedUIElementAttribute)) { return sensitive(field) }
     return requireFocus
   }
@@ -196,7 +212,7 @@ struct Destination {
       let front = NSWorkspace.shared.frontmostApplication, let inputID = inputSourceID()
     else { return nil }
     let a = AXUIElementCreateApplication(front.processIdentifier)
-    AXUIElementSetMessagingTimeout(a, 0.22)
+    AXUIElementSetMessagingTimeout(a, 0.35)
     guard let w = element(attribute(a, kAXFocusedWindowAttribute)),
       let f = element(attribute(a, kAXFocusedUIElementAttribute)), !sensitive(f),
       let role = attribute(f, kAXRoleAttribute) as? String,
@@ -231,7 +247,7 @@ struct Destination {
   private static func isWebEditor(_ field: AXUIElement) -> Bool {
     if attribute(field, "AXDOMIdentifier") != nil { return true }
     var node = field
-    for _ in 0..<16 {
+    for _ in 0..<32 {
       guard let parent = element(attribute(node, kAXParentAttribute)) else { break }
       let role = attribute(parent, kAXRoleAttribute) as? String
       if role == "AXWebArea" { return true }
