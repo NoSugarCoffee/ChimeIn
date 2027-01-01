@@ -38,7 +38,7 @@ The [acceptance register](mac-acceptance-register.csv) owns repetitions and cand
 
 ## 2. Settings across the full product
 
-See [Design System — macOS settings](../DESIGN.md#62-macos-settings). Voice Input is the home screen; Smart Organization, Dictionary, Models (unified Speech Models and Text Models), and Permissions & Privacy live in dedicated sidebar destinations. On Mac, the left rail keeps Voice Input, Smart Organization, Dictionary, Models and Permissions & Privacy available while the right pane switches cleanly without flicker. [First-use verification](../apps/macos/tests/first_dictation.py) covers all five destinations, settings round trips and an offline sample with a clean profile.
+See [Design System — macOS settings](../DESIGN.md#62-macos-settings). Voice Input is the home screen; Smart Organization, Dictionary, Models (unified Speech Models and Text Models), and Permissions & Privacy live in dedicated sidebar destinations. On Mac, the left rail keeps Voice Input, Smart Organization, Dictionary, Models and Permissions & Privacy available while the right pane switches cleanly without flicker. [First-use verification](../apps/macos/tests/first_dictation.py) covers five-destination navigation, an offline sample with a clean profile, and that navigation leaves preferences unchanged.
 
 **A small home screen with a clear route to every important choice.** The three everyday controls stay together. Other capabilities have an entry point when they are useful. A feature can be automatic, an action, an optional setting or a safety rule. Only a lasting preference needs a control.
 
