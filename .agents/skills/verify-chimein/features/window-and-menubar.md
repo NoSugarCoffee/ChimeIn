@@ -4,19 +4,20 @@ Window lifecycle ensures ChimeIn behaves like a resident macOS menu-bar voice in
 
 ## Sub-features
 
-- `window-milestone` shows one `Milestone 1.1` badge beside ChimeIn in Settings in both languages.
+- `window-milestone` shows one `Milestone 1.1` badge in the Settings footer in both languages.
 - `window-menubar-identity` displays `ChimeIn` (never `__ChimeInHost__`) in the macOS menu bar and shows the G-M3 B status icon in the system tint.
 - `window-language` switches the interface between Simplified Chinese, English and the system default immediately, preserving the active page, Practice editor and recording.
 - `window-close-hide-reopen` hides the main window on close press while keeping the process alive, and restores the rendered `ChimeIn` window cleanly from the menu bar without any blank white window.
 - `window-practice` opens the native AppKit Practice window for testing inline composition and dictation delivery locally.
 - `window-cross-app-and-inline` opens the Cross-App Setup modal and verifies the nested `ChimeIn Inline.app` IMK helper server initializes cleanly.
+- `window-navigation` opens each Settings tab directly and via secondary links.
 
 ## How to get to it (user POV)
 
 - Click the red close button on the `ChimeIn` main window to hide it to the menu bar.
 - Click the `ChimeIn` icon in the macOS menu bar and choose `Open ChimeIn Settings…` (or `Open Practice Window`).
 - Open the ChimeIn status item and choose `语言 / Language` → `简体中文`, `English` or `Follow System` / `跟随系统`.
-- Choose `Practice` or `Cross-App Setup` on the `Dictation` tab.
+- Choose `Practice` or `Cross-App Setup` on the `Dictation` tab. Navigate directly via the five tab buttons or the two routing cards. Use `← Back to Dictation` on Writing and Models.
 - Run `ChimeIn Inline.app/Contents/MacOS/ChimeInInline --verify-server` from a terminal.
 
 ## Driving it with verify-chimein & cua-driver
@@ -25,17 +26,19 @@ Preconditions:
 
 - `verify-chimein.sh doctor "$RUN_DIR"` reports `DOCTOR OK`.
 
-- **Check the Settings header.** In separate `CHIMEIN_LANG=en` and `CHIMEIN_LANG=zh-Hans` runs, capture the main window at 700 and 560 pt wide with `verify-chimein.sh capture "$RUN_DIR" "$WID" "$RUN_DIR/artifacts/window-and-menubar/header-$CHIMEIN_LANG-$WIDTH.png"`. Inspect each screenshot and AX tree for one readable `Milestone 1.1` badge beside ChimeIn and five unclipped navigation buttons. Compare `verify-chimein.sh cli "$RUN_DIR" --version` with the macOS package version. Only the CLI reports SemVer here.
+- **Check the Settings footer.** In separate `CHIMEIN_LANG=en` and `CHIMEIN_LANG=zh-Hans` runs, capture the main window at 700 and 560 pt wide with `verify-chimein.sh capture "$RUN_DIR" "$WID" "$RUN_DIR/artifacts/window-and-menubar/footer-$CHIMEIN_LANG-$WIDTH.png"`. Inspect each screenshot and AX tree for one readable `Milestone 1.1` badge in the footer and five unclipped navigation buttons. Compare `verify-chimein.sh cli "$RUN_DIR" --version` with the macOS package version. Only the CLI reports SemVer here.
 - **Verify menu bar identity.** Inspect `get_window_state` on the main window. The application menu bar item reads `AXMenuBarItem "ChimeIn"` (never `"__ChimeInHost__"`) and the status item `AXMenuBarItem [help="ChimeIn"]` is present. Capture the status item on light and dark menu bars. At 18 pt, check for an open C and three separate bars with the tallest in the middle, transparent margins, and no colored tile or clipping.
 - **Check the language menu.** Start with a fresh `CHIMEIN_LANG=en` run. Save `cp "$RUN_DIR/data/preferences.json" "$RUN_DIR/artifacts/before.json"`. Use `cua-driver call get_window_state "{\"pid\":$PID,\"window_id\":$WID,\"session\":\"$SESSION\",\"include_screenshot\":false}"` and fresh AX tokens for each action. Open the owned status item → `语言 / Language`. Require exactly one checkmark on `Follow System`, plus enabled `简体中文` and `English` items. Inspect AX names and checkmark values on each reopen.
 - **Switch while editing.** Enter `Lisa API 123` in Practice, select part of it and leave the window open. Select Privacy in Settings. Choose `简体中文`, reopen the menu and check `打开 ChimeIn 设置…`, `退出 ChimeIn`, `跟随系统` and the check on `简体中文`. Expect `隐私`, `重新检查`, the Chinese app Edit menu and `ChimeIn · 听写练习` without changing page, editor contents or selection. Choose `English` → `简体中文` twice. Check the same surfaces and translated AX labels in each language. Capture both windows via `verify-chimein.sh capture "$RUN_DIR" "$WID" "$RUN_DIR/artifacts/window-and-menubar/$STEP.png"` with fresh IDs. Inspect both languages for clipping at 700 × 620 and at a narrower width.
-- **Check active dictation.** Start Try Sample, change language during playback and capture the HUD with `verify-chimein.sh hud-capture "$RUN_DIR" "$RUN_DIR/artifacts/window-and-menubar/sample.png"`. Check that Stop remains available until completion, progress copy follows the language and recovery retains the original text. Never request microphone access for this check.
+- **Check active dictation.** Start Try Sample, change language during playback and capture the HUD with `verify-chimein.sh hud-capture "$RUN_DIR" "$RUN_DIR/artifacts/window-and-menubar/sample.png"`. Check that Cancel remains available until completion, progress copy follows the language and recovery retains the original text. Never request microphone access for this check.
 - **Verify persistence.** Leave Chinese selected. Close Settings, switch to English while hidden and reopen via `Open ChimeIn Settings…`. Confirm the same tab in English, then select Chinese again. Run `jq .ui_language "$RUN_DIR/data/preferences.json"` and expect `"zh-Hans"`. Compare `jq -S 'del(.ui_language)' "$RUN_DIR/data/preferences.json"` with the same command on `before.json`. Require identical model, microphone, shortcut, translation and privacy values. Quit only the owned app, verify its PID exited, then rerun `CHIMEIN_LANG=en verify-chimein.sh launch "$RUN_DIR"` and doctor without cleanup. Expect Chinese and its checkmark despite the English fallback. Select `跟随系统` and confirm English returns and the field disappears. Repeat with English saved and a Chinese fallback.
 - **Force a failed save.** With an idle disposable profile only, run `mkdir "$RUN_DIR/data/preferences.json.tmp"`, choose a different language and reopen the status menu. Require `Could not save language` or `无法保存语言设置`, unchanged JSON and the previous language and checkmark. Run `rmdir "$RUN_DIR/data/preferences.json.tmp"` and retry successfully. Run `./apps/macos/test-native.sh` for the isolated AppKit action and checkmark regression when a foreground menu would interfere with the user.
-- **Open and verify Practice window.** On the `Dictation` tab, click `AXButton (Practice)`. Run `cua-driver call list_windows "{\"pid\":$PID,\"session\":\"$SESSION\"}"` — a second window (`Practice` / `练习输入框`) appears under the same `$PID`. Capture its screenshot to `$RUN_DIR/artifacts/window-and-menubar/practice.png` and close the Practice window cleanly.
+- **Open and verify Practice window.** On the `Dictation` tab, click `AXButton (Practice)`. Run `cua-driver call list_windows "{\"pid\":$PID,\"session\":\"$SESSION\"}"` — a second window (`ChimeIn · Practice` / `ChimeIn · 听写练习`) appears under the same `$PID`. Capture its screenshot to `$RUN_DIR/artifacts/window-and-menubar/practice.png` and close the Practice window cleanly.
 - **Close main window and confirm process stays alive.** Click the main window's close button (`AXButton` close control) via `cua-driver`. Confirm `kill -0 "$PID"` still exits `0` (app stayed alive in the menu bar) and `list_windows` no longer shows the main window on screen.
-- **Reopen from menu bar and prove no white screen.** Click `AXMenuBarItem [help="ChimeIn"]` (or invoke `Open ChimeIn Settings…`), wait 0.5 s, and run `verify-chimein.sh doctor "$RUN_DIR"` + `verify-chimein.sh capture "$RUN_DIR" "$WID" "$RUN_DIR/artifacts/window-and-menubar/reopened.png"`. Visually inspect `reopened.png` to confirm the full Material 3 `ChimeIn` UI is rendered (zero blank white 700×620 host window).
+- **Reopen from menu bar and prove no white screen.** Click `AXMenuBarItem [help="ChimeIn"]`, verify the menu alone opens, then choose `Open ChimeIn Settings…`, wait 0.5 s, and run `verify-chimein.sh doctor "$RUN_DIR"` + `verify-chimein.sh capture "$RUN_DIR" "$WID" "$RUN_DIR/artifacts/window-and-menubar/reopened.png"`. Visually inspect `reopened.png` to confirm the full Material 3 `ChimeIn` UI is rendered (zero blank white 700×620 host window).
 - **Verify nested IMK helper.** Run `.agents/skills/verify-chimein/scripts/verify-chimein.sh verify-inline "$RUN_DIR"` and save stdout to `$RUN_DIR/artifacts/window-and-menubar/inline-server.log`. Exit code is `0` and stdout prints `ChimeInInline IMKServer initialized; ChimeInInputController loaded`.
+
+- **Drive all case IDs.** Run `python3 "$VERIFY/scripts/cases.py" window-and-menubar` or select any ID above in the [case matrix](../cases.csv). Follow [fixture setup, evidence and teardown](../RUNBOOK.md) for **every** row of this feature, including failure paths.
 
 ## Gotchas
 

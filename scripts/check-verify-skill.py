@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""CI structural check for .agents/skills/verify-chimein and docs/mac-acceptance-register.csv."""
+"""Validate the verification skill, executable case catalog and acceptance links."""
 
 import csv
 import os
@@ -51,7 +51,11 @@ def check_feature_map() -> None:
 
     readme_text = readme.read_text(encoding="utf-8")
     feature_files = sorted(p for p in features_dir.glob("*.md") if p.name != "README.md")
-    require(len(feature_files) >= 3, f"Expected at least 3 feature files, found {len(feature_files)}")
+    required = {
+        "dictation-and-hud.md", "models-and-catalog.md", "personal-dictionary.md",
+        "privacy-and-consent.md", "window-and-menubar.md", "writing-and-byok.md",
+    }
+    require(required <= {p.name for p in feature_files}, "Missing baseline feature chapter")
 
     linked = set(re.findall(r"\(\./([a-z0-9-]+\.md)\)", readme_text))
     actual = {p.name for p in feature_files}
@@ -78,6 +82,19 @@ def check_acceptance_register() -> None:
         with csv_path.open(encoding="utf-8", newline="") as fh:
             rows = list(csv.reader(fh))
         require(len(rows) > 100, f"Unexpectedly few rows in {csv_path}: {len(rows)}")
+        if not rows:
+            return
+        gates = [r[0] for r in rows[1:] if r]
+        require(len(gates) == len(set(gates)), "Duplicate acceptance ID")
+        require({f"M{i:02}" for i in range(1, 121)} <= set(gates), "Missing acceptance ID")
+        sys.dont_write_bytecode = True
+        sys.path.insert(0, str(SKILL_DIR / "scripts"))
+        from cases import load_cases
+        try:
+            features, _, cases = load_cases(SKILL_DIR, set(gates))
+            print(f"Catalog: {len(features)} sub-features, {len(cases)} cases (execution not assessed)")
+        except (ValueError, OSError, IndexError, csv.Error) as exc:
+            ERRORS.append(str(exc))
         header_len = len(rows[0])
         for idx, row in enumerate(rows[1:], start=2):
             require(len(row) == header_len, f"{csv_path}:{idx} has {len(row)} columns, expected {header_len}")
@@ -91,7 +108,7 @@ def main() -> int:
         for err in ERRORS:
             print(f"FAIL: {err}", file=sys.stderr)
         return 1
-    print("PASS: verify-chimein skill, 6-feature map, Claude symlink, and acceptance register")
+    print("PASS: verify-chimein structure and case references")
     return 0
 
 

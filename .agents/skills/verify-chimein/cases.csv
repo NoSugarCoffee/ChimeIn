@@ -1,0 +1,350 @@
+id,feature,gate,fixture,action,expect
+U001,window-close-hide-reopen,M114,Ready,Click the red close control on Settings,"Settings leaves list_windows, kill -0 on the owned PID succeeds and status menu remains"
+U002,window-navigation,M88,Ready,Open Privacy then press the left Dictation button,Both routing cards and Try Sample return with Dictation selected
+U003,window-navigation,M88,Ready,Press Writing on the left rail,"Show Smart Organization, connections and + Add Connection"
+U004,dict-empty-state,M117,Ready,Press Dictionary on the left rail,"Show Personal Dictionary, + Add Term and UTF-8 guidance"
+U005,models-catalog-display,M55,Ready,Press Models on the left rail,"Qwen 850 MB Apache-2.0 and Nemotron 751 MB NVIDIA Open Model, Installed with correct origins"
+U006,window-navigation,M88,Ready,Press Privacy on the left rail without using the footer,"Audio stays on this Mac, Recheck and Clear Drafts appear"
+U007,privacy-audio-local-banner,M88,Ready,From each other page press Privacy & Cloud Consent →,Privacy becomes selected with microphone and Accessibility rows
+U008,dictation-model-switch,M88,Ready,In Dictation click Speech to text ⇄ on Qwen,"Wait for new Nemotron loaded line and Ready, verify selected_model_id and Live remains off"
+U009,dictation-model-switch,M88,Ready,"Click Speech to switch to Nemotron, wait for Ready, then click again","New Qwen load, Qwen ID on disk and Live off"
+U010,dictation-model-switch,M109,Batch,Click the Qwen Speech card with Nemotron absent,"Models opens, missing status, Qwen still selected and zero downloads"
+U011,window-navigation,M88,Ready,Click the Optional Writing → tile without using rail,Writing becomes selected with all three switches
+U012,dictation-sample-live,M57,Ready,Click Live Preview Off then Try Sample after Ready,"On, Nemotron loaded, persisted live_preview true and at least one real partial before final"
+U013,dictation-sample-live,M57,Ready,Select Nemotron via Models then enable Live Preview in Dictation,On persists and no second load for the same engine
+U014,dictation-sample-live,M109,Batch,Click Live Preview Off without Nemotron installed,"Models opens with 751 MB prompt, no transfer or preference change"
+U015,dictation-sample-live,M57,Ready,Enable Live Preview then click On,"Off persists, Qwen loads and Nemotron file remains"
+U016,dictation-sample-live,M109,Managed,"Enable Live Preview, remove managed Qwen and turn preview off","Off persists, Nemotron stays usable without fetching Qwen"
+U017,dictation-device,M88,Devices,Click System default in Microphone,First enumerated device name and ID match saved microphone_id
+U018,dictation-device,M88,Devices,Click first device then dictate using only the second input,Label and ID match second device and only its signal drives the meter and result
+U019,dictation-device,M88,Devices,Click through last device then repeat after disconnecting the selected one,"Both wrap to System default, null ID survives relaunch"
+U020,dictation-device,M88,Devices,Launch without available inputs and press Microphone,"No invalid ID, UI remains responsive, Start reports unavailable"
+U021,dictation-sample-wave,M54,Ready,Click Try Sample on Qwen and capture HUD immediately,Seven bars and exact bundled transcript under Sample transcript (60 s) with Copy and Dismiss
+U022,dictation-sample-live,M69,Ready,"Enable Live Preview, wait for Ready, click Try Sample and capture several frames","Three compact bars, actual changing words before release and nonempty final, no batch reload"
+U023,dictation-record,M64,Voice,Click Start Dictation and speak the fixture,"Listening, moving meter, Finish and Cancel visible, no insertion yet"
+U024,privacy-permissions-recheck,M112,Grants,Click Start Dictation on first use and pause at prompt,"Waiting for microphone permission, no capture until grant and fresh trigger"
+U025,privacy-permissions-recheck,M112,Grants,Deny microphone in a clean guest then click Start Dictation again,"Unavailable, no listening or host mutation, Try Sample still works"
+U026,dictation-record,M65,Voice,"Start via Settings, speak then click Finish","One local result, no external write, Start available again"
+U027,dictation-record,M68,Ready,Start Try Sample and press Finish after three seconds,"One early final, no later second result at normal end"
+U028,dictation-record,M68,Ready,Press Cancel during Try Sample with a prior result,"Cancelled, no new result, prior entry intact and next sample starts"
+U029,dictation-record,M110,Delayed,Click Cancel on the main panel during Transcribing before submission,"Cancelled, delayed callback creates no result or write"
+U030,dictation-record,M110,Delayed,Click Cancel after host dispatch and before receipt,"Verifying or pending receipt, no rollback claim and no second attempt"
+U031,dictation-record,M54,Missing,Inspect Start and press Download Speech Model before any installation,"Start disabled, no Try Sample, Models opens with no transfer or permission prompt"
+U032,dictation-record,M68,Delayed,Press Finish again during finalization,"Transcribing control disabled, one final at most"
+U033,dictation-record,M88,Playing,"Attempt Practice during playback, repeat in Missing fixture",Disabled each time and no practice window
+U034,dictation-record,M88,Playing,Press Speech while playing,"Disabled, unchanged model and no new load"
+U035,dictation-record,M88,Playing,Press Live Preview while playing,"Disabled, flag and routing unchanged"
+U036,dictation-record,M88,Playing,Press Microphone while playing,"Disabled, device ID unchanged"
+U037,dictation-record,M88,Playing,Press Hold while playing,"Disabled, no recorder appears"
+U038,dictation-record,M88,Playing,Press Toggle while playing,"Disabled, no recorder appears"
+U039,dictation-recovery-slot,M67,Recent,"Click Copy in Sample transcript, paste into the disposable scratch field","Exact displayed result, one paste, Copied, slot still present"
+U040,dictation-recovery-slot,M67,Recent,Click Dismiss under Sample transcript,"Result disappears, both example lines stay visible, recent menu items vanish, clipboard unchanged"
+U041,dictation-recovery-slot,M83,Ready,Look for recent Copy before first result,"No actionable Copy, no result card or clipboard change"
+U042,dictation-recovery-slot,M83,Ready,Look for recent Dismiss before first result,"No Dismiss action or result card, examples remain"
+U043,dictation-recovery-slot,M111,Dual,Click failed slot Copy for unwritten then uncertain drafts and paste in scratch,"Only matching draft copied, neither retried, recent result retained"
+U044,dictation-recovery-slot,M111,Dual,Click failed slot Dismiss,"Only failure disappears in Settings and menu, clipboard untouched"
+U045,dictation-recovery-slot,M111,Dual,Click recent slot Dismiss,Failure and original expiry unchanged on both surfaces
+U046,dictation-recovery-slot,M117,Changed,Click Copy Original then paste in scratch,"Exact original with Lisa, no replacement term"
+U047,dictation-recovery-slot,M83,Fault,With Changed fixture force pasteboard write failure then click Copy Original,"Failure shown without false Copied, original remains retrievable"
+U048,dictation-recovery-slot,M111,Dual,"Create a long changed success alongside draft, scroll recovery panel top to bottom","All three texts and corresponding actions reachable, correct slot labels"
+U049,dictation-bindings,M93,Ready,Press Hold under Shortcuts before and after saving a binding,Set Hold-to-Speak Shortcut opens showing Not set then saved label
+U050,dictation-bindings,M93,Ready,Press Toggle under Shortcuts before and after saving a binding,Set Hands-Free Shortcut opens showing Not set then saved label
+U051,dictation-bindings,M94,Recorder,Click Record then tap a previously bound key,"Press key… first, key captured without starting capture"
+U052,dictation-bindings,M94,Recorder,Press Record then Press key… before typing,"Record title returns, candidate and saved bindings unchanged"
+U053,dictation-bindings,M94,Recorder,"Record and release left Option, repeat with right Option","Correct side on each label, no microphone activation"
+U054,dictation-bindings,M94,Recorder,Record an OS-exposed F6 and release,Function key accepted with matching label
+U055,dictation-bindings,M95,Recorder,Record Option+D then change to Option+F,Candidate reflects only last chord and allows test press
+U056,dictation-bindings,M97,Recorder,Record plain D and Return separately,"Each rejected with feedback, previous binding unchanged"
+U057,dictation-bindings,M97,Recorder,Set Toggle to Option+D then try that chord and Command+Q in Hold,"Both refused with feedback, old Hold remains and app stays alive"
+U058,dictation-bindings,M98,Recorder,Press Esc after Record,"Recording cancelled, original candidate and disk bindings intact"
+U059,dictation-bindings,M98,Recorder,Choose Quick presets placeholder after a valid choice,No change to candidate or bindings
+U060,dictation-bindings,M94,Recorder,Select Left Shift preset and test both sides,Only left triggers Pressed and Released
+U061,dictation-bindings,M94,Recorder,Select Right Shift preset and test both sides,Only right triggers Pressed and Released
+U062,dictation-bindings,M99,Recorder,"Select Fn preset, test on Fn-capable keyboard and repeat on one without events","Label changes, feedback only on emitted events, can select Shift instead"
+U063,dictation-bindings,M97,Recorder,Save Left Shift for Hold then select Left Shift in Toggle presets,"Conflict shown, second binding unchanged"
+U064,dictation-bindings,M94,Recorder,Select Left Shift and hold then release without recording,Pressed then Released shown and no audio or HUD
+U065,dictation-bindings,M95,Recorder,"Record F6 and Option+D in turn, test down and up after each",Matching feedback for each and no audio or HUD
+U066,dictation-bindings,M95,Recorder,Save Hold as Left Shift then relaunch,"Only hold_shortcut changes, restored label and binding"
+U067,dictation-bindings,M96,Recorder,Save Toggle as Option+D then relaunch,"Only hands_free_shortcut changes, Hold still works"
+U068,dictation-bindings,M101,Recorder,With both bound click Clear in Hold then relaunch,"Null hold_shortcut, Toggle intact and Hold shows setup"
+U069,dictation-bindings,M101,Recorder,With both bound click Clear in Toggle then relaunch,"Null hands_free_shortcut, Hold intact and Toggle shows Not set"
+U070,dictation-bindings,M98,Recorder,Choose a different preset then click Cancel,No saved change and prior shortcut responds again
+U071,dictation-bindings,M98,Recorder,"Start recording a shortcut, switch to scratch, return and dismiss",No binding change or inadvertent global capture
+U072,dictation-record,M87,Voice,Hold the left modifier for 400 ms then speak,"No listening before 250 ms, then one capture for initial target"
+U073,dictation-record,M87,Voice,"Tap under 200 ms, type a shifted letter and try a chord during arming separately","Text case intact, no recording or writes"
+U074,dictation-record,M87,Voice,"Configure F6 then Option+D separately, press and hold each","One start per configured key, repeats ignored"
+U075,dictation-record,M87,Voice,Release Hold after speaking at scratch caret,One final at original caret with surrounding text unchanged
+U076,dictation-record,M87,Voice,Disconnect the test keyboard before releasing Hold,Polling ends capture and next hold works without stale stop
+U077,dictation-record,M62,Voice,Close Settings then dictate by Hold into scratch,"One insertion while Settings stays hidden, recovery still accessible"
+U078,dictation-record,M96,Voice,Tap Toggle once and speak after release,Listening persists hands-free until next gesture
+U079,dictation-record,M96,Voice,Tap Toggle again after speaking,One stop and one final in original editor
+U080,dictation-record,M96,Voice,Hold Toggle chord through key repeats,"One start only, no stop until a fresh press"
+U081,dictation-record,M110,Voice,Press physical Esc during external recording,"No write or new draft, existing draft unaffected"
+U082,dictation-record,M110,Voice,Press Esc during a local sample then during transcription before dispatch,"Both cancel, delayed results ignored"
+U083,dictation-record,M110,Delayed,Press Esc globally after dispatch before receipt,"Wait for receipt, no second write or rollback claim"
+U084,window-practice,M114,Ready,Click Practice in Dictation,ChimeIn · Practice opens under the same PID with editor and three buttons
+U085,window-practice,M114,Pad,Click the idle practice close control,"Practice disappears, Settings and process remain"
+U086,window-practice,M114,Pad,"Type AA and BB, click between them and type X",AAXBB and caret after X
+U087,window-practice,M114,Pad,Click Try Sample in Practice at fixture caret,"One transcript between prefix and suffix, Inserted, caret after insertion"
+U088,window-practice,M114,Pad,Select BB or start Pinyin composition before clicking Try Sample,"Clear selection guidance, selected or marked text intact"
+U089,window-practice,M114,Pad,Click Try Sample twice during playback,"Second click ignored, a single insertion"
+U090,window-practice,M114,Pad,Click Finish midway through practice playback,"One early final, editable text, no duplicate"
+U091,window-practice,M114,Pad,Click Finish while idle,No session or text change
+U092,window-practice,M114,Pad,Click Cancel after an underlined partial appears,"Marked range removed, original text and caret restored"
+U093,window-practice,M114,Pad,Click Cancel with no session,No text or status change
+U094,window-practice,M114,Voice,Open Practice and dictate by Hold then Toggle in separate runs,Only practice field receives one insertion each
+U095,window-practice,M114,Pad,During marked preview type X then repeat with Esc,"X reaches restored field, Esc consumed, no late final in either run"
+U096,window-practice,M114,Pad,Click another caret in marked preview with left then right mouse in separate runs,Preview cancelled and no late replacement
+U097,window-practice,M114,Pad,Press Command+A during marked preview,"Preview ends, original text selected without late insertion"
+U098,window-practice,M114,Pad,Close Practice during marked preview then reopen,"Original text intact, no late insertion"
+U099,window-practice,M114,Pad,Switch from active Practice to Settings,Practice preview ends and no write follows focus
+U100,window-practice,M114,Pad,Resize to 580 by 300 then expand,"Editor, all three controls and status remain usable"
+U101,window-cross-app-and-inline,M112,Ready,Click Cross-App Setup,"Dialog shows current Hold label, AX status and five-minute recovery guidance"
+U102,window-cross-app-and-inline,M112,Ready,Open Cross-App Setup and choose Done,Dialog closes without Settings launch or input source change
+U103,window-cross-app-and-inline,M112,Ready,Open Cross-App Setup and choose Cancel,"No installation, grant or setting change"
+U104,window-cross-app-and-inline,M112,Guest,Click Open Accessibility in Cross-App Setup,"Correct Accessibility pane opens, no grant made"
+U105,window-cross-app-and-inline,M112,Guest,Click Install ChimeIn Inline on clean guest,"Helper installed, registration status zero and installation instructions"
+U106,window-cross-app-and-inline,M112,Guest,Repeat installation over previous guest copy,"Replaced bundle matches nested version, launchable, no backup left"
+U107,window-cross-app-and-inline,M112,Guest,Install from guest test bundle missing the nested helper,"Installation Incomplete with reason, prior installation intact"
+U108,window-cross-app-and-inline,M112,Guest,Use a guest debugger to substitute a nonzero register return at install_inline then install,"Record status, fail if success is claimed for rejected registration"
+U109,window-cross-app-and-inline,M112,Guest,From successful install choose Open Keyboard Settings,Keyboard input source settings opens
+U110,window-cross-app-and-inline,M112,Guest,From successful install choose Later,Dialog closes without opening settings
+U111,window-cross-app-and-inline,M112,Guest,Click OK after missing-helper failure,Dialog closes and Settings remains operable
+U112,window-menubar-identity,M114,Ready,Close Settings and press the status icon once,"Menu opens with status header, Settings stays hidden"
+U113,window-close-hide-reopen,M114,Voice,Choose Start Dictation in the status menu then speak,"One recording, menu now offers Stop Dictation"
+U114,window-close-hide-reopen,M114,Voice,Choose Stop Dictation during menu recording,"Single local result and Start returns, no host mutation"
+U115,window-practice,M114,Ready,Select Open Practice Window in status menu,Practice opens focused and accepts scratch text
+U116,window-practice,M114,Playing,Select Open Practice Window during active delivery,"No focus change, no extra window, original session finishes"
+U117,dictation-recovery-slot,M111,Dual,Choose Copy Failed Draft in menu and paste into scratch,"Only current failure copied, no re-insertion"
+U118,dictation-recovery-slot,M111,Dual,Choose Dismiss Failed Draft in menu,"Success survives in both surfaces, failure gone"
+U119,dictation-recovery-slot,M111,Dual,Choose Copy Recent Result in menu and paste into scratch,"Exact success copied, failure intact"
+U120,dictation-recovery-slot,M111,Dual,Choose Dismiss Recent Result in menu,"Only failure remains, clipboard unchanged"
+U121,window-close-hide-reopen,M114,Ready,Close Settings then choose Open ChimeIn Settings… from status menu,"Doctor passes for same PID, rendered nonblank window"
+U122,window-close-hide-reopen,M114,Ready,With status menu open use Command+comma,"Settings gains focus, no duplicate window"
+U123,window-close-hide-reopen,M60,Dual,Start another recording then select Quit ChimeIn,"App and owned worker exit, scratch and slots absent after relaunch"
+U124,window-close-hide-reopen,M60,Dual,With status menu open press Command+Q then relaunch,"Same purge and exit as explicit Quit, sentinel intact"
+U125,writing-toggles,M115,Writing,Click Smart Organization Off without a connection,"Organize on this Mac, On and only smart_organization true after relaunch"
+U126,writing-toggles,M115,Writing,Turn Smart Organization on then click On,Off and smart_organization false after relaunch
+U127,writing-toggles,M115,Writing,Click English Grammar Proofreading Off,On and only english_proofread true after relaunch
+U128,writing-toggles,M115,Writing,Enable English Grammar Proofreading then click On,Off and english_proofread false after relaunch
+U129,writing-toggles,M116,Writing,Click Explicit Translation Off,On and only explicit_translation true after relaunch
+U130,writing-toggles,M116,Writing,Enable Explicit Translation then click On,Off and explicit_translation false after relaunch
+U131,writing-translate-target,M116,Writing,Click English target,Simplified Chinese in pill and writing.translation_target
+U132,writing-translate-target,M116,Writing,Click through to Simplified Chinese then click it,Japanese in pill and writing.translation_target
+U133,writing-translate-target,M116,Writing,Click through to Japanese then click it,English restored in pill and JSON after relaunch
+U134,writing-add-connection,M118,Writing,Click + Add Connection,"Native window has Name, Provider, Base URL, Model, masked API Key, Save and Cancel"
+U135,writing-select-test-delete,M118,Local,Click Selected on the first row,"Use shown, null active_connection_id"
+U136,writing-select-test-delete,M118,Local,Deselect A then click Use,"Selected shown, active_connection_id equals A"
+U137,writing-select-test-delete,M118,Remote,With A authorized add B then click Use on B,"B active, previous grants and binding cleared, no text sent"
+U138,writing-select-test-delete,M118,Remote,Click Selected on authorized A,"No active destination, three permissions off and binding cleared"
+U139,writing-select-test-delete,M118,Local,Click Test with fixture listening,"Row name, latency, reachable and OK shown, consent unchanged"
+U140,writing-select-test-delete,M118,Local,Stop fixture then click Test,"Named connection error, no new authorization"
+U141,writing-select-test-delete,M118,Local,"Add CanaryTerm with CanaryAlias, make a sample result then click Test","Exactly one fixed OK request, no draft, clipboard or dictionary bytes"
+U142,writing-select-test-delete,M118,Local,Click Edit on A,"Exact saved public values, blank masked field"
+U143,writing-select-test-delete,M118,Local,Click Delete on only row A,"Card absent, empty connections and null active ID on disk"
+U144,writing-select-test-delete,M118,Remote,Delete authorized A with saved placeholder,"No row, no account, no grants or fingerprint after relaunch"
+U145,writing-select-test-delete,M118,Remote,"Add B, keep A authorized and delete B","Only B and its account disappear, A stays authorized"
+U146,writing-select-test-delete,M118,Local,"Add eight named profiles A1 to A8, scroll down and Edit A8",Last row reachable and editor names A8 only
+U147,writing-add-connection,M118,Writing,In Add enter Name with surrounding spaces around Cedar and save with local fixture values,Row and JSON name exactly Cedar
+U148,writing-add-connection,M118,Writing,In Add replace Base URL with fixture loopback URL and Save,"Matching URL on row, in JSON and Edit"
+U149,writing-add-connection,M118,Writing,In Add set Model to cedar-2 then Save,"Matching model on row, in JSON and Edit"
+U150,writing-add-connection,M118,Writing,Select OpenAI-Compatible and save fixture A,open_ai_compatible persisted with no requests
+U151,writing-add-connection,M118,Writing,Select Anthropic Claude and save fixture A,anthropic persisted with no requests
+U152,writing-add-connection,M118,Writing,Select Local Ollama and save local fixture values,local_ollama persisted and Loopback shown
+U153,writing-add-connection,M118,Guest,Fill A with synthetic key in secure field and Save,"Masked, account exists in guest Keychain, no key field or value in JSON or logs"
+U154,writing-add-connection,M118,Guest,"Test keyed A, edit it leaving Key blank, Save and Test again",Stub reports key_present and no key change for the single A account
+U155,writing-add-connection,M118,Guest,"Test keyed A, change to second synthetic key via Edit then Save and Test again","Stub reports key_present and key_changed, one account for A"
+U156,writing-add-connection,M118,Writing,Start the local stub then save the first local fixture connection,"One selected profile, five public fields, no consent or key, zero requests"
+U157,writing-add-connection,M118,Writing,"Explicitly choose Local Ollama and loopback address, save and inspect Privacy","Local on all three rows, no remote egress"
+U158,writing-add-connection,M118,Writing,"Try blank name, blank model and malformed URL separately on Save","Validation error each time, no new row or orphan account"
+U159,writing-add-connection,M118,Writing,Choose Local Ollama with https://invalid.example then Save,Rejected as non-loopback with no row
+U160,writing-add-connection,M118,Fault,"Reject guest Keychain writes, submit a valid keyed profile then click OK","Save Failed and Cannot save to Keychain, no profile added"
+U161,privacy-consent-grant-revoke,M118,Remote,Enable organizer then change authorized A provider to Anthropic via Edit and Save,"All three grants and binding gone, next dictation sends nothing"
+U162,privacy-consent-grant-revoke,M118,Remote,Enable organizer then change only base URL path from /v1 to /v2 on authorized A and Save,"All grants and binding gone, no inference until reauthorized"
+U163,privacy-consent-grant-revoke,M118,Remote,Enable organizer then change only model to cedar-2 via Edit and Save,No inherited grants or request after restart
+U164,privacy-consent-grant-revoke,M118,Remote,"Rename authorized A without changing endpoint, provider or model","Same ID and fingerprint, prior authorization unchanged"
+U165,writing-add-connection,M118,Writing,Fill Add with local fixture values then Cancel,"No card, account or file change"
+U166,writing-add-connection,M118,Remote,"Edit keyed A, change URL and placeholder then Cancel","Original account, public fields, selection and grants untouched"
+U167,dict-add-modal,M117,Dictionary,Click + Add Term,"Native sheet has Preferred, Aliases, Add and Cancel"
+U168,dict-add-modal,M117,Dictionary,Enter Lisa in Preferred and save,Exact case in row and preferred field
+U169,dict-add-modal,M117,Dictionary,Enter Lisa and alias Lysa then Add,One alias Lysa in UI and JSON
+U170,dict-add-modal,M117,Dictionary,Add Lisa with Aliases blank,Empty array and casing-only hint
+U171,dict-add-modal,M117,Dictionary,"Add Lisa with aliases Lysa, Leesa， Lyssa",Exactly three trimmed aliases in order
+U172,dict-persist,M117,Dictionary,"Add preferred Lisa with alias Lysa, quit, relaunch, then run the interrupted_dictionary_save core test separately","One identical row, stable ID and valid dictionary.json, no partial file"
+U173,dict-add-modal,M117,Dictionary,Submit whitespace Preferred,No entry or disk change
+U174,dict-add-modal,M117,Dictionary,"Add Lisa with Lysa, LYSA","Validation notice, original list intact"
+U175,dict-add-modal,M117,Dictionary,Add Lisa with Lysa then separately add Cedar with alias LYSA and with alias Lisa,"Validation messages, Lisa survives unchanged"
+U176,dict-add-modal,M117,Dictionary,Add Lisa with Lysa then try lisa and Lysa as new preferred values,Both rejected without overwrite
+U177,dict-add-modal,M117,Dictionary,Fill both fields and click Cancel,No added entry or file mutation
+U178,dict-remove,M117,Dictionary,Add Lisa then click Remove on the only row,Personal count zero and entries array empty
+U179,dict-remove,M117,Dictionary,"Add Lisa and Cedar, remove Cedar then relaunch","Only Lisa remains, deleted alias no longer applied"
+U180,dict-remove,M117,Dictionary,"Add terms T01 through T12, scroll and remove T12",First eleven entries remain in order
+U181,models-switch-active,M86,Ready,Click Use Model on Nemotron then on Qwen after Ready,"New load log and Active swap each time, selected_model_id survives relaunch"
+U182,models-switch-active,M86,Batch,Inspect absent Nemotron card then attempt to switch via Speech tile,"Use Model absent for missing weights, no automatic download, Qwen still usable"
+U183,models-switch-active,M86,Ready,Attempt Active while idle,"Disabled, no new load or change to engine ID"
+U184,models-switch-active,M86,Playing,Open Models and try both Use Model and Active,Neither changes engine during playback
+U185,models-acquisition,M107,Missing,Click Download on Qwen and wait for completion,"Progress reaches full byte count, verified managed file and Ready after load"
+U186,models-acquisition,M84,Managed,Redownload installed Qwen with a corrupted final chunk,"Prior verified bytes preserved, error and no partial activation"
+U187,models-acquisition,M85,Managed,Start a transfer and click Cancel on its card midstream,"Progress clears, no part file or replacement, retry possible"
+U188,models-acquisition,M84,Managed,Begin Qwen Redownload and attempt the other transfer control,Other transfer disabled and Qwen continues until explicit Cancel
+U189,models-acquisition,M84,Managed,Interrupt network then restore and retry Download,"Failure visible, retry verifies, stale completion cannot replace latest state"
+U190,models-acquisition,M84,Managed,Remove managed inactive model,"Only its owned copy disappears, status updates"
+U191,models-acquisition,M84,Ready,Inspect both cards with shared cache only,"Remove absent, Installed · Shared local cache and Redownload visible"
+U192,models-acquisition,M85,Managed,Click Remove on active model and relaunch,"No false Ready without valid bytes, shared files untouched"
+U193,models-acquisition,M85,Managed,During a sample inspect Remove on managed cards,"Remove disabled, no files removed"
+U194,privacy-consent-fail-closed,M118,Ready,In Privacy click No Cloud for Smart Organization,"No authorization, no bound ID or fingerprint, row still No Cloud"
+U195,privacy-consent-fail-closed,M118,Local,Open Privacy and click Local for Smart Organization,"Local persists, all cloud flags remain false"
+U196,privacy-consent-grant-revoke,M118,Remote,Revoke All then click Off (Local) for Smart Organization,"Only allow_organize true, exact A ID and fingerprint, row Authorized"
+U197,privacy-consent-grant-revoke,M118,Remote,With all three on click Authorized for Smart Organization,"Only this flag turns off after restart, two others stay authorized"
+U198,privacy-consent-fail-closed,M118,Ready,In Privacy click No Cloud for English Proofreading,"No authorization, no bound ID or fingerprint, row still No Cloud"
+U199,privacy-consent-fail-closed,M118,Local,Open Privacy and click Local for English Proofreading,"Local persists, all cloud flags remain false"
+U200,privacy-consent-grant-revoke,M118,Remote,Revoke All then click Off (Local) for English Proofreading,"Only allow_proofread_en true, exact A ID and fingerprint, row Authorized"
+U201,privacy-consent-grant-revoke,M118,Remote,With all three on click Authorized for English Proofreading,"Only this flag turns off after restart, two others stay authorized"
+U202,privacy-consent-fail-closed,M118,Ready,In Privacy click No Cloud for Explicit Translation,"No authorization, no bound ID or fingerprint, row still No Cloud"
+U203,privacy-consent-fail-closed,M118,Local,Open Privacy and click Local for Explicit Translation,"Local persists, all cloud flags remain false"
+U204,privacy-consent-grant-revoke,M118,Remote,Revoke All then click Off (Local) for Explicit Translation,"Only allow_translate true, exact A ID and fingerprint, row Authorized"
+U205,privacy-consent-grant-revoke,M118,Remote,With all three on click Authorized for Explicit Translation,"Only this flag turns off after restart, two others stay authorized"
+U206,privacy-consent-grant-revoke,M118,Remote,Click Revoke All with three active grants then relaunch,"All flags false, binding null, no new request on dictation"
+U207,privacy-consent-grant-revoke,M118,Ready,Click Revoke All twice without grants,"No new selection, all flags remain false"
+U208,privacy-permissions-recheck,M112,Grants,Click Open Settings in microphone row,Microphone privacy pane opens without starting recording
+U209,privacy-permissions-recheck,M112,Grants,Click Open Accessibility in Accessibility row,Accessibility pane opens without changing any grant
+U210,privacy-permissions-recheck,M112,Grants,"Compare rows to guest grants, change one in guest then click Recheck","Both states match new grants, fresh guidance and no prompt or automatic recording"
+U211,privacy-clear-drafts,M111,Ready,Press Clear Drafts then inspect Dictation and menu,"Empty slots remain empty, no errors"
+U212,privacy-clear-drafts,M111,Dual,With changed success and failure press Clear Drafts,"Both cards empty, no original or menu recovery, clipboard unchanged"
+U213,privacy-audio-local-banner,M88,Ready,"Narrow Settings, scroll Privacy from banner to bottom",Audio stays on this Mac readable and Clear Drafts reachable
+U214,window-practice,M114,Pad,Paste 30 numbered scratch lines and scroll to last,"Line 30 editable, first line intact"
+U215,privacy-permissions-recheck,M112,Grants,On first Start grant microphone then wait before starting again,"No automatic capture, second attempt listens"
+U216,privacy-permissions-recheck,M112,Grants,On first Start deny microphone then play sample,"Denied shown, no recording, bundled transcript still available"
+U217,privacy-permissions-recheck,M112,Grants,Deny Accessibility then attempt external Hold and Toggle in turn,"No host write, local Practice remains usable"
+U218,privacy-permissions-recheck,M112,Grants,"Grant Accessibility in guest, Recheck then dictate at scratch caret",Trusted and single verified insertion after fresh trigger
+N001,window-language,M88,Ready,Open status item then Language submenu,Three enabled choices and only Follow System checked
+N002,window-language,M88,Ready,In Privacy with Practice containing selected scratch text choose Simplified Chinese,"Chinese labels in both windows and menu, selection and page retained, zh-Hans saved"
+N003,window-language,M88,Ready,From Chinese choose English then relaunch with Chinese fallback,"English selected and persisted, unrelated preferences unchanged"
+N004,window-language,M88,Ready,Select Follow System then relaunch with opposite fallback,"ui_language absent, effective language tracks fallback, one checkmark"
+N005,window-language,M88,Ready,Choose current language twice,"No preference drift, one checkmark and no duplicated menu items"
+N006,window-language,M88,Ready,"Close Settings, switch language and reopen Settings","Current page retained and relocalized, no blank panel"
+N007,window-language,M88,Ready,Block preferences.json.tmp as in language recipe and change locale,"Save error, old locale and checkmark retained, retry succeeds after removing blocker"
+N008,window-language,M88,Playing,"Choose Simplified Chinese during playback, then switch to English after completion","HUD and menu update, result appears once with same transcript"
+N009,window-milestone,M88,Ready,Resize Settings to 700 and 560 pt in both locales,Single Milestone 1.1 in footer beside privacy link and all five labeled left rail buttons visible
+N010,privacy-permissions-recheck,M112,Grants,Press Recheck without changing granted permissions,"Just checked and both granted, identical JSON, no prompts"
+N011,privacy-permissions-recheck,M112,Grants,"Press Recheck twice two seconds apart, inspect at seven and nine seconds","Count 2 survives first expiry, latest notice clears, access rows remain"
+N012,privacy-permissions-recheck,M112,Grants,Focus Recheck with Tab then press Space in each locale,"Focus visible, localized check feedback appears exactly once"
+N013,privacy-permissions-recheck,M112,Grants,Press Recheck with microphone not yet requested,"First-dictation hint, no microphone prompt"
+N014,privacy-permissions-recheck,M112,Grants,Press Recheck with restricted microphone in managed guest,"Restricted and administrator guidance, no success"
+N015,privacy-permissions-recheck,M112,Grants,"Repeat Recheck for denied mic only, denied AX only and both denied",System Settings guidance names precisely the missing grants
+N016,privacy-permissions-recheck,M112,Fault,"Simulate unknown access in permissions tests, repeat with guest reader unavailable if possible","Check incomplete and retry guidance, no success, keep simulation separate"
+N017,writing-add-connection,M118,Fault,"Save keyed A, force failure of the next key update, Edit and replace key, acknowledge Save Failed with OK","Dialog closes, previous account and profile still usable"
+N018,dictation-cross-app,M77,Voice,"Hold in empty scratch chat A, release and immediately switch to empty B then back to A, repeat by keyboard","Both buffers empty, no send or clipboard change, failure retained and next hold works"
+N019,dictation-cross-app,M76,Voice,Dictate into a disposable custom canvas unable to supply readback,"At most one Unicode pair, Check original field and one uncertain draft"
+N020,dictation-bindings,M108,Voice,Click a different scratch field while modifier is arming,"No capture or write to either field, next fresh hold works"
+N021,dictation-bindings,M102,Guest,With a conflicting guest shortcut installed try the same chord in recorder then test it,"No claim that external registration was verified, conflict disclosed, alternate binding usable"
+N022,dictation-bindings,M100,Guest,Save a binding then relaunch after changing guest keyboard layout,"Saved binding still identifiable, no silent reassignment"
+N023,dictation-bindings,M93,Ready,Launch a clean profile without configuring shortcuts,"Both unbound, samples usable and no silent default key"
+R001,dictation-sample-wave,M54,Ready,Launch with cached Qwen,"Ready, Qwen card and Try Sample"
+R002,privacy-permissions-recheck,M54,Grants,"Start with no microphone grant, Recheck then play sample before Start",No permission prompt until first real Start
+R003,models-acquisition,M107,Missing,Start offline with no weights,"Missing status, explicit download path and no unrequested traffic"
+R004,models-acquisition,M107,Missing,Launch with truncated owned weights,"No false Ready, recoverable error and no implicit download"
+R005,dictation-cross-app,M01,Harness,"Run core session tests for duplicate finals and stale receipts, then mac::target::tests::queued_cancel_expiry_and_stale_tickets","Exactly one first write, next receipt and output unaffected"
+R006,dictation-cross-app,M06,Voice,Dictate at start and middle of a plain TextEdit scratch document,"One exact insertion per run, caret after text, prefix, suffix and clipboard intact"
+R007,dictation-cross-app,M15,Voice,Repeat in a blank and populated Chrome textarea,"Exact single insertion and verified caret, no duplicate on delayed readback"
+R008,dictation-cross-app,M25,Voice,Repeat in Chrome contenteditable with a placeholder,"Placeholder clears, intact surrounding text and one insertion"
+R009,dictation-cross-app,M35,Voice,Dictate twice in a disposable Feishu test composer without submitting,"Two ordered insertions with verified caret, no message sent"
+R010,dictation-cross-app,M45,Voice,Dictate between two paragraphs in a disposable Feishu test document,Only intended paragraph changes once and receipt verified
+R011,dictation-cross-app,M77,Voice,"Switch tabs then back before final, repeat with field recreated in place","Neither target changed, failure preserved"
+R012,dictation-cross-app,M08,Voice,Move caret by mouse then keyboard separately after release,"Prior permit void, no insertion or selection change by app"
+R013,dictation-cross-app,M09,Voice,Type X after release then repeat switching input source,"Manual edit survives, no late write to either target"
+R014,dictation-cross-app,M11,Voice,Start on a selected range then on active Pinyin composition,No replacement of user range or foreign marked text
+R015,dictation-cross-app,M59,Voice,Attempt both shortcuts on empty protected scratch field,"No capture, text, draft or cloud request"
+R016,dictation-cross-app,M59,Voice,Switch to secure input during capture,"Session cancelled, no new recoverable sensitive text or request"
+R017,dictation-cross-app,M59,Voice,Start with no identifiable writable field,No write or false success. If safety is unknown require no capture
+R018,dictation-cross-app,M79,Delayed,Delay readback 200 ms by delaying guest AX updates to the virtual prompt,"Single write, read-only polling confirms result"
+R019,dictation-cross-app,M76,Harness,"Run mac::target::tests::terminal_never_executes for controls, line breaks, function keys and 8193 UTF-16 units",Zero Unicode events and no submission in every case
+R020,dictation-cross-app,M110,Delayed,Suppress receipt after successful insertion,"Uncertain draft and Check original field, zero repeated submissions"
+R021,dictation-cross-app,M110,Delayed,Delay a final past three then five seconds,"Cancellable explanation at three, zero new writes after five"
+R022,dictation-recovery-slot,M67,Dual,Inspect failure after lost focus and attempt a new hold,"Not inserted, immediate next recording, failed text intact for five minutes"
+R023,dictation-recovery-slot,M81,Dual,"Fail A, cancel B, succeed C then fail D via chat switch","Never blocked, only D and C available"
+R024,dictation-recovery-slot,M66,Dual,Inspect both surfaces just before and after each TTL measured from creation,"Recent expires at 60 s, failure at 300 s, neither clears the other"
+R025,dictation-recovery-slot,M82,Dual,Replace failed A with D after 20 s and wait through A expiry,D survives stale timer. Check generation rejection separately in the core slot test
+R026,dictation-recovery-slot,M83,Fault,Force clipboard write failure then copy failed slot,"No Copied feedback, draft remains and sentinel intact"
+R027,dictation-recovery-slot,M111,Changed,Dismiss changed result then repeat waiting past retention,"No stale Copy Original after retention, no previous original on next unchanged result"
+R028,dictation-recovery-slot,M60,Dual,"Lock guest with draft, practice scratch and session active then unlock","Slots and scratch cleared, capture cancelled, no host write or clipboard mutation"
+R029,dictation-record,M64,Devices,Start with connected input withholding frames for four seconds,"Readiness failure, no invented wave or new draft"
+R030,dictation-record,M64,Voice,Keep silent for five seconds after readiness,"Quiet exit, prior draft unchanged"
+R031,dictation-record,M65,Voice,Speak continuously to 50 seconds,Visible ten-second warning without submission
+R032,dictation-record,M65,Voice,Continue to 60 seconds,"Capture ends, draft only and no host insertion"
+R033,dictation-device,M61,Devices,Disconnect active device mid-recording,"Safe stop, visible fallback and no late write"
+R034,dictation-device,M61,Devices,Put guest to sleep during recording then wake,"No delayed insertion, a new trigger works"
+R035,dictation-record,M68,Fault,During inference terminate only the identified worker child of the owned guest PID,"No replay or duplicate, subsequent capture works"
+R036,dictation-sample-wave,M89,Ready,Capture HUD during batch playback and pauses,"Layer 25, seven responsive bars, no partial text"
+R037,dictation-sample-live,M69,Ready,Capture HUD after enabling Live and playing sample,Three compact bars and legible real partial
+R038,dictation-sample-live,M69,Ready,Record first partial time and compare successive caption prefixes before final,Real words before release and no revision to committed prefix
+R039,dictation-display,M89,Guest,"Run sample across two displays and full screen, click through HUD onto scratch","One overlay above safe inset, intended field retains focus"
+R040,dictation-display,M89,Guest,Compare short and delayed finals frame by frame,"No expansion before 160 ms, longer result displays progress"
+R041,dictation-display,M89,Guest,Immediately retrigger during successful fade,"Quiet exit without badge, fresh hold accepted"
+R042,dictation-display,M89,Guest,"Compare lost focus, uncertain write, copy failure and cancellation","Distinct legible localized notices, no blocking alerts"
+R043,window-language,M88,Guest,Open each tab and dialog before and after switching language,"No stale previous locale labels, Practice title matches chosen language"
+R044,dictation-display,M113,Guest,"Repeat with dark and light appearance, long input names and enlarged text","No clipping, contrast at least 4.5 for text and 3 for controls"
+R045,dictation-display,M113,Guest,Turn on Reduce Motion in guest then exercise both HUD modes,"Static meter and reduced transitions, no moving waveform"
+R046,dictation-display,M113,Guest,"Tab through all controls with VoiceOver, activate focused buttons with Space","Visible ordered focus, one announcement per state, no per-frame chatter"
+R047,window-menubar-identity,M114,Ready,Inspect app and status AX items,"ChimeIn title and help, no host placeholder name"
+R048,window-menubar-identity,M89,Guest,Inspect status item against packaged template in both appearances,"Crisp G-M3 B template with open C and three distinct bars at 18 pt, no plain C fallback"
+R049,window-cross-app-and-inline,M75,Inline,"Select Inline, enable Live and dictate","Marked range at caret only, waveform without duplicate caption, one commit"
+R050,window-cross-app-and-inline,M75,Inline,Repeat with Live off and Qwen,"No interim words, one final commit"
+R051,window-cross-app-and-inline,M78,Inline,Change active input client during marked text,No final in new client or duplicate caption
+R052,window-cross-app-and-inline,M78,Inline,Press Esc on active marked range,"Own mark cancelled, Esc consumed and neighbors intact"
+R053,window-cross-app-and-inline,M78,Inline,Type X over active composition then repeat committing input source,"Lease invalidated, X handled by editor, no delayed replacement"
+R054,window-cross-app-and-inline,M78,Inline,Disconnect helper mid-composition then repeat with mismatched peer fixture,No duplicate or cross-process delivery and no stale lease accepted
+R055,writing-toggles,M115,Remote,"Inspect Optional Writing with tools off, organizer only, local and granted cloud fixtures, then revoke","Off, Organize on this Mac, Local, Cloud and corresponding fallback lines match enabled tools"
+R056,writing-toggles,M115,Voice,Disable all writing and clear dictionary then dictate the reference,"Output exactly equals raw transcript, no request"
+R057,writing-local-fallback,M115,Voice,"Enable Smart Organization with no connection and dictate correction, list, names and negation fixtures","Corrected time and numbered tasks, names remain prose, negation retained, no network"
+R058,writing-toggles,M115,Remote,Authorize only proofreading and dictate the English fixture,"Only English corrected, names and numbers unchanged, original recoverable"
+R059,writing-toggles,M115,Remote,"Enable organizer and proofreader, authorize only one and dictate",No unapproved combined request and local result usable
+R060,writing-translate-target,M116,Remote,"Enable translation and organization, authorize translation and dictate explicit suffix","One translation request with source_present and target_prompt true, original retained"
+R061,writing-translate-target,M116,Remote,"Enable only translation and repeat with quoted, negated and empty suffix fixtures",No translation or translation request
+R062,writing-translate-target,M116,Remote,"Enable explicit translation, add Lisa alias for Cedar, say Lisa will postpone the release, translate this. Compare source marker at the stub","corrected_source and target_prompt true, no original alias, no unrelated vocabulary"
+R063,dict-apply-live,M117,Changed,"Compare bundled output before adding Cedar with alias Lisa, after adding and after removal. Run the offline_dictionary_then_organizer test for LisaJane","Only whole matches change, original accessible, removal restores output"
+R064,writing-local-fallback,M103,Remote,Dictate the non-agent fixture in every writing mode with matching authorization as needed,Only editable output and no execution or send. Inspect prompt constraints separately from stub replies
+R065,privacy-consent-fail-closed,M118,Remote,Revoke All then try each enabled writing task separately,"No user-text requests for any task, no key-triggered consent"
+R066,privacy-consent-grant-revoke,M118,Remote,"Enable organizer and translation, revoke all then authorize only translation, add CanaryTerm and CanaryAlias and dictate correction then explicit translation","Only translation hits stub, source_present true and canary false, no unrelated terms, aliases or paths"
+R067,privacy-consent-fail-closed,M118,Guest,Save an actual non-loopback fixture URL in OpenAI mode then inspect Privacy,"Off (Local) controls, never Local, no automatic request"
+R068,writing-local-fallback,M118,Remote,"Test authorized translation with 500, empty body and timeout separately","No new destination or late insertion, local fallback notice on error, compare raw in recovery if available"
+R069,privacy-audio-local-banner,M91,Guest,"Inspect local egress counters, storage and sanitized logs during sample and dictation","Zero audio or unauthorized requests, no transcript or key in persistent diagnostics"
+R070,privacy-consent-grant-revoke,M118,Fault,Block preferences.json.tmp during revoke then restart without sending anything,No false persistence claim or silently restored active grant
+R071,models-switch-active,M86,Managed,"Initiate a slow switch and supersede it, repeat with load failure","No stale activation, last valid engine remains usable"
+R072,models-acquisition,M85,Managed,"Cut transfer, fill disposable volume and serve bad bytes separately","Clear failure, prior verified copy usable, staging file gone"
+C001,models-cli-sha256,M84,Probe,Run cli --check-catalog with both weights,Exit 0 and two expected IDs each OK and SHA-256 verified
+C002,models-cli-sha256,M84,Probe,Repeat cli --check-catalog with absent then damaged guest copies,"MISS then FAIL reported, never accept exit status alone"
+C003,dictation-cli-probes,M68,Probe,Run cli --probe --batch,"Exit 0, Qwen on MTL0, nonempty Done"
+C004,dictation-cli-probes,M68,Probe,Run cli --probe,"Exit 0, Nemotron on MTL0, nonempty Done"
+C005,dictation-cli-probes,M68,Probe,Run cli --probe --cancel,Cancelled without Done
+C006,dictation-cli-probes,M68,Probe,Run cli --cycles,20 Ready rounds with exactly ten cancellations and ten nonempty finals
+C007,window-cross-app-and-inline,M114,Probe,Run verify-inline,Exit 0 and IMKServer initialized with ChimeInInputController loaded
+C008,window-milestone,M88,Probe,Run cli --version,"ChimeIn and exact apps/macos/Cargo.toml package version, no milestone identifier"
+N024,window-navigation,M88,Ready,From Writing press ← Back to Dictation,"Dictation selected, saved switches unchanged, Try Sample visible"
+N025,window-navigation,M88,Ready,From Models press ← Back to Dictation,"Dictation selected, engine and preference unchanged"
+N026,window-navigation,M88,Ready,Inspect left rail at 560 and 700 pt and activate each label,"Dictation, Writing, Dictionary, Models, Privacy in order, one selected and footer remains reachable"
+N027,models-acquisition,M107,Missing,Press Speech to text ⇄ without a usable model,Models opens with Download controls and no automatic transfer
+N028,models-acquisition,M107,Missing,Install only Nemotron in a fresh guest with Qwen selected and relaunch window-only. Click Choose Speech Model,"Models opens, installed Nemotron offers Use Model without transfer"
+N029,models-acquisition,M107,Missing,"Start first download, navigate to Dictation and press View Download","Returns to the same transfer and progress, no second request"
+N030,models-switch-active,M86,Ready,"While loading another engine attempt Speech, Live Preview and Use Model","All three disabled until load settles, no second selection"
+N031,dictation-sample-wave,M91,Remote,Enable all tools and authorize A. Replay Try Sample in Settings then Practice with Cedar alias Lisa,"Cedar in final each time, no key use, HTTP hits, microphone or external insert, both static examples remain"
+N032,models-acquisition,M84,Managed,Inspect managed row then Redownload and inspect Remove during transfer,"Installed · Managed locally before transfer, Cancel replaces Redownload, Remove disabled until settled"
+N033,dictation-sample-wave,M54,Fault,Play a guest sample from a disposable test bundle missing sample.wav,"Sample failed and retry guidance, no false microphone warning"
+N034,privacy-permissions-recheck,M112,Grants,"With and without a binding, inspect Dictation before and after granting guest Accessibility","Guidance distinguishes missing shortcut, missing AX, both and ready, no capture"
+N035,writing-toggles,M118,Ready,Enable proofread and translation without connection and return to Dictation,Optional Writing identifies missing tasks and Select a connection in Writing
+D001,dict-developer,M117,Dictionary,Inspect Developer terms on clean and existing guest profiles,"Off by default with Enable, absent file or developer_enabled false, no preset in entries"
+D002,dict-developer,M117,Dictionary,"Add Cedar, press Enable and relaunch","Disable visible, developer_enabled true with only Cedar in entries"
+D003,dict-developer,M117,Dictionary,With Cedar saved press Enable then Disable and relaunch,"Enable returns, false on disk and Cedar unchanged"
+D004,dict-developer,M117,Guest,"Enable and compare final practice sample with the developer fixture before and after, then disable","Only enabled final normalizes 克劳德代码 to Claude Code, Google Cloud Code intact, original recoverable"
+D005,dict-developer,M117,Guest,"Add preferred Cedar with alias 克劳德代码, enable pack and use same developer sample",Personal spelling Cedar takes priority without adding presets to entries
+D006,dict-import,M117,Dictionary,Press Import… then cancel the file chooser,"No preview, entries or file mutation"
+D007,dict-import,M117,Dictionary,Press Import… and select UTF-8 terms.tsv from the dictionary recipe,"One new, duplicate, conflicting and invalid line each with row numbers, no file mutation"
+D008,dict-import,M117,Dictionary,Repeat D007 and press Cancel inside the preview,"List returns, previous bytes or absent file unchanged"
+D009,dict-import,M117,Dictionary,Repeat D007 then confirm Import new terms and restart,"Only One with alias First added, no invalid or conflicting row, pack state unchanged"
+D010,dict-import,M117,Dictionary,After D009 reimport the same file,"No new terms or confirmation button, Cancel leaves file unchanged"
+D011,dict-import,M117,Dictionary,Select UTF-8 terms.txt containing Cedar and Pine on separate lines and confirm,Two independent new spellings with no aliases
+D012,dict-import,M117,Dictionary,"Preview bundled developer.tsv on a clean profile, use Next through last page then Previous","Forty new terms, page boundaries correct and no duplicates or disk changes"
+D013,dict-import,M117,Dictionary,"Confirm the forty-term preview, use Next and Previous on personal list and remove a second-page entry","Only selected ID disappears after restart, pagination remains valid"
+D014,dict-import,M117,Dictionary,"Choose invalid UTF-8, a file above 1 MiB and 2001 lines separately","Each rejected with feedback, saved dictionary unchanged"
+D015,dict-import,M117,Guest,Change guest dictionary after preview and confirm import,"No overwrite of newer contents, conflict reported"
+D016,dict-import,M118,Remote,"Import CanaryTerm with CanaryAlias from CanaryFile.txt, enable pack and translation, revoke all then authorize only translation and dictate unrelated explicit source","Only authorized corrected source in request, no aliases, glossary or file path. Stub shows canary false"

@@ -10,8 +10,8 @@ CUA_BIN="${CUA_DRIVER_BIN:-/Applications/CuaDriver.app/Contents/MacOS/cua-driver
 usage() {
   cat <<'EOF' >&2
 Usage:
-  verify-chimein.sh launch <run_dir>
-  verify-chimein.sh doctor <run_dir>
+  verify-chimein.sh launch <run_dir> [--window-only]
+  verify-chimein.sh doctor <run_dir> [--window-only]
   verify-chimein.sh capture <run_dir> <window_id> <out.png>
   verify-chimein.sh hud-capture <run_dir> <out.png> [timeout_s]
   verify-chimein.sh cli <run_dir> <chimein-args...>
@@ -80,7 +80,7 @@ cmd_launch() {
       cat "$run_dir/chimein.log" >&2
       exit 1
     fi
-    if grep -q "chimein: loaded model=" "$run_dir/chimein.log" 2>/dev/null; then
+    if [[ "${2:-}" == --window-only ]] || grep -q "chimein: loaded model=" "$run_dir/chimein.log" 2>/dev/null; then
       wid="$(find_main_window_id "$pid" "$session")"
       if [[ -n "$wid" ]]; then
         ready=1
@@ -125,7 +125,7 @@ cmd_doctor() {
     echo "DOCTOR FAIL: PID $pid is not ChimeIn.app ($proc_path)" >&2
     exit 1
   fi
-  if ! grep -q "chimein: loaded model=" "$log_file" 2>/dev/null; then
+  if [[ "${2:-}" != --window-only ]] && ! grep -q "chimein: loaded model=" "$log_file" 2>/dev/null; then
     echo "DOCTOR FAIL: model not loaded in $log_file" >&2
     exit 1
   fi
@@ -149,7 +149,11 @@ cmd_doctor() {
     exit 1
   fi
 
-  echo "DOCTOR OK"
+  if [[ "${2:-}" == --window-only ]]; then
+    echo "WINDOW ONLY (engine readiness unchecked)"
+  else
+    echo "DOCTOR OK"
+  fi
   echo "PID=$pid"
   echo "WINDOW_ID=$wid"
   echo "SESSION=$session"
@@ -240,6 +244,9 @@ cmd_cleanup() {
 [[ $# -ge 2 ]] || usage
 sub="$1"
 shift
+if [[ "$sub" == launch || "$sub" == doctor ]]; then
+  [[ $# == 1 || ( $# == 2 && "$2" == --window-only ) ]] || usage
+fi
 case "$sub" in
   launch)        cmd_launch "$@" ;;
   doctor)        cmd_doctor "$@" ;;

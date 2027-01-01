@@ -342,3 +342,27 @@ fn queued_cancel_expiry_and_stale_tickets() {
     permit.revoke();
     assert!(!permit.claim(4, deadline));
 }
+
+#[test]
+fn returning_to_an_identical_empty_field_does_not_restore_a_write() {
+    for caps in [
+        native(),
+        Capabilities {
+            web: true,
+            ..native()
+        },
+        canvas(),
+    ] {
+        exercise(
+            caps,
+            LINE,
+            |host| {
+                host.field = 1;
+                host.changed = true;
+                host.field = 0;
+            },
+            Edit::Interrupted,
+            0,
+        );
+    }
+}
