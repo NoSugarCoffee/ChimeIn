@@ -27,16 +27,24 @@ mod layout;
 mod marked;
 #[cfg(any(test, feature = "app", feature = "keyboard"))]
 mod models;
+#[cfg(all(target_os = "ios", any(feature = "app", feature = "keyboard")))]
+mod notify;
 #[cfg(any(test, feature = "keyboard"))]
 mod palette;
 #[cfg(any(test, feature = "app", feature = "keyboard"))]
 mod rime;
 #[cfg(any(test, feature = "app", feature = "keyboard"))]
 mod session;
+#[cfg(any(test, feature = "keyboard"))]
+mod space;
 #[cfg(all(feature = "app", any(test, target_os = "ios")))]
 mod speech;
 #[cfg(any(test, feature = "keyboard"))]
 mod voice;
+#[cfg(any(test, feature = "app", feature = "keyboard"))]
+mod warm;
+#[cfg(all(target_os = "ios", feature = "app"))]
+mod warm_host;
 
 #[cfg(all(target_os = "ios", feature = "app"))]
 mod audio;

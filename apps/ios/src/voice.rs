@@ -88,6 +88,19 @@ impl VoiceLoop {
         VoiceEffect::PublishRequest
     }
 
+    /// Starts a request that another control already assigned, such as Space hold-to-talk.
+    pub fn begin_bound_request(&mut self, id: Uuid, document: Option<String>) {
+        self.phase = VoicePhase::Requested { id, document };
+    }
+
+    pub fn mark_needs_access(&mut self) {
+        self.phase = VoicePhase::NeedsAccess;
+    }
+
+    pub fn mark_needs_model(&mut self) {
+        self.phase = VoicePhase::NeedsModel;
+    }
+
     /// Records the identifier assigned by App Group IPC after a request is written.
     pub fn bind_request_id(&mut self, id: Uuid) {
         if let VoicePhase::Requested { document, .. } = &self.phase {

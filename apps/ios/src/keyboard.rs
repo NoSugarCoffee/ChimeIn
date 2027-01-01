@@ -5,22 +5,26 @@ use crate::{
     keys::{Key, Keys},
     layout::{self, LayoutAction, LayoutState},
     marked::{MarkedCleanup, MarkedSession},
+    notify,
     palette::KeyboardPalette,
     rime,
     session::{load_dictionary, TypingSession},
+    space::{SpaceEffect, SpaceGesture},
     voice::{VoiceEffect, VoiceLoop, VoicePhase},
+    warm::{self, VoiceCommand, VoiceSessionTicket},
 };
 use block2::RcBlock;
 use chimein_core::typing::{
     CandidateSource, CompositionState, KeyInput, TypingMode, TypingOutcome, UserDictionaryConfig,
 };
+use dispatch2::DispatchQueue;
 use objc2::{
     define_class, msg_send,
     rc::{Allocated, Retained, Weak},
     runtime::AnyObject,
     sel, ClassType, DefinedClass, MainThreadMarker, MainThreadOnly,
 };
-use objc2_foundation::{NSBundle, NSLocale, NSRange, NSString, NSTimer};
+use objc2_foundation::{NSBundle, NSLocale, NSRange, NSString, NSTimer, NSURL};
 use objc2_ui_kit::{UITraitEnvironment, *};
 use std::{
     cell::RefCell,
@@ -29,6 +33,19 @@ use std::{
 
 extern "C" {
     fn NSExtensionMain(argc: c_int, argv: *mut *mut c_char) -> c_int;
+}
+
+thread_local! {
+    static KEYBOARD: RefCell<Option<Weak<Controller>>> = const { RefCell::new(None) };
+}
+
+fn on_warm_state() {
+    DispatchQueue::main().exec_async(|| {
+        let controller = KEYBOARD.with_borrow(|slot| slot.as_ref().and_then(Weak::load));
+        if let Some(controller) = controller {
+            controller.refresh();
+        }
+    });
 }
 
 #[no_mangle]
@@ -56,6 +73,10 @@ struct State {
     layout: RefCell<LayoutState>,
     voice_loop: RefCell<VoiceLoop>,
     composition: RefCell<Option<CompositionState>>,
+    space: RefCell<SpaceGesture>,
+    space_timer: RefCell<Option<Retained<NSTimer>>>,
+    space_banner: RefCell<Option<String>>,
+    space_key: RefCell<Option<Retained<UIButton>>>,
 }
 
 define_class!(
@@ -97,6 +118,10 @@ define_class!(
                 }),
                 voice_loop: RefCell::default(),
                 composition: RefCell::default(),
+                space: RefCell::default(),
+                space_timer: RefCell::default(),
+                space_banner: RefCell::default(),
+                space_key: RefCell::default(),
             });
             unsafe { msg_send![super(this),initWithNibName:name,bundle:bundle] }
         }
@@ -107,6 +132,8 @@ define_class!(
             }
             self.build();
             self.open_shared_ime();
+            KEYBOARD.with_borrow_mut(|slot| *slot = Some(Weak::new(self)));
+            notify::observe_state(on_warm_state);
         }
         #[unsafe(method(viewDidAppear:))]
         fn appear(&self, animated: bool) {
@@ -138,6 +165,8 @@ define_class!(
                 timer.invalidate();
             }
             self.stop_delete_repeat();
+            self.stop_space_timer();
+            self.cancel_space_session();
             self.clear();
             unsafe {
                 let _: () = msg_send![super(self),viewWillDisappear:animated];
@@ -233,6 +262,23 @@ define_class!(
                 return;
             };
             self.handle_label(&label.to_string());
+        }
+        #[unsafe(method(chimeSpaceDown:withEvent:))]
+        fn space_down(&self, _button: &UIButton, event: &UIEvent) {
+            self.on_space_down(event);
+        }
+        #[unsafe(method(chimeSpaceDrag:withEvent:))]
+        fn space_drag(&self, _button: &UIButton, event: &UIEvent) {
+            self.on_space_drag(event);
+        }
+        #[unsafe(method(chimeSpaceUp))]
+        fn space_up(&self) {
+            self.on_space_up();
+        }
+        #[unsafe(method(chimeSpaceCancel))]
+        fn space_cancel(&self) {
+            self.cancel_space_session();
+            self.refresh();
         }
     }
 );
@@ -607,6 +653,230 @@ impl Controller {
         self.show_status("", false);
     }
 
+    fn warm_ready(&self) -> bool {
+        group::shared_root()
+            .ok()
+            .and_then(|root| Bus::open(&root).ok())
+            .and_then(|bus| bus.read_warm_state().ok().flatten())
+            .is_some_and(|state| warm::warm_session_ready(&state, warm::now_ms()))
+    }
+
+    fn touch_y(event: &UIEvent, view: Option<Retained<UIView>>) -> i32 {
+        event
+            .allTouches()
+            .and_then(|touches| touches.anyObject())
+            .map(|touch| touch.locationInView(view.as_deref()).y as i32)
+            .unwrap_or(0)
+    }
+
+    fn haptic(&self) {
+        let generator = UIImpactFeedbackGenerator::new(self.mtm());
+        generator.prepare();
+        generator.impactOccurred();
+    }
+
+    fn stop_space_timer(&self) {
+        if let Some(timer) = self.ivars().space_timer.take() {
+            timer.invalidate();
+        }
+    }
+
+    fn on_space_down(&self, event: &UIEvent) {
+        self.stop_space_timer();
+        let composing = self.ivars().marked.borrow().composing();
+        let y = Self::touch_y(event, self.view());
+        let _ = self
+            .ivars()
+            .space
+            .borrow_mut()
+            .on_down(warm::now_ms(), composing, y);
+        if composing {
+            return;
+        }
+        let weak = Weak::new(self);
+        let block = RcBlock::new(move |_| {
+            if let Some(controller) = weak.load() {
+                controller.on_space_hold();
+            }
+        });
+        let timer =
+            unsafe { NSTimer::scheduledTimerWithTimeInterval_repeats_block(0.05, true, &block) };
+        *self.ivars().space_timer.borrow_mut() = Some(timer);
+    }
+
+    fn on_space_hold(&self) {
+        let effect = self.ivars().space.borrow_mut().on_hold(
+            warm::now_ms(),
+            self.hasFullAccess(),
+            self.host_model_ready(),
+            self.warm_ready(),
+        );
+        if matches!(effect, SpaceEffect::None) {
+            return;
+        }
+        self.stop_space_timer();
+        if SpaceGesture::should_haptic_after(&effect) {
+            self.haptic();
+        }
+        self.apply_space_effect(effect);
+        self.paint_space_key();
+        self.refresh();
+    }
+
+    fn on_space_drag(&self, event: &UIEvent) {
+        let y = Self::touch_y(event, self.view());
+        let effect = self.ivars().space.borrow_mut().on_swipe(y);
+        if !matches!(effect, SpaceEffect::None) {
+            self.stop_space_timer();
+            self.apply_space_effect(effect);
+            self.paint_space_key();
+            self.refresh();
+        }
+    }
+
+    fn on_space_up(&self) {
+        self.stop_space_timer();
+        let effect = self.ivars().space.borrow_mut().on_up();
+        match effect {
+            SpaceEffect::ShortPress => self.handle_label(if self.ivars().layout.borrow().chinese {
+                "空格"
+            } else {
+                "Space"
+            }),
+            other => self.apply_space_effect(other),
+        }
+        self.paint_space_key();
+        self.refresh();
+    }
+
+    fn cancel_space_session(&self) {
+        self.stop_space_timer();
+        let effect = self.ivars().space.borrow_mut().cancel();
+        self.apply_space_effect(effect);
+        self.paint_space_key();
+    }
+
+    fn paint_space_key(&self) {
+        let Some(button) = self.ivars().space_key.borrow().clone() else {
+            return;
+        };
+        let chinese = self.ivars().layout.borrow().chinese;
+        let listening = matches!(
+            self.ivars().space.borrow().phase(),
+            crate::space::SpacePhase::Listening { .. }
+        );
+        let title = if listening {
+            if chinese {
+                "正在聆听… 松开结束"
+            } else {
+                "Listening… Release to finish"
+            }
+        } else if chinese {
+            "空格"
+        } else {
+            "Space"
+        };
+        button.setTitle_forState(Some(&NSString::from_str(title)), UIControlState::Normal);
+    }
+
+    fn apply_space_effect(&self, effect: SpaceEffect) {
+        let chinese = self.ivars().layout.borrow().chinese;
+        match effect {
+            SpaceEffect::None | SpaceEffect::ShortPress => {}
+            SpaceEffect::NeedAccess => {
+                self.ivars().voice_loop.borrow_mut().mark_needs_access();
+                *self.ivars().space_banner.borrow_mut() = Some(if chinese {
+                    "请允许完全访问，仅用于本机通信".into()
+                } else {
+                    "Allow Full Access for on-device IPC".into()
+                });
+            }
+            SpaceEffect::NeedModel => {
+                self.ivars().voice_loop.borrow_mut().mark_needs_model();
+                *self.ivars().space_banner.borrow_mut() = Some(if chinese {
+                    "请打开 ChimeIn 下载本机模型 · 离线打字仍可用".into()
+                } else {
+                    "Open ChimeIn to download a local model · Typing still works".into()
+                });
+            }
+            SpaceEffect::Start { request_id } => {
+                if let Ok(root) = group::shared_root() {
+                    if let Ok(bus) = Bus::open(&root) {
+                        let _ = bus.request_voice_with_id(request_id);
+                        let _ = bus.publish_command(VoiceCommand::Start { request_id });
+                    }
+                }
+                notify::post_command();
+                self.ivars()
+                    .voice_loop
+                    .borrow_mut()
+                    .begin_bound_request(request_id, self.document());
+                *self.ivars().space_banner.borrow_mut() = Some(if chinese {
+                    "正在聆听… 松开结束".into()
+                } else {
+                    "Listening… Release to finish".into()
+                });
+            }
+            SpaceEffect::Stop { request_id } => {
+                if let Ok(root) = group::shared_root() {
+                    if let Ok(bus) = Bus::open(&root) {
+                        let _ = bus.publish_command(VoiceCommand::Stop { request_id });
+                    }
+                }
+                notify::post_command();
+                *self.ivars().space_banner.borrow_mut() = Some(if chinese {
+                    "本机识别中…".into()
+                } else {
+                    "Transcribing on this iPhone…".into()
+                });
+            }
+            SpaceEffect::Cancel { request_id } => {
+                if let Ok(root) = group::shared_root() {
+                    if let Ok(bus) = Bus::open(&root) {
+                        let _ = bus.publish_command(VoiceCommand::Cancel { request_id });
+                        let _ = bus.complete_voice(request_id, ipc::VoiceStatus::Cancelled, None);
+                    }
+                }
+                notify::post_command();
+                *self.ivars().voice_loop.borrow_mut() = VoiceLoop::default();
+                *self.ivars().space_banner.borrow_mut() = None;
+            }
+            SpaceEffect::OpenHost { request_id } => {
+                if let Ok(root) = group::shared_root() {
+                    if let Ok(bus) = Bus::open(&root) {
+                        let ticket = VoiceSessionTicket {
+                            version: ipc::PROTOCOL_VERSION,
+                            request_id,
+                            source: warm::VOICE_SESSION_SOURCE.into(),
+                            created_at_ms: warm::now_ms(),
+                        };
+                        let _ = bus.publish_launch_ticket(&ticket);
+                    }
+                }
+                self.open_voice_session(request_id);
+                *self.ivars().space_banner.borrow_mut() = Some(if chinese {
+                    "正在打开 ChimeIn 以开启免跳转语音，完成后请切回原 App".into()
+                } else {
+                    "Opening ChimeIn to start jump-free dictation. Return here afterwards.".into()
+                });
+            }
+        }
+    }
+
+    fn open_voice_session(&self, request_id: uuid::Uuid) {
+        let Some(context) = self.extensionContext() else {
+            return;
+        };
+        let Some(url) =
+            NSURL::URLWithString(&NSString::from_str(&warm::voice_session_url(request_id)))
+        else {
+            return;
+        };
+        unsafe {
+            context.openURL_completionHandler(&url, None);
+        }
+    }
+
     fn refresh(&self) {
         if self.ivars().marked.borrow().composing() {
             if let Some(state) = self.ivars().composition.borrow().clone() {
@@ -619,6 +889,26 @@ impl Controller {
             return;
         };
         self.poll_voice();
+        if self.warm_ready()
+            && matches!(
+                self.ivars().space.borrow().phase(),
+                crate::space::SpacePhase::Idle
+            )
+            && matches!(self.ivars().voice_loop.borrow().phase(), VoicePhase::Idle)
+        {
+            *self.ivars().space_banner.borrow_mut() = None;
+        }
+        if let Some(banner) = self.ivars().space_banner.borrow().clone() {
+            if matches!(
+                self.ivars().voice_loop.borrow().phase(),
+                VoicePhase::Ready { .. }
+            ) {
+                *self.ivars().space_banner.borrow_mut() = None;
+            } else {
+                self.show_status(&banner, false);
+                return;
+            }
+        }
         if matches!(
             self.ivars().voice_loop.borrow().phase(),
             VoicePhase::Ready { .. }
@@ -713,6 +1003,7 @@ impl Controller {
             }
             ipc::VoiceStatus::Cancelled | ipc::VoiceStatus::Failed => {
                 *self.ivars().voice_loop.borrow_mut() = VoiceLoop::default();
+                *self.ivars().space_banner.borrow_mut() = None;
             }
             ipc::VoiceStatus::Pending => {}
         }
@@ -800,6 +1091,14 @@ impl Controller {
     }
 
     fn handle_voice(&self) {
+        if matches!(
+            self.ivars().space.borrow().phase(),
+            crate::space::SpacePhase::Listening { .. }
+        ) {
+            self.cancel_space_session();
+            self.refresh();
+            return;
+        }
         if self.ivars().marked.borrow().composing() {
             self.clear_composition();
         }
@@ -842,6 +1141,7 @@ impl Controller {
                 }
             }
             VoiceEffect::Insert { id, text } => {
+                *self.ivars().space_banner.borrow_mut() = None;
                 if self.document().is_some() {
                     self.textDocumentProxy()
                         .insertText(&NSString::from_str(&text));
@@ -1150,6 +1450,29 @@ impl Controller {
                             | UIControlEvents::TouchUpOutside
                             | UIControlEvents::TouchCancel,
                     );
+                } else if key == "空格" || key == "Space" {
+                    b.addTarget_action_forControlEvents(
+                        Some(self),
+                        sel!(chimeSpaceDown:withEvent:),
+                        UIControlEvents::TouchDown,
+                    );
+                    b.addTarget_action_forControlEvents(
+                        Some(self),
+                        sel!(chimeSpaceDrag:withEvent:),
+                        UIControlEvents::TouchDragInside | UIControlEvents::TouchDragOutside,
+                    );
+                    b.addTarget_action_forControlEvents(
+                        Some(self),
+                        sel!(chimeSpaceUp),
+                        UIControlEvents::TouchUpInside | UIControlEvents::TouchUpOutside,
+                    );
+                    b.addTarget_action_forControlEvents(
+                        Some(self),
+                        sel!(chimeSpaceCancel),
+                        UIControlEvents::TouchCancel,
+                    );
+                    *self.ivars().space_key.borrow_mut() = Some(b.clone());
+                    self.paint_space_key();
                 } else {
                     b.addTarget_action_forControlEvents(
                         Some(self),
