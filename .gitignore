@@ -62,6 +62,7 @@ secrets/
 .impeccable/questions/
 
 # Native app vendored checkouts and build outputs
+vendor/librime/
 apps/macos/vendor/
 apps/macos/out/
 apps/ios/vendor/

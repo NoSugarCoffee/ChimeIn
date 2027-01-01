@@ -45,6 +45,67 @@ SOFTWARE.
 - **License:** Apache-2.0. Copyright 2026 Longbridge.
 - **Used in:** Native macOS and iOS interfaces.
 
+---
+
+## Rime Input Method Engine (`rime/librime`)
+
+- **Website:** https://github.com/rime/librime
+- **Pinned Release:** `1.19.2` (`rime-1.19.2-macOS-universal.tar.bz2`, SHA-256 `5d31e4a2f9d93410e0a63e6f5787104446b08225c08693e2c66ec93e78a64bd4`)
+- **License:** BSD-3-Clause
+- **Copyright:** Copyright (c) 2014, RIME Developers
+- **Used in:** `crates/chimein-rime/` (core `librime.1.19.2.dylib` only; external plugins `librime-lua`, `librime-octagram`, and `librime-predict` are excluded and never loaded).
+- **Statically linked / vendored components inside `librime` 1.19.2:**
+  - `google/leveldb` — BSD-3-Clause (`docs/upstream/licenses/leveldb-BSD-3-Clause.txt`)
+  - `jbeder/yaml-cpp` — MIT (`docs/upstream/licenses/yaml-cpp-MIT.txt`)
+  - `s-yata/marisa-trie` — BSD-2-Clause elected from `BSD-2-Clause OR LGPL-2.1-or-later` (`docs/upstream/licenses/marisa-trie-BSD-2-Clause.txt`)
+  - `BYVoid/OpenCC` — Apache-2.0 (`docs/upstream/licenses/Apache-2.0.txt`; includes `darts-clone` BSD-3-Clause, `marisa` BSD-2-Clause, `rapidjson` MIT `docs/upstream/licenses/rapidjson-MIT.txt`, `tclap` MIT `docs/upstream/licenses/tclap-MIT.txt`)
+  - `Boost` 1.92.0 and `utf8cpp` — BSL-1.0 (`docs/upstream/licenses/boost-BSL-1.0.txt`)
+  - `darts-clone` — BSD-3-Clause (`docs/upstream/licenses/darts-clone-BSD-3-Clause.txt`)
+  - `X11 keysym headers` — MIT / X11 (The Open Group / Digital Equipment Corporation, `docs/upstream/licenses/x11-keysym-MIT.txt`)
+
+```text
+Copyright (c) 2014, RIME Developers
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+  * Redistributions of source code must retain the above copyright
+    notice, this list of conditions and the following disclaimer.
+
+  * Redistributions in binary form must reproduce the above copyright
+    notice, this list of conditions and the following disclaimer in
+    the documentation and/or other materials provided with the
+    distribution.
+
+  * Neither the name of the copyright holder nor the names of its
+    contributors may be used to endorse or promote products derived
+    from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+---
+
+## Rime Simplified Pinyin Dictionary (`rime/rime-pinyin-simp`)
+
+- **Website:** https://github.com/rime/rime-pinyin-simp
+- **Pinned Revision:** `615f87326eb3a03bc529c1e0c63b2f6bd30fa456`
+- **Bundled File:** `crates/chimein-rime/data/pinyin_simp.dict.yaml` (SHA-256 `e341598343a0f0f2035bb1aafc34a7f3bb7887deeecb3f60796262aaa2983e6b`)
+- **License:** Apache-2.0 (`docs/upstream/licenses/Apache-2.0.txt`), derived from Android Open Source Project `PinyinIME`.
+- **License boundary:** ChimeIn's `crates/chimein-rime/data/default.yaml` and `crates/chimein-rime/data/chimein_pinyin.schema.yaml` are MIT-licensed originals authored for ChimeIn. Zero GPL or LGPL Rime schemas, presets, or dictionaries (`rime-ice`, `rime-prelude`, `rime-essay`, `rime-stroke`, `rime-luna-pinyin`) are bundled in the repository or app bundles.
+
 ## macOS resources and dependencies
 
 The bundled `silero.gguf` is Silero VAD v6.2 F32. Its MIT license
