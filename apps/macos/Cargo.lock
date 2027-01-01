@@ -316,6 +316,7 @@ dependencies = [
  "base64",
  "block2",
  "chimein-core",
+ "chimein-rime",
  "dispatch2",
  "earshot",
  "handy-recorder",
@@ -340,6 +341,15 @@ dependencies = [
  "tokio",
  "transcribe-cpp",
  "unicode-segmentation",
+]
+
+[[package]]
+name = "chimein-rime"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "chimein-core",
+ "libc",
 ]
 
 [[package]]

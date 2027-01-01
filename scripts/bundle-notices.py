@@ -113,7 +113,7 @@ def assemble(target: str) -> str:
     else:
         texts[APACHE.read_text(encoding="utf-8")].append(QWEN)
     for name, version in sorted(dependencies):
-        if name in {"chimein-core", "chimein-ios", "chimein-macos"}:
+        if name in {"chimein-core", "chimein-ios", "chimein-macos", "chimein-rime"}:
             continue
         package = packages[name, version]
         directory = Path(package["manifest_path"]).parent

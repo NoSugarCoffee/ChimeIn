@@ -351,12 +351,25 @@ fn capabilities() {
         .route(false),
         Some(Route::Inline)
     );
-    for caps in [
+    assert_eq!(
         Capabilities {
             inline: true,
             marked: true,
             ..native()
-        },
+        }
+        .route(true),
+        Some(Route::Inline)
+    );
+    assert_eq!(
+        Capabilities {
+            inline: true,
+            marked: true,
+            ..native()
+        }
+        .non_inline_route(true),
+        None
+    );
+    for caps in [
         Capabilities {
             inline: true,
             selection: Some(0..3),
@@ -467,4 +480,128 @@ fn returning_to_an_identical_empty_field_does_not_restore_a_write() {
             0,
         );
     }
+}
+
+#[test]
+fn inline_begin_failure_degrades_to_verified_non_inline_routes() {
+    for (caps, expected_route) in [
+        (
+            Capabilities {
+                inline: true,
+                ..native()
+            },
+            Route::Direct,
+        ),
+        (
+            Capabilities {
+                inline: true,
+                web: true,
+                ..native()
+            },
+            Route::Web,
+        ),
+        (
+            Capabilities {
+                inline: true,
+                ..terminal()
+            },
+            Route::Unicode,
+        ),
+    ] {
+        let mut target = Target::capture(RefCell::new(Fixture {
+            caps,
+            ..Default::default()
+        }))
+        .unwrap();
+        assert_eq!(target.route(), Route::Inline);
+        assert!(target.degrade_from_inline());
+        assert_eq!(target.route(), expected_route);
+        assert!(target.matches(true));
+
+        let permit = Permit::new();
+        permit.begin(42);
+        let result = target.write(
+            LINE,
+            || true,
+            || permit.claim(42, Instant::now() + Duration::from_secs(1)),
+        );
+        let final_result = if result == Edit::Uncertain && target.pollable() {
+            assert!(target.verified(LINE));
+            Edit::Applied
+        } else {
+            result
+        };
+        assert_eq!(final_result, Edit::Applied);
+        assert_eq!(target.host.borrow().writes.len(), 1);
+    }
+}
+
+#[test]
+fn inline_begin_failure_blocks_degrade_when_marked_focus_changed_or_ineligible() {
+    // 1. Marked Pinyin pre-edit that failed to clear must never be overwritten via non-inline route.
+    let mut marked = Target::capture(RefCell::new(Fixture {
+        caps: Capabilities {
+            inline: true,
+            marked: true,
+            ..native()
+        },
+        ..Default::default()
+    }))
+    .unwrap();
+    assert!(marked.had_marked());
+    assert!(!marked.degrade_from_inline());
+    assert_eq!(marked.route(), Route::Inline);
+
+    // 2. Focus change during Begin handshake refuses fallback.
+    let mut moved = Target::capture(RefCell::new(Fixture {
+        caps: Capabilities {
+            inline: true,
+            ..native()
+        },
+        ..Default::default()
+    }))
+    .unwrap();
+    moved.host.borrow_mut().window = 1;
+    assert!(!moved.degrade_from_inline());
+
+    // 3. Inline-only target lacking non-inline selection evidence refuses fallback.
+    let mut ineligible = Target::capture(RefCell::new(Fixture {
+        caps: Capabilities {
+            inline: true,
+            writable: false,
+            selection: None,
+            ..native()
+        },
+        ..Default::default()
+    }))
+    .unwrap();
+    assert!(!ineligible.degrade_from_inline());
+}
+
+#[test]
+fn inline_refresh_after_pinyin_preedit_clear_revalidates_clean_target() {
+    let mut target = Target::capture(RefCell::new(Fixture {
+        caps: Capabilities {
+            inline: true,
+            marked: true,
+            selection: Some(5..5),
+            count: Some(5),
+            ..native()
+        },
+        ..Default::default()
+    }))
+    .unwrap();
+    assert!(target.had_marked());
+    // Still marked -> refresh rejects.
+    assert!(!target.refresh_after_inline_clear());
+    // ChimeIn Inline cleared its Pinyin pre-edit -> refresh succeeds and matches(true) holds.
+    {
+        let mut f = target.host.borrow_mut();
+        f.caps.marked = false;
+        f.caps.selection = Some(0..0);
+        f.caps.count = Some(0);
+    }
+    assert!(target.refresh_after_inline_clear());
+    assert!(!target.had_marked());
+    assert!(target.matches(true));
 }

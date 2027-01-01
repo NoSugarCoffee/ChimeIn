@@ -1,4 +1,6 @@
 pub mod hold;
+pub mod inline_ime;
+pub mod inline_panel;
 pub mod menu;
 pub mod text;
 pub mod wire;

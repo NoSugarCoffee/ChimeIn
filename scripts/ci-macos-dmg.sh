@@ -47,6 +47,15 @@ verify_image() {
     test -s "$res/$icon"
     cmp "$res/$icon" "$helper/Contents/Resources/$icon"
   done
+  test -f "$helper/Contents/Frameworks/librime.1.19.2.dylib"
+  for rime_file in default.yaml chimein_pinyin.schema.yaml pinyin_simp.dict.yaml; do
+    test -s "$helper/Contents/Resources/rime/$rime_file"
+  done
+  otool -L "$helper/Contents/MacOS/ChimeInInline" | grep -F '@loader_path/../Frameworks/librime.1.19.2.dylib' >/dev/null
+  if otool -L "$helper/Contents/MacOS/ChimeInInline" | grep -F '@rpath/librime' >/dev/null; then
+    echo "Unexpected unresolved @rpath/librime in ChimeInInline" >&2
+    exit 1
+  fi
   for bundle in "$helper" "$app"; do
     codesign --verify --strict --deep "$bundle"
     codesign -dvv "$bundle" 2>&1 | grep -Fx 'Signature=adhoc'
@@ -61,6 +70,7 @@ verify_image() {
     fi
   done
   "$app/Contents/MacOS/chimein" --version | grep -Fx "ChimeIn $version"
+  "$helper/Contents/MacOS/ChimeInInline" --verify-server | grep -Fx "ChimeInInline IMKServer initialized; ChimeInInputController loaded"
   echo "Verified arm64 app and helper $version (build $build)"
 }
 

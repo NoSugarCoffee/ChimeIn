@@ -13,6 +13,7 @@ Use the [matrix](../cases.csv) and [runbook](../RUNBOOK.md) with each chapter. E
 - S001–S006 cover shortcut persistence failure, key repeat during editing, narrow bilingual controls, typing with a solo modifier, multi-modifier combo recording and `CGEventTap` key/repeat suppression.
 - P001–P003 cover shortcut copy without an editor, clipboard ownership changes and interruptions.
 - D001–D016 cover developer terms, import review, pagination, persistence and vocabulary isolation.
+- I001–I004 cover unified `ChimeIn Inline` Chinese/English `librime` typing, lone `Shift` toggle, non-activating `NSPanel` candidate panel, single-owner Pinyin-vs-voice arbitration, and `Begin`-failure HUD fallback.
 - A single gesture can supply proof for multiple assertions. Preserve each result separately. Run `python3 scripts/check-verify-skill.py` and `python3 -B scripts/test-verify-skill.py` when editing the catalog.
 
 ## Baseline preconditions

@@ -65,24 +65,23 @@ pub struct Capabilities {
     pub count: Option<usize>,
 }
 impl Capabilities {
-    fn route(&self, readable: bool) -> Option<Route> {
-        let explicit = self.editable == Some(true);
-        let focused = self.focused == Some(true);
-        if self.marked
-            || self.focused == Some(false)
-            || self.editable == Some(false)
-            || self.selected_empty == Some(false)
-            || self.selection.as_ref().is_some_and(|s| {
+    fn common_eligible(&self) -> bool {
+        self.focused != Some(false)
+            && self.editable != Some(false)
+            && self.selected_empty != Some(false)
+            && !self.selection.as_ref().is_some_and(|s| {
                 s.start != s.end
                     || s.start >= 100_000_000
                     || self.count.is_some_and(|n| s.start > n)
             })
-            || self.count.is_some_and(|n| n > 100_000_000)
-        {
+            && !self.count.is_some_and(|n| n > 100_000_000)
+    }
+
+    pub(crate) fn non_inline_route(&self, readable: bool) -> Option<Route> {
+        let explicit = self.editable == Some(true);
+        let focused = self.focused == Some(true);
+        if self.marked || !self.common_eligible() {
             return None;
-        }
-        if self.inline {
-            return (self.standard || self.writable || explicit).then_some(Route::Inline);
         }
         if self.selection.is_none() && self.selected_empty != Some(true) {
             return None;
@@ -92,6 +91,19 @@ impl Capabilities {
         }
         (focused && (self.writable || explicit || self.standard && self.value_writable))
             .then_some(Route::Unicode)
+    }
+
+    fn route(&self, readable: bool) -> Option<Route> {
+        let explicit = self.editable == Some(true);
+        if !self.common_eligible() {
+            return None;
+        }
+        if self.inline {
+            // ChimeIn Inline owns its own Pinyin pre-edit and clears it atomically
+            // during single-owner voice `Begin` arbitration (ADR-0005).
+            return (self.standard || self.writable || explicit).then_some(Route::Inline);
+        }
+        self.non_inline_route(readable)
     }
 }
 
@@ -162,6 +174,10 @@ struct State {
 }
 impl State {
     fn capture(host: &impl Host) -> Option<Self> {
+        Self::capture_with_inline(host, true)
+    }
+
+    fn capture_with_inline(host: &impl Host, allow_inline: bool) -> Option<Self> {
         if !host.valid() {
             return None;
         }
@@ -172,7 +188,11 @@ impl State {
             }
             _ => None,
         };
-        let route = caps.route(before.is_some())?;
+        let route = if allow_inline {
+            caps.route(before.is_some())?
+        } else {
+            caps.non_inline_route(before.is_some())?
+        };
         Some(Self {
             caps,
             route,
@@ -193,9 +213,45 @@ impl<H: Host> Target<H> {
     pub fn route(&self) -> Route {
         self.state.route
     }
+    pub fn had_marked(&self) -> bool {
+        self.state.caps.marked
+    }
+    /// Downgrades an unstarted `Route::Inline` target to its verified non-inline
+    /// ADR-0003 delivery route (`Direct`, `Web`, or `Unicode`) when inline `Begin`
+    /// fails. Returns `false` if the target changed, had marked text, or has no
+    /// safe non-inline route.
+    pub fn degrade_from_inline(&mut self) -> bool {
+        if self.state.route != Route::Inline || self.state.caps.marked {
+            return false;
+        }
+        let Some(fallback) = State::capture_with_inline(&self.host, false) else {
+            return false;
+        };
+        if fallback.caps != self.state.caps || fallback.before != self.state.before {
+            return false;
+        }
+        self.state = fallback;
+        true
+    }
+    /// Re-snapshots an inline target immediately after `ChimeIn Inline` cleared
+    /// its own Pinyin pre-edit during `Op::Begin` single-owner arbitration.
+    pub fn refresh_after_inline_clear(&mut self) -> bool {
+        if self.state.route != Route::Inline {
+            return false;
+        }
+        let Some(next) = State::capture_with_inline(&self.host, true) else {
+            return false;
+        };
+        if next.route != Route::Inline || next.caps.marked {
+            return false;
+        }
+        self.state = next;
+        true
+    }
     pub fn matches(&self, original: bool) -> bool {
         if original {
-            State::capture(&self.host).as_ref() == Some(&self.state)
+            State::capture_with_inline(&self.host, self.state.route == Route::Inline).as_ref()
+                == Some(&self.state)
         } else {
             self.host.valid()
         }

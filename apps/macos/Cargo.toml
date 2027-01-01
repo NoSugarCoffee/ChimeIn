@@ -15,6 +15,7 @@ path = "src/main.rs"
 [dependencies]
 base64 = "0.23"
 chimein-core = { path = "../../crates/chimein-core" }
+chimein-rime = { path = "../../crates/chimein-rime" }
 nsh-platform-macos = { path = "vendor/nsh/crates/nsh-platform-macos", default-features = false }
 nsh-core = { path = "vendor/nsh/crates/nsh-core" }
 nsh-base = { path = "vendor/nsh/crates/nsh-base", default-features = false }
@@ -40,10 +41,11 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = [
 ] }
 objc2-app-kit = { version = "0.3.2", default-features = false, features = [
     "std", "NSApplication", "NSWorkspace", "NSRunningApplication", "libc", "NSStatusBar", "NSOpenPanel", "NSSavePanel", "NSPanel",
-    "NSStatusItem", "NSStatusBarButton", "NSWindow", "NSAlert", "NSCell", "NSMenu", "NSMenuItem",
+    "NSStatusItem", "NSStatusBarButton", "NSWindow", "NSScreen", "NSAlert", "NSCell", "NSMenu", "NSMenuItem",
     "NSButton", "NSEvent", "NSView", "NSTextView", "NSTextInputClient", "NSTextField",
     "NSSecureTextField", "NSText", "NSImage", "NSScrollView", "NSPopUpButton", "NSPasteboard", "NSPasteboardItem",
-    "NSFont", "NSColor", "NSAppearance", "NSGraphics", "NSResponder", "NSControl", "block2",
+    "NSFont", "NSColor", "NSAppearance", "NSGraphics", "NSBezierPath", "NSStringDrawing", "NSAttributedString",
+    "NSResponder", "NSControl", "block2",
 ] }
 objc2-core-foundation = { version = "0.3.2", default-features = false, features = [
     "std", "CFRunLoop", "CFNumber", "CFArray", "CFString", "CFData", "CFURL", "CFDictionary",

@@ -1,29 +1,56 @@
-use chimein_core::input::{Composition, Edit, TextTarget};
+use chimein_core::{
+    dictionary::PersonalDictionary,
+    input::{Composition, Edit, TextTarget},
+    typing::{
+        CompositionState, PersonalDictionaryTypingEngine, TypingEngine, UserDictionaryConfig,
+    },
+};
 use chimein_macos::{
-    boundary, later, on_main, secure_input,
+    boundary,
+    inline_ime::{ImeActions, InlineSession, KeyEventInput, MarkedUpdate},
+    inline_panel::{
+        compute_panel_layout, estimate_text_width, hex_to_rgb, place_panel_rect,
+        CandidatePanelState, PanelHit, PanelLayout, PanelPalette, Rect, CANDIDATE_FONT_SIZE,
+        INDEX_FONT_SIZE, PANEL_CORNER_RADIUS, PILL_CORNER_RADIUS, PREEDIT_FONT_SIZE,
+    },
+    later, on_main, secure_input,
     wire::{self, Op, Payload},
 };
-use objc2::MainThreadOnly;
+use chimein_rime::{resolve_shared_data_dir, RimeTypingEngine};
 use objc2::{
     define_class, msg_send,
     rc::{autoreleasepool, Retained, Weak},
     runtime::{AnyObject, Bool},
-    AnyThread, ClassType, MainThreadMarker,
+    sel, AnyThread, ClassType, MainThreadMarker, MainThreadOnly,
 };
-use objc2_app_kit::{NSApplication, NSEvent, NSEventType, NSWorkspace};
-use objc2_foundation::{NSBundle, NSNotFound, NSRange, NSString};
+use objc2_app_kit::{
+    NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua,
+    NSApplication, NSBackingStoreType, NSBezierPath, NSColor, NSEvent, NSEventMask,
+    NSEventModifierFlags, NSEventType, NSFont, NSFontAttributeName, NSFontWeightMedium,
+    NSFontWeightRegular, NSForegroundColorAttributeName, NSPanel, NSScreen, NSStringDrawing,
+    NSView, NSWindowCollectionBehavior, NSWindowStyleMask, NSWorkspace,
+};
+use objc2_foundation::{
+    NSArray, NSBundle, NSDictionary, NSNotFound, NSPoint, NSRange, NSRect, NSSize, NSString,
+};
 use objc2_input_method_kit::{IMKInputController, IMKServer};
 use std::{
     cell::RefCell,
     ops::Range,
-    time::{Duration, Instant},
+    path::PathBuf,
+    time::{Duration, Instant, SystemTime},
 };
+
+type UnifiedEngine = PersonalDictionaryTypingEngine<RimeTypingEngine>;
+
+const POPUP_MENU_WINDOW_LEVEL: isize = 101;
 
 struct Client {
     pid: i32,
     owner: Weak<Controller>,
     proxy: Retained<AnyObject>,
 }
+
 fn range(r: NSRange) -> Option<Range<usize>> {
     if r.location == NSNotFound as usize && r.length == 0 {
         return Some(0..0);
@@ -75,83 +102,814 @@ impl TextTarget for Client {
         }
     }
 }
+
 struct Lease {
     session: String,
     pid: i32,
     edit: Composition<Client>,
     updated: Instant,
 }
-thread_local! {
- static OWNER:RefCell<Option<Weak<Controller>>>=const{RefCell::new(None)};
- static LEASE:RefCell<Option<Lease>>=const{RefCell::new(None)};
+
+struct NativePanel {
+    window: Retained<CandidatePanel>,
+    view: Retained<CandidatePanelView>,
 }
+
+struct DictionaryWatcher {
+    path: Option<PathBuf>,
+    modified: Option<SystemTime>,
+}
+
+impl DictionaryWatcher {
+    fn new() -> Self {
+        let path = PersonalDictionary::default_path().ok();
+        let modified = path
+            .as_deref()
+            .and_then(|p| std::fs::metadata(p).ok())
+            .and_then(|m| m.modified().ok());
+        Self { path, modified }
+    }
+
+    fn reload_if_changed(&mut self, session: &mut InlineSession<UnifiedEngine>) {
+        let Some(path) = self.path.as_deref() else {
+            return;
+        };
+        let current = std::fs::metadata(path).ok().and_then(|m| m.modified().ok());
+        if current == self.modified {
+            return;
+        }
+        self.modified = current;
+        if let Ok(dict) = PersonalDictionary::load(path) {
+            session.engine_mut().update_dictionary(dict);
+        }
+    }
+}
+
+thread_local! {
+    static OWNER: RefCell<Option<Weak<Controller>>> = const { RefCell::new(None) };
+    static LEASE: RefCell<Option<Lease>> = const { RefCell::new(None) };
+    static SESSION: RefCell<Option<InlineSession<UnifiedEngine>>> = const { RefCell::new(None) };
+    static DICT_WATCHER: RefCell<Option<DictionaryWatcher>> = const { RefCell::new(None) };
+    static PANEL_STATE: RefCell<CandidatePanelState> = const { RefCell::new(CandidatePanelState {
+        visible: false,
+        dark_mode: false,
+        layout: None,
+    }) };
+    static PANEL_UI: RefCell<Option<NativePanel>> = const { RefCell::new(None) };
+}
+
 fn owner() -> Option<Retained<Controller>> {
     OWNER.with_borrow(|o| o.as_ref()?.load())
 }
+
 fn is_current(c: &Controller) -> bool {
     owner().is_some_and(|v| std::ptr::eq(&*v, c))
 }
+
 fn take() -> Option<Lease> {
     LEASE.take()
 }
-fn cancel() {
+
+fn cancel_voice_lease() {
     if let Some(mut l) = take() {
         l.edit.finish(None);
+    }
+    SESSION.with_borrow_mut(|s| {
+        if let Some(session) = s.as_mut() {
+            session.on_voice_end();
+        }
+    });
+}
+
+fn detect_dark_mode(mtm: MainThreadMarker) -> bool {
+    let app = NSApplication::sharedApplication(mtm);
+    if let Ok(forced) = std::env::var("CHIMEIN_APPEARANCE") {
+        match forced.as_str() {
+            "dark" => return true,
+            "light" => return false,
+            _ => {}
+        }
+    }
+    let appearance = app.effectiveAppearance();
+    let names = unsafe { NSArray::from_slice(&[NSAppearanceNameDarkAqua, NSAppearanceNameAqua]) };
+    appearance
+        .bestMatchFromAppearancesWithNames(&names)
+        .is_some_and(|name| *name == *unsafe { NSAppearanceNameDarkAqua })
+}
+
+fn color_hex(hex: u32, alpha: f64) -> Retained<NSColor> {
+    let (r, g, b) = hex_to_rgb(hex);
+    NSColor::colorWithSRGBRed_green_blue_alpha(r, g, b, alpha)
+}
+
+fn text_attributes(font: &NSFont, color: &NSColor) -> Retained<NSDictionary<NSString, AnyObject>> {
+    unsafe {
+        let keys: [&NSString; 2] = [NSFontAttributeName, NSForegroundColorAttributeName];
+        let font_obj: &AnyObject = &*(font as *const NSFont as *const AnyObject);
+        let color_obj: &AnyObject = &*(color as *const NSColor as *const AnyObject);
+        let vals: [&AnyObject; 2] = [font_obj, color_obj];
+        NSDictionary::from_slices(&keys, &vals)
+    }
+}
+
+fn measure_text_appkit(text: &str, font_size: f64) -> f64 {
+    boundary(estimate_text_width(text, font_size), || {
+        let font = NSFont::systemFontOfSize(font_size);
+        let color = NSColor::blackColor();
+        let attrs = text_attributes(&font, &color);
+        let ns = NSString::from_str(text);
+        let size = unsafe { ns.sizeWithAttributes(Some(&attrs)) };
+        size.width.max(0.0)
+    })
+}
+
+fn draw_text(text: &str, x: f64, y: f64, font: &NSFont, color: &NSColor) {
+    let attrs = text_attributes(font, color);
+    let ns = NSString::from_str(text);
+    unsafe {
+        ns.drawAtPoint_withAttributes(NSPoint::new(x, y), Some(&attrs));
+    }
+}
+
+fn draw_panel_layout(layout: &PanelLayout, palette: PanelPalette) {
+    let bounds = NSRect::new(
+        NSPoint::new(0.5, 0.5),
+        NSSize::new(
+            (layout.width - 1.0).max(1.0),
+            (layout.height - 1.0).max(1.0),
+        ),
+    );
+    let bg_path = NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(
+        bounds,
+        PANEL_CORNER_RADIUS,
+        PANEL_CORNER_RADIUS,
+    );
+    color_hex(palette.surface_card, 0.98).setFill();
+    bg_path.fill();
+    color_hex(palette.border_card, 1.0).setStroke();
+    bg_path.setLineWidth(1.0);
+    bg_path.stroke();
+
+    let preedit_font = NSFont::systemFontOfSize(PREEDIT_FONT_SIZE);
+    let index_font = unsafe {
+        NSFont::monospacedDigitSystemFontOfSize_weight(INDEX_FONT_SIZE, NSFontWeightRegular)
+    };
+    let cand_font = NSFont::systemFontOfSize(CANDIDATE_FONT_SIZE);
+    let cand_highlight_font =
+        unsafe { NSFont::systemFontOfSize_weight(CANDIDATE_FONT_SIZE, NSFontWeightMedium) };
+
+    let text_primary = color_hex(palette.text_primary, 1.0);
+    let text_secondary = color_hex(palette.text_secondary, 1.0);
+    let accent_tonal = color_hex(palette.accent_tonal, 1.0);
+    let accent_on_tonal = color_hex(palette.accent_on_tonal, 1.0);
+    let status_local = color_hex(palette.status_local, 1.0);
+
+    if !layout.preedit.is_empty() {
+        draw_text(
+            &layout.preedit,
+            layout.preedit_x,
+            layout.preedit_y,
+            &preedit_font,
+            &text_secondary,
+        );
+    }
+
+    if let Some(page) = &layout.page {
+        let prev_color = if page.has_prev {
+            color_hex(palette.text_primary, 0.85)
+        } else {
+            color_hex(palette.text_secondary, 0.35)
+        };
+        let next_color = if page.has_next {
+            color_hex(palette.text_primary, 0.85)
+        } else {
+            color_hex(palette.text_secondary, 0.35)
+        };
+        draw_text(
+            "‹",
+            page.prev_rect.x + 5.0,
+            page.prev_rect.y + 1.0,
+            &preedit_font,
+            &prev_color,
+        );
+        draw_text(
+            &page.label,
+            page.label_x,
+            page.label_y,
+            &index_font,
+            &text_secondary,
+        );
+        draw_text(
+            "›",
+            page.next_rect.x + 5.0,
+            page.next_rect.y + 1.0,
+            &preedit_font,
+            &next_color,
+        );
+    }
+
+    if let Some(div_y) = layout.divider_y {
+        color_hex(palette.border_subtle, 1.0).setStroke();
+        NSBezierPath::strokeLineFromPoint_toPoint(
+            NSPoint::new(10.0, div_y),
+            NSPoint::new((layout.width - 10.0).max(10.0), div_y),
+        );
+    }
+
+    for cell in &layout.items {
+        if cell.highlighted {
+            let pill = NSRect::new(
+                NSPoint::new(cell.pill_rect.x, cell.pill_rect.y),
+                NSSize::new(cell.pill_rect.width, cell.pill_rect.height),
+            );
+            let pill_path = NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(
+                pill,
+                PILL_CORNER_RADIUS,
+                PILL_CORNER_RADIUS,
+            );
+            accent_tonal.setFill();
+            pill_path.fill();
+        }
+
+        let num_color = if cell.highlighted {
+            &accent_on_tonal
+        } else {
+            &text_secondary
+        };
+        let label_color = if cell.highlighted {
+            &accent_on_tonal
+        } else {
+            &text_primary
+        };
+        let label_font = if cell.highlighted {
+            &cand_highlight_font
+        } else {
+            &cand_font
+        };
+
+        draw_text(
+            &cell.key_label,
+            cell.key_x,
+            cell.pill_rect.y + 6.0,
+            &index_font,
+            num_color,
+        );
+        draw_text(
+            &cell.text,
+            cell.text_x,
+            cell.pill_rect.y + 4.5,
+            label_font,
+            label_color,
+        );
+
+        if let Some((cx, cy)) = cell.dot_center {
+            let dot = NSRect::new(NSPoint::new(cx - 2.0, cy - 2.0), NSSize::new(4.0, 4.0));
+            let dot_path = NSBezierPath::bezierPathWithOvalInRect(dot);
+            status_local.setFill();
+            dot_path.fill();
+        }
     }
 }
 
 define_class!(
- #[unsafe(super(IMKInputController))]
- #[thread_kind=MainThreadOnly]
- #[name="ChimeInInputController"]
- struct Controller;
- impl Controller {
-    #[unsafe(method(activateServer:))]
-    fn activate(&self,sender:Option<&AnyObject>){
-        boundary((),||{
-            unsafe{let _:()=msg_send![super(self),activateServer:sender];}
-            if !is_current(self){take();OWNER.set(Some(Weak::new(self)));}
-        })
+    #[unsafe(super(NSPanel))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "ChimeInCandidatePanel"]
+    struct CandidatePanel;
+
+    impl CandidatePanel {
+        #[unsafe(method(canBecomeKeyWindow))]
+        fn can_become_key_window(&self) -> Bool {
+            Bool::NO
+        }
+
+        #[unsafe(method(canBecomeMainWindow))]
+        fn can_become_main_window(&self) -> Bool {
+            Bool::NO
+        }
     }
-    #[unsafe(method(deactivateServer:))]
-    fn deactivate(&self,sender:Option<&AnyObject>){
-        boundary((),||{
-            if is_current(self){take();OWNER.set(None);}
-            unsafe{let _:()=msg_send![super(self),deactivateServer:sender];}
-        })
-    }
-    #[unsafe(method(handleEvent:client:))]
-    fn handle(&self,event:Option<&NSEvent>,_:Option<&AnyObject>)->Bool{
-        Bool::new(boundary(false,||{
-            if !is_current(self) || !LEASE.with_borrow(Option::is_some){return false}
-            let Some(e)=event.filter(|e|e.r#type()==NSEventType::KeyDown) else{return false};
-            cancel(); e.keyCode()==53
-        }))
-    }
-    #[unsafe(method(commitComposition:))]
-    fn commit(&self,_:Option<&AnyObject>){boundary((),||{if is_current(self){take();}})}
- }
 );
+
+define_class!(
+    #[unsafe(super(NSView))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "ChimeInCandidatePanelView"]
+    struct CandidatePanelView;
+
+    impl CandidatePanelView {
+        #[unsafe(method(isFlipped))]
+        fn is_flipped(&self) -> Bool {
+            Bool::YES
+        }
+
+        #[unsafe(method(acceptsFirstMouse:))]
+        fn accepts_first_mouse(&self, _event: Option<&NSEvent>) -> Bool {
+            Bool::YES
+        }
+
+        #[unsafe(method(drawRect:))]
+        fn draw_rect(&self, _dirty: NSRect) {
+            boundary((), || {
+                PANEL_STATE.with_borrow(|state| {
+                    if let Some(layout) = &state.layout {
+                        draw_panel_layout(layout, state.palette());
+                    }
+                });
+            });
+        }
+
+        #[unsafe(method(mouseDown:))]
+        fn mouse_down(&self, event: Option<&NSEvent>) {
+            boundary((), || {
+                let Some(event) = event else { return };
+                let pt = self.convertPoint_fromView(event.locationInWindow(), None);
+                let hit = PANEL_STATE.with_borrow(|state| {
+                    state
+                        .layout
+                        .as_ref()
+                        .and_then(|layout| layout.hit_test(pt.x, pt.y))
+                });
+                let Some(hit) = hit else { return };
+                handle_panel_hit(hit);
+            });
+        }
+    }
+);
+
+fn ensure_panel(mtm: MainThreadMarker) {
+    PANEL_UI.with_borrow_mut(|slot| {
+        if slot.is_some() {
+            return;
+        }
+        let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(160.0, 64.0));
+        let style = NSWindowStyleMask::Borderless | NSWindowStyleMask::NonactivatingPanel;
+        let window: Retained<CandidatePanel> = unsafe {
+            msg_send![
+                CandidatePanel::alloc(mtm),
+                initWithContentRect: frame,
+                styleMask: style,
+                backing: NSBackingStoreType::Buffered,
+                defer: false
+            ]
+        };
+        window.setFloatingPanel(true);
+        window.setBecomesKeyOnlyIfNeeded(true);
+        window.setHidesOnDeactivate(false);
+        window.setOpaque(false);
+        window.setBackgroundColor(Some(&NSColor::clearColor()));
+        window.setHasShadow(true);
+        window.setLevel(POPUP_MENU_WINDOW_LEVEL);
+        window.setCollectionBehavior(
+            NSWindowCollectionBehavior::CanJoinAllSpaces
+                | NSWindowCollectionBehavior::FullScreenAuxiliary
+                | NSWindowCollectionBehavior::IgnoresCycle,
+        );
+
+        let view: Retained<CandidatePanelView> =
+            unsafe { msg_send![CandidatePanelView::alloc(mtm), initWithFrame: frame] };
+        window.setContentView(Some(&view));
+        *slot = Some(NativePanel { window, view });
+    });
+}
+
+fn hide_panel() {
+    PANEL_STATE.with_borrow_mut(|state| state.hide());
+    PANEL_UI.with_borrow(|slot| {
+        if let Some(panel) = slot.as_ref() {
+            panel.window.orderOut(None);
+        }
+    });
+}
+
+fn query_caret_rect(client: &AnyObject, caret_utf16: usize) -> Rect {
+    boundary(Rect::default(), || {
+        // Prefer IMKTextInput `attributesForCharacterIndex:lineHeightRectangle:` per ADR-0005.
+        let mut line_rect = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(0.0, 0.0));
+        let responds_attr: Bool = unsafe {
+            msg_send![client, respondsToSelector: sel!(attributesForCharacterIndex:lineHeightRectangle:)]
+        };
+        if responds_attr.as_bool() {
+            let _: Option<Retained<AnyObject>> = unsafe {
+                msg_send![
+                    client,
+                    attributesForCharacterIndex: caret_utf16,
+                    lineHeightRectangle: &mut line_rect as *mut NSRect
+                ]
+            };
+            let rect = Rect::new(
+                line_rect.origin.x,
+                line_rect.origin.y,
+                line_rect.size.width,
+                line_rect.size.height,
+            );
+            if !rect.is_zero() {
+                return rect;
+            }
+        }
+
+        // Fallback to NSTextInputClient `firstRectForCharacterRange:actualRange:`.
+        let responds_first: Bool = unsafe {
+            msg_send![client, respondsToSelector: sel!(firstRectForCharacterRange:actualRange:)]
+        };
+        if responds_first.as_bool() {
+            let mut actual = NSRange::new(0, 0);
+            let first: NSRect = unsafe {
+                msg_send![
+                    client,
+                    firstRectForCharacterRange: NSRange::new(caret_utf16, 0),
+                    actualRange: &mut actual as *mut NSRange
+                ]
+            };
+            let rect = Rect::new(
+                first.origin.x,
+                first.origin.y,
+                first.size.width,
+                first.size.height,
+            );
+            if !rect.is_zero() {
+                return rect;
+            }
+        }
+
+        Rect::default()
+    })
+}
+
+fn visible_screen_for_caret(mtm: MainThreadMarker, caret: Rect) -> Rect {
+    let screens = NSScreen::screens(mtm);
+    let cx = caret.x + caret.width * 0.5;
+    let cy = caret.y + caret.height * 0.5;
+    if !caret.is_zero() {
+        for screen in screens.iter() {
+            let frame = screen.frame();
+            if cx >= frame.origin.x
+                && cx <= frame.origin.x + frame.size.width
+                && cy >= frame.origin.y
+                && cy <= frame.origin.y + frame.size.height
+            {
+                let v = screen.visibleFrame();
+                return Rect::new(v.origin.x, v.origin.y, v.size.width, v.size.height);
+            }
+        }
+    }
+    if let Some(main) = NSScreen::mainScreen(mtm).or_else(|| screens.firstObject()) {
+        let v = main.visibleFrame();
+        return Rect::new(v.origin.x, v.origin.y, v.size.width, v.size.height);
+    }
+    Rect::new(0.0, 0.0, 1440.0, 900.0)
+}
+
+fn show_panel(mtm: MainThreadMarker, client: &AnyObject, state: &CompositionState) {
+    ensure_panel(mtm);
+    let dark = detect_dark_mode(mtm);
+    let layout_opt = PANEL_STATE.with_borrow_mut(|panel_state| {
+        panel_state.set_dark_mode(dark);
+        if panel_state.show(state, measure_text_appkit) {
+            panel_state.layout.clone()
+        } else {
+            None
+        }
+    });
+    let Some(layout) = layout_opt else {
+        hide_panel();
+        return;
+    };
+
+    let caret = query_caret_rect(client, state.caret_utf16);
+    let screen_visible = visible_screen_for_caret(mtm, caret);
+    let placed = place_panel_rect(caret, layout.width, layout.height, screen_visible);
+    let frame = NSRect::new(
+        NSPoint::new(placed.x, placed.y),
+        NSSize::new(placed.width, placed.height),
+    );
+    let view_bounds = NSRect::new(
+        NSPoint::new(0.0, 0.0),
+        NSSize::new(placed.width, placed.height),
+    );
+
+    PANEL_UI.with_borrow(|slot| {
+        if let Some(panel) = slot.as_ref() {
+            let appearance_name = if dark {
+                unsafe { NSAppearanceNameDarkAqua }
+            } else {
+                unsafe { NSAppearanceNameAqua }
+            };
+            panel
+                .window
+                .setAppearance(NSAppearance::appearanceNamed(appearance_name).as_deref());
+            panel.window.setFrame_display(frame, true);
+            panel.view.setFrame(view_bounds);
+            panel.view.setNeedsDisplay(true);
+            panel.window.orderFrontRegardless();
+        }
+    });
+}
+
+fn client_insert_text(client: &AnyObject, text: &str) {
+    let s = NSString::from_str(text);
+    let replace = NSRange::new(NSNotFound as usize, 0);
+    unsafe {
+        let _: () = msg_send![client, insertText: &*s, replacementRange: replace];
+    }
+}
+
+fn client_set_marked_text(client: &AnyObject, text: &str, caret_utf16: usize) {
+    let s = NSString::from_str(text);
+    let clamped = caret_utf16.min(s.length());
+    let replace = NSRange::new(NSNotFound as usize, 0);
+    unsafe {
+        let _: () = msg_send![
+            client,
+            setMarkedText: &*s,
+            selectionRange: NSRange::new(clamped, 0),
+            replacementRange: replace
+        ];
+    }
+}
+
+fn apply_actions(mtm: MainThreadMarker, client: Option<&AnyObject>, actions: ImeActions) -> bool {
+    if actions.cancel_voice {
+        cancel_voice_lease();
+        hide_panel();
+    }
+
+    if let Some(text) = actions.commit_text.as_deref() {
+        if let Some(client) = client {
+            client_insert_text(client, text);
+        }
+    }
+
+    match actions.marked {
+        Some(MarkedUpdate::Clear) => {
+            // If we did not already replace marked text via `insertText:`, clear it explicitly.
+            if actions.commit_text.is_none() {
+                if let Some(client) = client {
+                    client_set_marked_text(client, "", 0);
+                }
+            }
+            hide_panel();
+        }
+        Some(MarkedUpdate::Composing(ref state)) => {
+            if let Some(client) = client {
+                let marked_text = if state.preedit.is_empty() {
+                    state.raw_input.as_str()
+                } else {
+                    state.preedit.as_str()
+                };
+                client_set_marked_text(client, marked_text, state.caret_utf16);
+                show_panel(mtm, client, state);
+            }
+        }
+        None => {}
+    }
+
+    actions.consumed
+}
+
+fn handle_panel_hit(hit: PanelHit) {
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+    let Some(controller) = owner() else { return };
+    let client: Option<Retained<AnyObject>> = unsafe { msg_send![&*controller, client] };
+    let actions = SESSION.with_borrow_mut(|slot| {
+        let Some(session) = slot.as_mut() else {
+            return ImeActions::default();
+        };
+        match hit {
+            PanelHit::Candidate(idx) => session.on_select_candidate(idx),
+            PanelHit::PrevPage => session.on_page(false),
+            PanelHit::NextPage => session.on_page(true),
+        }
+    });
+    let _ = apply_actions(mtm, client.as_deref(), actions);
+}
+
+fn event_to_key_input(event: &NSEvent) -> KeyEventInput {
+    let flags = event.modifierFlags();
+    let chars = event.characters().map(|s| s.to_string());
+    KeyEventInput {
+        key_code: event.keyCode(),
+        chars,
+        shift: flags.contains(NSEventModifierFlags::Shift),
+        caps_lock: flags.contains(NSEventModifierFlags::CapsLock),
+        command: flags.contains(NSEventModifierFlags::Command),
+        control: flags.contains(NSEventModifierFlags::Control),
+        option: flags.contains(NSEventModifierFlags::Option),
+    }
+}
+
+fn refresh_dictionary_if_changed() {
+    SESSION.with_borrow_mut(|s_slot| {
+        DICT_WATCHER.with_borrow_mut(|w_slot| {
+            if let (Some(session), Some(watcher)) = (s_slot.as_mut(), w_slot.as_mut()) {
+                watcher.reload_if_changed(session);
+            }
+        });
+    });
+}
+
+define_class!(
+    #[unsafe(super(IMKInputController))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "ChimeInInputController"]
+    struct Controller;
+
+    impl Controller {
+        #[unsafe(method(recognizedEvents:))]
+        fn recognized_events(&self, _sender: Option<&AnyObject>) -> usize {
+            (NSEventMask::KeyDown | NSEventMask::FlagsChanged).0 as usize
+        }
+
+        #[unsafe(method(activateServer:))]
+        fn activate(&self, sender: Option<&AnyObject>) {
+            boundary((), || {
+                unsafe {
+                    let _: () = msg_send![super(self), activateServer: sender];
+                }
+                if !is_current(self) {
+                    cancel_voice_lease();
+                    hide_panel();
+                    SESSION.with_borrow_mut(|slot| {
+                        if let Some(session) = slot.as_mut() {
+                            let _ = session.on_deactivate();
+                        }
+                    });
+                    OWNER.set(Some(Weak::new(self)));
+                }
+                refresh_dictionary_if_changed();
+            })
+        }
+
+        #[unsafe(method(deactivateServer:))]
+        fn deactivate(&self, sender: Option<&AnyObject>) {
+            boundary((), || {
+                if is_current(self) {
+                    cancel_voice_lease();
+                    let actions = SESSION.with_borrow_mut(|slot| {
+                        slot.as_mut()
+                            .map(InlineSession::on_deactivate)
+                            .unwrap_or_default()
+                    });
+                    if let Some(mtm) = MainThreadMarker::new() {
+                        let _ = apply_actions(mtm, sender, actions);
+                    } else {
+                        hide_panel();
+                    }
+                    OWNER.set(None);
+                }
+                unsafe {
+                    let _: () = msg_send![super(self), deactivateServer: sender];
+                }
+            })
+        }
+
+        #[unsafe(method(handleEvent:client:))]
+        fn handle(&self, event: Option<&NSEvent>, client: Option<&AnyObject>) -> Bool {
+            Bool::new(boundary(false, || {
+                if !is_current(self) {
+                    return false;
+                }
+                let Some(mtm) = MainThreadMarker::new() else {
+                    return false;
+                };
+                let Some(event) = event else {
+                    return false;
+                };
+                match event.r#type() {
+                    NSEventType::FlagsChanged => {
+                        let flags = event.modifierFlags();
+                        let shift = flags.contains(NSEventModifierFlags::Shift);
+                        let other_mods = flags.intersects(
+                            NSEventModifierFlags::Command
+                                | NSEventModifierFlags::Control
+                                | NSEventModifierFlags::Option
+                                | NSEventModifierFlags::Function,
+                        );
+                        let actions = SESSION.with_borrow_mut(|slot| {
+                            slot.as_mut()
+                                .map(|s| s.on_flags_changed(shift, other_mods, Instant::now()))
+                                .unwrap_or_default()
+                        });
+                        apply_actions(mtm, client, actions)
+                    }
+                    NSEventType::KeyDown => {
+                        let key_input = event_to_key_input(event);
+                        let actions = SESSION.with_borrow_mut(|slot| {
+                            if let Some(session) = slot.as_mut() {
+                                session.on_key_down(&key_input)
+                            } else if LEASE.with_borrow(Option::is_some) {
+                                ImeActions {
+                                    consumed: key_input.key_code == 53,
+                                    cancel_voice: true,
+                                    ..ImeActions::default()
+                                }
+                            } else {
+                                ImeActions::default()
+                            }
+                        });
+                        apply_actions(mtm, client, actions)
+                    }
+                    _ => false,
+                }
+            }))
+        }
+
+        #[unsafe(method(inputText:client:))]
+        fn input_text(&self, string: Option<&NSString>, client: Option<&AnyObject>) -> Bool {
+            Bool::new(boundary(false, || {
+                if !is_current(self) {
+                    return false;
+                }
+                let Some(mtm) = MainThreadMarker::new() else {
+                    return false;
+                };
+                let Some(text) = string.map(|s| s.to_string()) else {
+                    return false;
+                };
+                let actions = SESSION.with_borrow_mut(|slot| {
+                    slot.as_mut()
+                        .map(|s| s.on_input_text(&text))
+                        .unwrap_or_default()
+                });
+                apply_actions(mtm, client, actions)
+            }))
+        }
+
+        #[unsafe(method(commitComposition:))]
+        fn commit(&self, client: Option<&AnyObject>) {
+            boundary((), || {
+                if is_current(self) {
+                    let _ = take();
+                    SESSION.with_borrow_mut(|slot| {
+                        if let Some(session) = slot.as_mut() {
+                            session.on_voice_end();
+                        }
+                    });
+                    let actions = SESSION.with_borrow_mut(|slot| {
+                        slot.as_mut()
+                            .map(InlineSession::on_commit_composition)
+                            .unwrap_or_default()
+                    });
+                    if let Some(mtm) = MainThreadMarker::new() {
+                        let _ = apply_actions(mtm, client, actions);
+                    } else {
+                        hide_panel();
+                    }
+                }
+            })
+        }
+    }
+);
+
 fn process(p: Payload) -> Edit {
     let existing = take();
     let Some(c) = owner().filter(|_| !secure_input()) else {
+        SESSION.with_borrow_mut(|slot| {
+            if let Some(s) = slot.as_mut() {
+                s.on_voice_end();
+            }
+        });
         return Edit::Guarded;
     };
     if p.op == Op::Begin {
         if let Some(mut old) = existing {
             old.edit.finish(None);
+            SESSION.with_borrow_mut(|slot| {
+                if let Some(s) = slot.as_mut() {
+                    s.on_voice_end();
+                }
+            });
             return Edit::Interrupted;
         }
         let proxy: Option<Retained<AnyObject>> = unsafe { msg_send![&*c, client] };
         let Some(proxy) = proxy else {
             return Edit::Guarded;
         };
+
+        // Single-owner arbitration (ADR-0005): deterministically clear any active
+        // Pinyin pre-edit and hide the candidate panel before acquiring the voice lease.
+        let cleared_typing = SESSION.with_borrow_mut(|slot| {
+            slot.as_mut()
+                .map(InlineSession::on_voice_begin)
+                .unwrap_or(false)
+        });
+        if cleared_typing {
+            client_set_marked_text(&proxy, "", 0);
+        }
+        hide_panel();
+
         let client = Client {
             pid: p.target,
             owner: Weak::from_retained(&c),
             proxy,
         };
         let Some(edit) = Composition::new(client) else {
+            SESSION.with_borrow_mut(|slot| {
+                if let Some(s) = slot.as_mut() {
+                    s.on_voice_end();
+                }
+            });
             return Edit::Guarded;
         };
         LEASE.set(Some(Lease {
@@ -163,6 +921,11 @@ fn process(p: Payload) -> Edit {
         return Edit::Applied;
     }
     let Some(mut l) = existing else {
+        SESSION.with_borrow_mut(|slot| {
+            if let Some(s) = slot.as_mut() {
+                s.on_voice_end();
+            }
+        });
         return Edit::Interrupted;
     };
     if l.pid != p.target || l.session != p.session {
@@ -175,27 +938,105 @@ fn process(p: Payload) -> Edit {
             if r == Edit::Applied && is_current(&c) {
                 l.updated = Instant::now();
                 LEASE.set(Some(l));
+            } else {
+                SESSION.with_borrow_mut(|slot| {
+                    if let Some(s) = slot.as_mut() {
+                        s.on_voice_end();
+                    }
+                });
             }
             r
         }
-        Op::Finish => l.edit.finish(Some(&p.text)),
-        Op::Cancel => l.edit.finish(None),
+        Op::Finish => {
+            let r = l.edit.finish(Some(&p.text));
+            SESSION.with_borrow_mut(|slot| {
+                if let Some(s) = slot.as_mut() {
+                    s.on_voice_end();
+                }
+            });
+            r
+        }
+        Op::Cancel => {
+            let r = l.edit.finish(None);
+            SESSION.with_borrow_mut(|slot| {
+                if let Some(s) = slot.as_mut() {
+                    s.on_voice_end();
+                }
+            });
+            r
+        }
         Op::Begin => Edit::Interrupted,
     }
 }
+
 fn expire(_: MainThreadMarker) {
     if LEASE.with_borrow(|l| {
         l.as_ref()
             .is_some_and(|l| l.updated.elapsed() > Duration::from_secs(70))
     }) {
-        cancel()
+        cancel_voice_lease();
     }
+    refresh_dictionary_if_changed();
     later(Duration::from_secs(1), expire)
 }
+
+fn init_typing_session(bundle: &NSBundle) -> anyhow::Result<InlineSession<UnifiedEngine>> {
+    let resources = bundle.resourcePath().map(|p| PathBuf::from(p.to_string()));
+    let shared_dir = resolve_shared_data_dir(resources.as_deref())?;
+    let config = UserDictionaryConfig::default_for_shared_dir(shared_dir)?;
+    let rime = RimeTypingEngine::new(config)?;
+    let dict = PersonalDictionary::default_path()
+        .and_then(|p| PersonalDictionary::load(&p))
+        .unwrap_or_default();
+    let fused = PersonalDictionaryTypingEngine::new(rime, dict);
+    Ok(InlineSession::new(fused))
+}
+
+fn verify_typing_and_panel(mtm: MainThreadMarker, bundle: &NSBundle) -> anyhow::Result<()> {
+    let mut session = init_typing_session(bundle)?;
+    let mut last_state = None;
+    for ch in "nihao".chars() {
+        let actions = session.on_key_down(&KeyEventInput {
+            chars: Some(ch.to_string()),
+            ..Default::default()
+        });
+        if let Some(MarkedUpdate::Composing(state)) = actions.marked {
+            last_state = Some(state);
+        }
+    }
+    let state = last_state.ok_or_else(|| anyhow::anyhow!("librime produced no composition"))?;
+    let top = state
+        .candidates
+        .first()
+        .map(|c| c.text.as_str())
+        .unwrap_or("");
+    if top != "你好" {
+        anyhow::bail!("unexpected top candidate for `nihao`: {top:?}");
+    }
+    let layout = compute_panel_layout(&state, estimate_text_width)
+        .ok_or_else(|| anyhow::anyhow!("candidate panel produced empty layout"))?;
+    if layout.items.is_empty() {
+        anyhow::bail!("candidate panel layout has no items");
+    }
+    ensure_panel(mtm);
+    PANEL_UI.with_borrow(|slot| {
+        let panel = slot
+            .as_ref()
+            .expect("candidate panel initialized during verification");
+        assert!(!panel.window.canBecomeKeyWindow());
+        assert!(!panel.window.canBecomeMainWindow());
+    });
+    hide_panel();
+    session.engine_mut().reset();
+    Ok(())
+}
+
 fn main() -> anyhow::Result<()> {
     let mtm = MainThreadMarker::new().unwrap();
     let app = NSApplication::sharedApplication(mtm);
     let _ = Controller::class();
+    let _ = CandidatePanel::class();
+    let _ = CandidatePanelView::class();
     let bundle = NSBundle::mainBundle();
     let name = bundle
         .objectForInfoDictionaryKey(&NSString::from_str("InputMethodConnectionName"))
@@ -210,9 +1051,21 @@ fn main() -> anyhow::Result<()> {
     }
     .ok_or_else(|| anyhow::anyhow!("IMK server unavailable"))?;
     if std::env::args().any(|a| a == "--verify-server") {
+        verify_typing_and_panel(mtm, &bundle)?;
         println!("ChimeInInline IMKServer initialized; ChimeInInputController loaded");
         return Ok(());
     }
+
+    match init_typing_session(&bundle) {
+        Ok(session) => {
+            SESSION.set(Some(session));
+            DICT_WATCHER.set(Some(DictionaryWatcher::new()));
+        }
+        Err(err) => {
+            eprintln!("chimein-inline: librime initialization failed: {err:#}");
+        }
+    }
+
     let listener = wire::listen()?;
     std::thread::spawn(move || {
         for mut stream in listener.incoming().flatten() {
@@ -246,4 +1099,174 @@ fn main() -> anyhow::Result<()> {
     expire(mtm);
     app.run();
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chimein_core::typing::{CandidateSource, TypingMode};
+    use chimein_macos::inline_ime::{
+        KEY_DELETE, KEY_DOWN_ARROW, KEY_ESCAPE, KEY_RETURN, KEY_SPACE, KEY_TAB,
+    };
+    use objc2_foundation::NSUUID;
+
+    fn make_real_session(
+        dir: &std::path::Path,
+        dict: PersonalDictionary,
+    ) -> InlineSession<UnifiedEngine> {
+        let shared = resolve_shared_data_dir(None).expect("resolve shared Rime data dir");
+        let cfg = UserDictionaryConfig::for_app_data_dir(shared, dir);
+        let rime = RimeTypingEngine::new(cfg).expect("init RimeTypingEngine");
+        InlineSession::new(PersonalDictionaryTypingEngine::new(rime, dict))
+    }
+
+    fn type_chars(session: &mut InlineSession<UnifiedEngine>, text: &str) -> ImeActions {
+        let mut last = ImeActions::default();
+        for ch in text.chars() {
+            last = session.on_key_down(&KeyEventInput {
+                chars: Some(ch.to_string()),
+                ..Default::default()
+            });
+        }
+        last
+    }
+
+    #[test]
+    fn real_librime_inline_session_typing_paging_personal_dict_shift_and_voice_arbitration() {
+        let dir = std::env::temp_dir().join(format!(
+            "chimein-inline-test-{}-{}",
+            std::process::id(),
+            NSUUID::UUID().UUIDString()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let mut dict = PersonalDictionary::default();
+        dict.upsert("chime".into(), "ChimeIn".into(), vec!["chimein".into()])
+            .unwrap();
+        let mut session = make_real_session(&dir, dict);
+
+        // 1. Pinyin typing + Space commit.
+        let actions = type_chars(&mut session, "nihao");
+        assert!(actions.consumed);
+        let state = match actions.marked {
+            Some(MarkedUpdate::Composing(s)) => s,
+            other => panic!("expected Composing, got {other:?}"),
+        };
+        assert_eq!(state.candidates[0].text, "你好");
+        let committed = session.on_key_down(&KeyEventInput {
+            key_code: KEY_SPACE,
+            ..Default::default()
+        });
+        assert_eq!(committed.commit_text.as_deref(), Some("你好"));
+        assert!(!session.is_composing());
+
+        // 2. PersonalDictionary fusion + Space commit.
+        let pd = type_chars(&mut session, "chimein");
+        let pd_state = match pd.marked {
+            Some(MarkedUpdate::Composing(s)) => s,
+            other => panic!("expected Composing for chimein, got {other:?}"),
+        };
+        assert_eq!(pd_state.candidates[0].text, "ChimeIn");
+        assert_eq!(
+            pd_state.candidates[0].source,
+            CandidateSource::PersonalDictionary
+        );
+        let pd_commit = session.on_key_down(&KeyEventInput {
+            key_code: KEY_SPACE,
+            ..Default::default()
+        });
+        assert_eq!(pd_commit.commit_text.as_deref(), Some("ChimeIn"));
+
+        // 3. Paging with '=' / '-' / Tab and ArrowDown selection.
+        let p0 = match type_chars(&mut session, "shi").marked {
+            Some(MarkedUpdate::Composing(s)) => s,
+            other => panic!("expected Composing for shi, got {other:?}"),
+        };
+        assert_eq!(p0.page_no, 0);
+        assert!(p0.has_more);
+        let p1 = match session
+            .on_key_down(&KeyEventInput {
+                key_code: KEY_TAB,
+                ..Default::default()
+            })
+            .marked
+        {
+            Some(MarkedUpdate::Composing(s)) => s,
+            other => panic!("expected page 1 after Tab, got {other:?}"),
+        };
+        assert_eq!(p1.page_no, 1);
+        let back = match session
+            .on_key_down(&KeyEventInput {
+                chars: Some("-".into()),
+                ..Default::default()
+            })
+            .marked
+        {
+            Some(MarkedUpdate::Composing(s)) => s,
+            other => panic!("expected page 0 after '-', got {other:?}"),
+        };
+        assert_eq!(back.page_no, 0);
+        let moved = match session
+            .on_key_down(&KeyEventInput {
+                key_code: KEY_DOWN_ARROW,
+                ..Default::default()
+            })
+            .marked
+        {
+            Some(MarkedUpdate::Composing(s)) => s,
+            other => panic!("expected Composing after ArrowDown, got {other:?}"),
+        };
+        assert_eq!(moved.highlighted_index, 1);
+        let esc = session.on_key_down(&KeyEventInput {
+            key_code: KEY_ESCAPE,
+            ..Default::default()
+        });
+        assert!(esc.consumed);
+        assert_eq!(esc.marked, Some(MarkedUpdate::Clear));
+        assert!(!session.is_composing());
+
+        // 4. Backspace + Enter raw commit.
+        let _ = type_chars(&mut session, "abc");
+        let _ = session.on_key_down(&KeyEventInput {
+            key_code: KEY_DELETE,
+            ..Default::default()
+        });
+        let raw = session.on_key_down(&KeyEventInput {
+            key_code: KEY_RETURN,
+            ..Default::default()
+        });
+        assert_eq!(raw.commit_text.as_deref(), Some("ab"));
+
+        // 5. Voice Begin arbitration clears active Pinyin pre-edit and restores Chinese typing afterward.
+        let _ = type_chars(&mut session, "zhongwen");
+        assert!(session.is_composing());
+        assert!(session.on_voice_begin());
+        assert!(!session.is_composing());
+        assert!(session.is_voice_active());
+        session.on_voice_end();
+        assert!(!session.is_voice_active());
+        assert_eq!(session.mode(), TypingMode::Chinese);
+        let resumed = type_chars(&mut session, "ceshi");
+        assert!(matches!(
+            resumed.marked,
+            Some(MarkedUpdate::Composing(ref s)) if s.candidates[0].text == "测试"
+        ));
+
+        // 6. Lone Shift tap commits raw pre-edit and toggles to English mode.
+        let t0 = Instant::now();
+        session.on_flags_changed(true, false, t0);
+        let toggled = session.on_flags_changed(false, false, t0 + Duration::from_millis(90));
+        assert_eq!(toggled.commit_text.as_deref(), Some("ceshi"));
+        assert_eq!(toggled.mode_changed, Some(TypingMode::English));
+        assert!(
+            !session
+                .on_key_down(&KeyEventInput {
+                    chars: Some("a".into()),
+                    ..Default::default()
+                })
+                .consumed
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
