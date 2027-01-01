@@ -2,8 +2,24 @@ name: CI
 
 on:
   push:
+    paths-ignore: &prose
+      - README.md
+      - README.zh-CN.md
+      - apps/ios/README.md
+      - apps/macos/README.md
+      - docs/architecture.md
+      - docs/comparable.md
+      - docs/linux-ci.md
+      - docs/mac-settings-study.md
+      - docs/product-brief.md
+      - docs/release.md
+      - docs/adr/0001-native-macos-shell-over-electron-and-tauri.md
+      - docs/adr/0002-handy-worker-isolation-with-transcribe-cpp.md
+      - docs/adr/0003-verified-single-write-no-clipboard-fallback.md
+      - docs/adr/0004-contracts-first-no-premature-cross-platform-sdk.md
     branches: [main]
   pull_request:
+    paths-ignore: *prose
     branches: [main]
   workflow_dispatch:
 

@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { analyzeCommits } from "@semantic-release/commit-analyzer";
 import semver from "semver";
+import { docsOnly } from "./docs-only.mjs";
 
 const repo = "NoSugarCoffee/ChimeIn";
 const remote = `https://github.com/${repo}.git`;
@@ -19,11 +20,26 @@ function wait(reason) {
 
 function checkMain(head) {
   if (api("git/ref/heads/main").object.sha !== head) wait("refresh main");
-  const { workflow_runs: runs } = api(`actions/runs?event=push&branch=main&head_sha=${head}`);
-  for (const path of [".github/workflows/ci.yml", ".github/workflows/release.yml"]) {
-    const run = runs.find(r => r.path === path && r.head_sha === head && r.event === "push" && r.head_branch === "main");
-    if (!run || run.status !== "completed") wait(`${path} pending on ${head}`);
-    if (run.conclusion !== "success") throw new Error(`Check ${run.html_url}: ${run.conclusion}`);
+  let sha = head;
+  for (;;) {
+    const { workflow_runs: runs, total_count: count } = api(`actions/runs?event=push&branch=main&head_sha=${sha}`);
+    if (!Array.isArray(runs) || runs.length !== count) wait(`incomplete run list on ${sha}`);
+    if (runs.length === 0) {
+      const parents = git("show", "--no-notes", "-s", "--format=%P", sha);
+      if (docsOnly("push", parents, sha)) {
+        if (process.env.CHIMEIN_ALLOW_DOCS_CI_BASE !== "1") wait(`documentation-only ${sha} has no exact push checks`);
+        sha = parents;
+        continue;
+      }
+    }
+    for (const path of [".github/workflows/ci.yml", ".github/workflows/release.yml"]) {
+      const matches = runs.filter(r => r.path === path && r.head_sha === sha && r.event === "push" && r.head_branch === "main");
+      if (matches.length !== 1 || matches[0].status !== "completed") wait(`verify ${path} on ${sha}`);
+      const [run] = matches;
+      if (run.conclusion !== "success") throw new Error(`Check ${run.html_url}: ${run.conclusion}`);
+    }
+    if (sha !== head) console.log(`CI_BASE ${sha} for ${head}`);
+    return;
   }
 }
 

@@ -23,7 +23,7 @@ The core library follows the root workspace version independently. Update both l
 
 ## Automatic macOS version PRs
 
-Use a Conventional Commit PR title. The squash subject must preserve that exact title. The version job validates the title at open, edit, synchronize, reopen and ready-for-review. A scope is optional and uses lowercase letters, digits, dots, slashes, underscores or hyphens. Use a lowercase type, optional scope, optional `!`, a colon, a space and a summary.
+Use a Conventional Commit PR title. The squash subject must preserve that exact title. For PRs outside the [documentation-only filter](linux-ci.md#documentation-only-changes), the version job validates the title at open, edit, synchronize, reopen and ready-for-review. A maintainer must still validate the latest title before every squash, including filtered PRs. A scope is optional and uses lowercase letters, digits, dots, slashes, underscores or hyphens. Use a lowercase type, optional scope, optional `!`, a colon, a space and a summary.
 
 | Squash message | Result |
 |---|---|
@@ -47,7 +47,11 @@ After a merge, or to retry a missed event, run on the latest clean main checkout
 ./scripts/auto-version.sh
 ```
 
-The script runs in a temporary clone. It rechecks upstream main, both the CI and macOS release checks push runs for that exact SHA, and open version PRs before pushing. It uses the same Rust writer as manual changes. Reviewed Unreleased text takes priority, with analyzed commit subjects as a fallback. Review generated notes before distribution. Each build gets one `automation/macos-build-N` branch. The PR follows normal checks and squash approval. Only its merge persists the changes on main. No direct main push is permitted.
+The script runs in a temporary clone. By default it requires successful CI and macOS release checks push runs for the exact upstream main SHA. It rechecks the gate and open version PRs before pushing.
+
+A documentation-only merge may have no push runs. The default is to wait. Only with separate owner authorization for version reconciliation, use `CHIMEIN_ALLOW_DOCS_CI_BASE=1 ./scripts/auto-version.sh` for that invocation. The maintainer must invoke the script even if the latest merge is documentation. The script walks back only across single-parent documentation-only commits with no push runs and reports the checked ancestor as `CI_BASE`. Both push workflows must succeed there. Partial results, failed checks or unverified code stop processing. The release cursor and commit analysis still cover the latest main SHA, including any earlier unversioned changes.
+
+The script uses the same Rust writer as manual changes. Reviewed Unreleased text takes priority, with analyzed commit subjects as a fallback. Review generated notes before distribution. Each build gets one `automation/macos-build-N` branch. The PR follows normal checks and squash approval. Only its merge persists the changes on main. No direct main push is permitted.
 
 | Result | Exit | Action |
 |---|---:|---|
@@ -62,7 +66,7 @@ For a local test using a disposable Git remote and a simulated GitHub API, run t
 
 ```bash
 npm ci --prefix tools/release/semantic --legacy-peer-deps --ignore-scripts --no-audit --no-fund
-node --test tools/release/semantic/auto.test.mjs
+node --test tools/release/semantic/*.test.mjs
 ```
 
 ## Prepare a manual version change
