@@ -88,7 +88,12 @@ name="ChimeIn-$version-build$build-${GITHUB_SHA:0:12}-macos-arm64-test"
 dest="$RUNNER_TEMP/chimein-dmg"
 mkdir "$dest"
 image="$dest/$name.dmg"
-hdiutil create -volname "ChimeIn $version Test" -srcfolder "$work/stage" -fs HFS+ -format UDZO "$image"
+# The headless runner denies the writable mount used by legacy HFS+ creation.
+if diskutil image create from --help >/dev/null 2>&1; then
+  diskutil image create from --format UDZO --volumeName "ChimeIn $version Test" "$work/stage" "$image"
+else
+  hdiutil create -volname "ChimeIn $version Test" -srcfolder "$work/stage" -fs HFS+ -format UDZO "$image"
+fi
 verify_image "$image"
 
 cat > "$dest/BUILD.txt" <<NOTES
