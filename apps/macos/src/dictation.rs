@@ -6,7 +6,9 @@ use chimein_core::{
     connections::{ConnectionProfile, ConsentFeature, PrivacyConsent},
     dictionary::PersonalDictionary,
     i18n::Strings,
+    recognizer::AsrCapabilities,
     registry::{ModelOrigin, ModelStatus, NEMOTRON_MODEL_ID, QWEN_MODEL_ID},
+    settings::Preferences,
     writing::WritingConfig,
 };
 
@@ -46,6 +48,18 @@ impl Availability {
             Self::Corrupt => s.pick("校验失败 · 请重新下载", "Corrupted · Redownload"),
             Self::Missing => s.pick("未下载", "Not installed"),
         }
+    }
+}
+
+/// Commit the model and preview together. A failed switch keeps the previous pair.
+pub fn apply_model_load(
+    prefs: &mut Preferences,
+    preview_requested: bool,
+    loaded: Option<&AsrCapabilities>,
+) {
+    if let Some(caps) = loaded {
+        prefs.selected_model_id.clone_from(&caps.id);
+        prefs.live_preview = preview_requested && caps.native_streaming;
     }
 }
 
@@ -205,7 +219,39 @@ pub fn process(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chimein_core::{connections::ProviderKind, i18n::Locale, settings::Preferences};
+    use chimein_core::{connections::ProviderKind, i18n::Locale};
+
+    #[test]
+    fn preview_requires_a_successful_streaming_load_and_explicit_opt_in() {
+        let mut prefs = Preferences::default();
+        let stream = AsrCapabilities {
+            id: NEMOTRON_MODEL_ID.into(),
+            native_streaming: true,
+            supports_hotwords: false,
+            locality: chimein_core::recognizer::Locality::Local,
+        };
+        apply_model_load(&mut prefs, true, None);
+        assert_eq!(prefs.selected_model_id, QWEN_MODEL_ID);
+        assert!(!prefs.live_preview);
+
+        apply_model_load(&mut prefs, false, Some(&stream));
+        assert_eq!(prefs.selected_model_id, NEMOTRON_MODEL_ID);
+        assert!(!prefs.live_preview);
+        apply_model_load(&mut prefs, true, Some(&stream));
+        assert!(prefs.live_preview);
+        apply_model_load(&mut prefs, false, None);
+        assert_eq!(prefs.selected_model_id, NEMOTRON_MODEL_ID);
+        assert!(prefs.live_preview);
+
+        let batch = AsrCapabilities {
+            id: QWEN_MODEL_ID.into(),
+            native_streaming: false,
+            ..stream
+        };
+        apply_model_load(&mut prefs, true, Some(&batch));
+        assert_eq!(prefs.selected_model_id, QWEN_MODEL_ID);
+        assert!(!prefs.live_preview);
+    }
 
     fn destination() -> ConnectionProfile {
         ConnectionProfile {
