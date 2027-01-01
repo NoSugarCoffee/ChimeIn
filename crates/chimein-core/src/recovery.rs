@@ -45,6 +45,7 @@ pub struct RecoveryStore {
     next_generation: u64,
     latest_failed: Option<RecoveryEntry>,
     latest_succeeded: Option<RecoveryEntry>,
+    original: Option<(RecoverySlotKind, u64, String)>,
 }
 
 impl RecoveryStore {
@@ -60,6 +61,7 @@ impl RecoveryStore {
         reason: DraftReason,
         now: Instant,
     ) -> u64 {
+        self.original = None;
         self.next_generation += 1;
         let gen = self.next_generation;
         self.latest_failed = Some(RecoveryEntry {
@@ -73,6 +75,7 @@ impl RecoveryStore {
     }
 
     pub fn record_succeeded(&mut self, session_id: u64, text: String, now: Instant) -> u64 {
+        self.original = None;
         self.next_generation += 1;
         let gen = self.next_generation;
         self.latest_succeeded = Some(RecoveryEntry {
@@ -83,6 +86,30 @@ impl RecoveryStore {
             expires_at: now + SUCCEEDED_RESULT_TTL,
         });
         gen
+    }
+
+    /// Only a retained result may expose its pre-processing text.
+    pub fn attach_original(&mut self, session_id: u64, text: String) {
+        for (kind, slot) in [
+            (RecoverySlotKind::FailedDraft, &self.latest_failed),
+            (RecoverySlotKind::RecentSuccess, &self.latest_succeeded),
+        ] {
+            if slot.as_ref().is_some_and(|entry| {
+                entry.session_id == session_id && entry.generation == self.next_generation
+            }) {
+                self.original = Some((kind, self.next_generation, text));
+                return;
+            }
+        }
+    }
+
+    pub fn original(&self, now: Instant) -> Option<(RecoverySlotKind, u64, &str)> {
+        let (kind, generation, text) = self.original.as_ref()?;
+        self.matches_generation(*kind, *generation, now).then_some((
+            *kind,
+            *generation,
+            text.as_str(),
+        ))
     }
 
     pub fn snapshot(&self, now: Instant) -> RecoverySnapshot {
@@ -123,6 +150,9 @@ impl RecoveryStore {
         };
         if slot.as_ref().is_some_and(|e| e.generation == generation) {
             *slot = None;
+            if generation == self.next_generation {
+                self.original = None;
+            }
             true
         } else {
             false
@@ -150,12 +180,35 @@ impl RecoveryStore {
     pub fn purge_all(&mut self) {
         self.latest_failed = None;
         self.latest_succeeded = None;
+        self.original = None;
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn original_obeys_its_result_deadline_and_never_outlives_dismissal() {
+        use RecoverySlotKind::*;
+        let at = Instant::now();
+        let mut store = RecoveryStore::default();
+        let draft = store.record_failed(1, "A".into(), DraftReason::Uncertain, at);
+        store.attach_original(1, "a".into());
+        assert_eq!(store.original(at), Some((FailedDraft, draft, "a")));
+        assert!(store.original(at + FAILED_DRAFT_TTL).is_none());
+        let recent = store.record_succeeded(2, "B".into(), at);
+        store.attach_original(1, "stale".into());
+        assert!(store.original(at).is_none());
+        store.attach_original(2, "b".into());
+        assert!(store.dismiss(FailedDraft, draft));
+        assert_eq!(store.original(at), Some((RecentSuccess, recent, "b")));
+        assert!(store.original(at + SUCCEEDED_RESULT_TTL).is_none());
+        assert!(store.dismiss(RecentSuccess, recent));
+        assert!(store.original(at).is_none());
+        store.attach_original(3, "denied".into());
+        assert!(store.original(at).is_none());
+    }
 
     #[test]
     fn acceptance_sequence_a_cancel_b_succeed_c_fail_d_never_blocks() {

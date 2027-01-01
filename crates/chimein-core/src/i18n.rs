@@ -135,18 +135,38 @@ impl Strings {
         )
     }
 
-    pub fn not_inserted_draft(&self) -> &'static str {
-        self.pick("未写入 · 已留草稿", "Not inserted · Draft saved")
+    pub fn copy_draft_hint(&self) -> &'static str {
+        self.pick(
+            "未写入 · 5 分钟内从菜单栏复制草稿",
+            "Not inserted · Copy draft from menu bar (5 min)",
+        )
     }
 
     pub fn check_original_field(&self) -> &'static str {
-        self.pick("请检查原输入框", "Check original field")
+        self.pick(
+            "写入未确认 · 请核对原输入框",
+            "Unconfirmed · Check original field",
+        )
+    }
+
+    pub fn check_before_pasting(&self) -> &'static str {
+        self.pick(
+            "写入未确认 · 粘贴前请先核对原输入框",
+            "Unconfirmed · Check original field before pasting",
+        )
+    }
+
+    pub fn uncertain_draft_title(&self) -> &'static str {
+        self.pick(
+            "请先核对原输入框（保留 5 分钟）",
+            "Check original field first (5 min)",
+        )
     }
 
     pub fn protected_input(&self) -> &'static str {
         self.pick(
-            "安全输入已开启 · 未录音",
-            "Secure input active · Not recorded",
+            "安全输入已开启 · 已阻止听写",
+            "Secure input active · Dictation blocked",
         )
     }
 
@@ -165,8 +185,8 @@ impl Strings {
         self.pick("复制失败，请重试", "Copy failed · Try again")
     }
 
-    pub fn timeout_no_write(&self) -> &'static str {
-        self.pick("转写超时 · 未写入", "Timed out · Not inserted")
+    pub fn timeout_no_final(&self) -> &'static str {
+        self.pick("处理超时 · 未生成最终文本", "Timed out · No final text")
     }
 
     pub fn audio_stays_local(&self) -> &'static str {

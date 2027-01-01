@@ -65,6 +65,9 @@ cargo test --locked -p chimein-core
 (cd apps/macos && source ./toolchain.sh &&
  cargo test --locked --release --bin chimein dictation::tests &&
  cargo test --locked --release --bin chimein mac::target::tests &&
+ cargo test --locked --release --bin chimein mac::delivery::tests &&
+ cargo test --locked --release --bin chimein mac::shortcuts::tests &&
+ cargo test --locked --release --bin chimein hud::tests &&
  cargo test --locked --release --bin chimein permissions::tests &&
  cargo test --locked --release --bin chimein llm::tests &&
  cargo test --locked --release --bin chimein llm::dictionary_tests)

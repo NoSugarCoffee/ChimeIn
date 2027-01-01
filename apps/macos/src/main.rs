@@ -46,7 +46,7 @@ use dictation::Availability;
 use hud::{Hud, Overlay, Phase};
 use llm::{PipelineOutput, RouteUsed};
 use mac::{
-    delivery::{self, Receipt},
+    delivery::{self, Receipt, Rejection},
     keychain, list_microphones,
     shortcuts::apply as apply_shortcuts_to_shell,
     Key,
@@ -121,6 +121,40 @@ enum PreviewRoute {
     Caption,
 }
 
+impl Rejection {
+    fn label(self) -> fn(&Strings) -> &'static str {
+        match self {
+            Self::UnverifiedTarget => |s| {
+                s.pick(
+                    "未写入 · 无法核实原输入框",
+                    "Not inserted · Field not verified",
+                )
+            },
+            Self::Activity => |s| {
+                s.pick(
+                    "未写入 · 检测到按键或点击",
+                    "Not inserted · Key or click detected",
+                )
+            },
+            Self::InputSource => |s| {
+                s.pick(
+                    "未写入 · 输入源已切换",
+                    "Not inserted · Input source changed",
+                )
+            },
+            Self::Expired => {
+                |s| s.pick("未写入 · 超过 5 秒时限", "Not inserted · 5 s limit reached")
+            }
+            Self::Unavailable => |s| {
+                s.pick(
+                    "未写入 · 无法安全写入",
+                    "Not inserted · No safe write available",
+                )
+            },
+        }
+    }
+}
+
 impl PreviewRoute {
     fn start(mode: Overlay, may_have_field: bool) -> Self {
         match mode {
@@ -136,6 +170,11 @@ impl PreviewRoute {
             Self::Caption => Some(Overlay::Live),
             Self::Pending(_) => None,
         }
+    }
+
+    fn timeout_receipt(&self, revoked: bool) -> Receipt {
+        // Revoking an unused final permit says nothing about an inline preview.
+        Rejection::Expired.receipt(!revoked || matches!(self, Self::Field | Self::Pending(_)))
     }
 
     fn preview(&mut self, id: u64, hud: &Hud, fixed: String, tail: String) {
@@ -180,7 +219,7 @@ enum Message {
     CycleMicrophone,
     Shortcut(shortcut_ui::Action),
     CopySlot(RecoverySlotKind, u64),
-    CopyOriginalRaw,
+    CopyOriginalRaw(u64),
     DismissSlot(RecoverySlotKind, u64),
     CopyResult(RecoverySlotKind, u64, bool),
     Delivery(u64, Receipt),
@@ -486,7 +525,7 @@ fn surface() -> impl IntoElement {
 
     let failed_text = signal(Option::<(u64, String, DraftReason)>::None);
     let success_text = signal(Option::<(u64, String)>::None);
-    let original_raw_text = signal(Option::<String>::None);
+    let original_raw_text = signal(Option::<(u64, String)>::None);
     let download_state = signal(Option::<(String, u64, u64)>::None);
     let check = signal(PermissionCheck::new(Permissions::read()));
 
@@ -515,6 +554,7 @@ fn surface() -> impl IntoElement {
         let mut showcase_pending = showcase_mode;
         let mut session = SessionEngine::default();
         let mut recovery = RecoveryStore::default();
+        let mut pending_original = None;
         let hud = Hud::new(s.locale);
         let mut devices = Vec::new();
         let mut route = PreviewRoute::Off;
@@ -537,7 +577,9 @@ fn surface() -> impl IntoElement {
         };
 
         let sync_recovery_signals = |rec: &RecoveryStore, status_str: &str, is_active: bool| {
-            let snap = rec.snapshot(Instant::now());
+            let now = Instant::now();
+            let snap = rec.snapshot(now);
+            original_raw_text.set(rec.original(now).map(|(_, gen, raw)| (gen, raw.to_owned())));
             failed_text.set(snap.latest_failed.map(|e| {
                 (
                     e.generation,
@@ -625,7 +667,7 @@ fn surface() -> impl IntoElement {
                 }
                 Message::PurgeAllDrafts => {
                     recovery.purge_all();
-                    original_raw_text.set(None);
+                    pending_original = None;
                     sync_recovery_signals(&recovery, status.get_untracked().render(s), running);
                 }
 
@@ -1008,7 +1050,7 @@ fn surface() -> impl IntoElement {
                 }
                 Message::Key(Key::Purge) => {
                     if running {
-                        session.cancel();
+                        session.purge();
                         route = PreviewRoute::Off;
                         delivery::cancel(id);
                         if let Some(tx) = controller.take() {
@@ -1021,7 +1063,7 @@ fn surface() -> impl IntoElement {
                         held = false;
                     }
                     recovery.purge_all();
-                    original_raw_text.set(None);
+                    pending_original = None;
                     sync_recovery_signals(&recovery, s.ready(), false);
                 }
                 Message::Key(Key::MicLost) => {
@@ -1074,13 +1116,16 @@ fn surface() -> impl IntoElement {
                         mac::copy(text.to_owned(), kind, gen);
                     }
                 }
-                Message::CopyOriginalRaw => {
-                    if let Some(raw) = original_raw_text.get_untracked() {
-                        mac::copy(raw, RecoverySlotKind::RecentSuccess, 0);
+                Message::CopyOriginalRaw(expected) => {
+                    if let Some((kind, gen, raw)) = recovery
+                        .original(now)
+                        .filter(|(_, gen, _)| *gen == expected)
+                    {
+                        mac::copy(raw.to_owned(), kind, gen);
                     }
                 }
                 Message::CopyResult(kind, gen, ok) => {
-                    if gen == 0 || recovery.matches_generation(kind, gen, now) {
+                    if recovery.matches_generation(kind, gen, now) {
                         if ok {
                             status.set(UiText::label(Strings::copied));
                             hud.phase(Phase::Copied, dark_now);
@@ -1096,9 +1141,9 @@ fn surface() -> impl IntoElement {
                     }
                 }
                 Message::Timeout(ticket) if ticket == id && running => {
-                    delivery::cancel(id);
+                    let revoked = delivery::cancel(id);
                     if session.awaiting_receipt() {
-                        send(Message::Delivery(id, Receipt::Uncertain));
+                        send(Message::Delivery(id, route.timeout_receipt(revoked)));
                     } else {
                         session.cancel();
                         route = PreviewRoute::Off;
@@ -1110,9 +1155,9 @@ fn surface() -> impl IntoElement {
                             eng.supervisor.cancel();
                         }
                         active.set(false);
-                        status.set(UiText::label(Strings::timeout_no_write));
-                        hud.phase(Phase::Failed, dark_now);
-                        update_menu(s.timeout_no_write(), false, &recovery);
+                        status.set(UiText::label(Strings::timeout_no_final));
+                        hud.phase(Phase::TimedOut, dark_now);
+                        update_menu(s.timeout_no_final(), false, &recovery);
                     }
                 }
                 Message::Delivery(ticket, result) if ticket == id && running => {
@@ -1184,14 +1229,14 @@ fn surface() -> impl IntoElement {
                                 );
                                 (Strings::local_done, Phase::Done)
                             }
-                            Receipt::Draft => {
+                            Receipt::Draft(cause) => {
                                 let gen =
                                     recovery.record_failed(id, text, DraftReason::NotInserted, now);
                                 schedule(
                                     chimein_core::recovery::FAILED_DRAFT_TTL,
                                     Message::ExpireSlot(RecoverySlotKind::FailedDraft, gen),
                                 );
-                                (Strings::not_inserted_draft, Phase::DraftOnly)
+                                (cause.label(), Phase::DraftOnly)
                             }
                             Receipt::Denied => (Strings::protected_input, Phase::Protected),
                             Receipt::Cancelled => (Strings::cancelled, Phase::Cancelled),
@@ -1206,6 +1251,9 @@ fn surface() -> impl IntoElement {
                             }
                         }
                     };
+                    if let Some(raw) = pending_original.take() {
+                        recovery.attach_original(id, raw);
+                    }
                     status.set(UiText::label(lbl));
                     hud.phase(ph, dark_now);
                     sync_recovery_signals(&recovery, lbl(&s), false);
@@ -1341,11 +1389,6 @@ fn surface() -> impl IntoElement {
                     output,
                     draft_only,
                 } if ticket == id && running && !session.awaiting_receipt() => {
-                    if output.changed {
-                        original_raw_text.set(Some(output.original_raw.clone()));
-                    } else {
-                        original_raw_text.set(None);
-                    }
                     fallback.set(matches!(output.route_used, RouteUsed::FallbackRaw(_)));
                     if matches!(route, PreviewRoute::Caption) {
                         hud.preview(&output.final_text, "");
@@ -1355,6 +1398,7 @@ fn surface() -> impl IntoElement {
                     else {
                         continue;
                     };
+                    pending_original = output.changed.then_some(output.original_raw);
                     controller = None;
                     if draft_only || session_draft_only {
                         delivery::cancel(id);
@@ -1367,6 +1411,9 @@ fn surface() -> impl IntoElement {
                                 DraftReason::DurationLimit,
                                 now,
                             );
+                            if let Some(raw) = pending_original.take() {
+                                recovery.attach_original(id, raw);
+                            }
                             schedule(
                                 chimein_core::recovery::FAILED_DRAFT_TTL,
                                 Message::ExpireSlot(RecoverySlotKind::FailedDraft, gen),
@@ -1420,7 +1467,7 @@ fn surface() -> impl IntoElement {
                         let _ = session.stop(StopReason::DurationCap, now);
                         held = false;
                         finishing.set(true);
-                        status.set(UiText::label(Strings::duration_cap_draft));
+                        status.set(UiText::label(Strings::transcribing));
                     }
                     Event::Finishing => {
                         let auto_stop = session.recording();
@@ -1807,12 +1854,13 @@ fn surface() -> impl IntoElement {
                             .child(
                                 view()
                                     .flex_row()
+                                    .flex_wrap()
                                     .items_center()
                                     .justify_between()
                                     .child(
                                         text(move || match failed_text.get() {
                                             Some((_, _, DraftReason::Uncertain)) => {
-                                                s.check_original_field()
+                                                s.uncertain_draft_title()
                                             }
                                             Some((_, _, DraftReason::DurationLimit)) => {
                                                 s.duration_cap_draft()
@@ -1991,8 +2039,10 @@ fn surface() -> impl IntoElement {
                                         )
                                         .child(
                                             button()
-                                                .on_press(|| {
-                                                    send(Message::CopyOriginalRaw)
+                                                .on_press(move || {
+                                                    if let Some((gen, _)) = original_raw_text.get_untracked() {
+                                                        send(Message::CopyOriginalRaw(gen))
+                                                    }
                                                 })
                                                 .child(
                                                     text(s.pick("复制原文", "Copy Original"))
@@ -2005,7 +2055,7 @@ fn surface() -> impl IntoElement {
                                 )
                                 .child(
                                     text(move || {
-                                        original_raw_text.get().unwrap_or_default()
+                                        original_raw_text.get().map(|(_, text)| text).unwrap_or_default()
                                     })
                                     .text_size(px(12.5))
                                     .text_color(rgb(pal.text_secondary)),
