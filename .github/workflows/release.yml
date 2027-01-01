@@ -16,7 +16,7 @@ permissions:
   contents: read
 
 # Only the private repository owner can route same-repository work to Colima.
-# The runner also checks the event before checkout. Apple jobs stay hosted.
+# The runner also checks the event before checkout. Manual release preparation stays hosted.
 jobs:
   version:
     runs-on: >-
