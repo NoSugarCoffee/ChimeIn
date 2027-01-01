@@ -1,0 +1,60 @@
+name: macOS release checks
+
+on:
+  pull_request:
+  push:
+    branches: ['**']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Proposed vVERSION for the current main commit (dry run only)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check versions against the previous branch tip or PR base
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [[ -z "$BASE" || "$BASE" == 0000000000000000000000000000000000000000 ]]; then
+            BASE=$(git rev-parse origin/main)
+          fi
+          cargo run --locked -p chimein-release -- check "$BASE"
+          cargo test --locked -p chimein-release
+          bash -n scripts/prepare-macos.sh
+
+  candidate:
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'NoSugarCoffee/ChimeIn' && github.ref == 'refs/heads/main'
+    needs: version
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Prepare ad-hoc candidate
+        env:
+          TAG: ${{ inputs.tag }}
+        run: ./scripts/prepare-macos.sh "$TAG" "$GITHUB_SHA"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-adhoc-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            dist/*/ChimeIn-*-macos-arm64-adhoc.zip
+            dist/*/ReleaseNotes.md
+            dist/*/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7

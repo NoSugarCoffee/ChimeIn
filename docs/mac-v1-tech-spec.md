@@ -179,10 +179,10 @@ Strictly implements [DESIGN.md](../DESIGN.md) with zero `NSGlassEffectView` / Li
 
 1. Ensures `vendor/nsh` matches pinned commit `7b4d3a743925613d6b709ed111032741c7f49383`.
 2. Generates bundled mixed Chinese-English `out/sample.wav` (`16 kHz`, mono, `LEI16`) if absent and stages `out/silero.gguf`.
-3. Builds `chimein` and `ChimeInInline` with Cargo in `apps/macos`.
+3. Builds `chimein` and `ChimeInInline` with `cargo build --locked --release` in `apps/macos`.
 4. Generates `ChimeIn.icns` from `assets/brand/chimein-icon-1024.png` via `sips` + `iconutil`, and renders crisp `36×36` (`18pt@2x`) monochrome **Balanced Arch Chime** template PNG (`menu-template@2x.png`) from `assets/brand/chimein-mark-mono.svg`.
 5. Assembles `out/ChimeIn.app` (`com.chimein.macos`) and nested `Contents/Resources/ChimeIn Inline.app` (`com.chimein.inputmethod.Inline`) with `en.lproj` and `zh-Hans.lproj` strings.
-6. Signs the inner helper and outer bundle using `CHIMEIN_SIGN_IDENTITY` (defaults to installed `Apple Development` identity when Keychain is unlocked, falling back cleanly to stable ad-hoc `-` signing in headless CI/unattended builds), then runs `codesign --verify --strict --deep`.
+6. Signs the helper and app with an explicit identity or a locally available development or distribution certificate, falling back to ad-hoc signing. See the [release guide](release.md) for the forced ad-hoc rehearsal and the separate distribution gates.
 
 ---
 

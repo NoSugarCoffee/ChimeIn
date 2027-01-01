@@ -50,7 +50,7 @@ html,body{{margin:0;padding:0;width:36px;height:36px;background:transparent;over
 svg{{display:block;width:36px;height:36px;}}
 </style></head><body>{svg}</body></html>""")
     subprocess.run([
-        chrome, "--headless=new", "--disable-gpu", "--hide-scrollbars",
+        chrome, f"--user-data-dir={td}/chrome", "--headless=new", "--disable-gpu", "--hide-scrollbars",
         "--force-device-scale-factor=1", "--default-background-color=00000000",
         "--window-size=36,36", f"--screenshot={out_path.resolve()}", html.as_uri()
     ], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)

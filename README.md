@@ -1,45 +1,63 @@
-<p align="left">
+<p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/chimein-lockup-dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="assets/brand/chimein-lockup-light.svg">
-    <img alt="ChimeIn" src="assets/brand/chimein-lockup-light.svg" height="44">
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/chimein-icon-dark-512.png">
+    <img src="assets/brand/chimein-icon-512.png" width="96" height="96" alt="ChimeIn’s Balanced Arch Chime icon">
   </picture>
 </p>
 
-**A model-agnostic, local-first voice input platform — the "Orca" for voice input.**
+<h1 align="center">ChimeIn</h1>
 
-Keep one consistent, habit-friendly input experience (shortcuts, dictionary, focus-safe insertion, privacy boundaries) while freely choosing and swapping your speech recognition (ASR) and text post-processing (LLM) models.
+<p align="center">
+  <strong>Dictate in Chinese and English in the same sentence. Your audio stays on your Mac.</strong>
+</p>
 
----
+<p align="center">
+  <kbd>Try Sample</kbd> → Qwen3-ASR on your Mac<br>
+  今天先<strong>不要</strong>发布这个版本，等<strong>Lisa</strong>确认一下<strong>API</strong>，明天再决定要不要上线。
+</p>
+
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="apps/macos/README.md">macOS guide</a> ·
+  <a href="#repository-map">Docs</a>
+</p>
+
+Hold your shortcut and speak. Release to insert editable text at your cursor, then keep typing with your usual input method. ChimeIn never answers a question, runs a command, or presses Send.
 
 ## Confirmed Direction
 
-- **Model-Agnostic (Not Vendor-Locked):** Decouple the input layer from underlying models. Support local offline models out of the box plus flexible model switching and Bring Your Own Key (BYOK) for power users.
-- **Local-First & Transparent Privacy:** Core dictation works offline on-device. Any cloud text processing is strictly opt-in and user-controlled.
-- **Chinese-First Mixed-Language:** Optimize for natural Chinese + English technical speech (preserving English terms, names, numbers, and negation), rather than treating Chinese as an English-first afterthought.
-- **Input Tool, Not a Voice AI Agent:** ChimeIn turns speech into editable text inside whichever app you are typing in. It never answers questions, runs autonomous tasks, or hits Send for you.
-- **Cross-Platform Trajectory:** Start with a lightweight native desktop experience that works alongside your existing keyboard/IME, with a long-term path to unified voice + typing across desktop and mobile.
+ChimeIn is a model-agnostic, local-first voice input platform — the “Orca” for voice input. You can change speech and text models independently while keeping your shortcuts and personal dictionary.
 
----
+- **Dictate offline.** Download Qwen3-ASR for whole sentences or switch to Nemotron for Live Preview. Both run on your Mac.
+- **Keep the details.** The sample says to hold the release today and decide tomorrow after Lisa checks the API. ChimeIn aims to preserve negation, names, numbers, and English terms in Chinese speech. Set preferred spellings in **Dictionary**.
+- **Choose what leaves your Mac.** Cloud text processing is off by default. Store your API key in Keychain via **Writing**. In **Privacy**, allow text sharing separately for organization, English proofreading, or translation. Changing the provider, endpoint, or model requires fresh consent.
+- **Recover a draft.** If focus moves or insertion is uncertain, the latest failed draft stays in memory for up to five minutes. Retrieve it from the menu bar or keep dictating. Your clipboard stays untouched unless you choose **Copy**.
+
+The native app runs on macOS. Mobile input is [planned](docs/adr/0004-contracts-first-no-premature-cross-platform-sdk.md).
+
+## Quick start
+
+Build from source on **Apple silicon with macOS 14 or later**. You’ll need Xcode Command Line Tools, Rust 1.97 or later, and CMake.
+
+The [packaging script](apps/macos/package.sh) also needs the Tingting voice for the sample and local Silero VAD v6.2 F32 weights. If it can’t find the weights, place them at `apps/macos/out/silero.gguf`.
+
+From the repository root, [build the app](apps/macos/README.md#build--package) and open it.
+
+```sh
+(cd apps/macos && ./package.sh)
+open apps/macos/out/ChimeIn.app
+```
+
+1. In **Models**, download **Qwen3-ASR 0.6B** if needed and make it active.
+2. In **Dictation**, choose **Try Sample** to transcribe the sentence above without microphone access or an API key.
+3. Set a **Hold** shortcut under **Shortcuts**. Open **Practice**, hold the shortcut, and allow microphone access when prompted.
+4. To dictate in other apps, use **Cross-App Setup** to enable Accessibility.
 
 ## Repository Map
 
-| Document | Purpose | Status |
-|---|---|---|
-| **[apps/macos/](apps/macos/README.md)** | Native macOS V1 app (`ChimeIn.app` + `ChimeIn Inline.app`, Rust + NSH + AppKit via objc2 + `transcribe.cpp` Metal). | Active |
-| **[crates/chimein-core/](crates/chimein-core/)** | OS-agnostic pure Rust core (`SessionEngine`, `RecoveryStore`, `ModelRegistry`, `SpeechRecognizer`, `TextProcessor`, `Preferences`, `i18n`). | Active |
-| **[PRODUCT.md](PRODUCT.md)** | Product identity, target platforms, core user loops, and boundary rules. | Active |
-| **[DESIGN.md](DESIGN.md)** | Adaptive Material 3 Expressive design system (Light & Dark), Balanced Arch Chime brand mark rules, color tokens, and surface contracts. | Active |
-| **[assets/brand/](assets/brand/)** | Master brand SVGs (Light, Dark, Monochrome template, Horizontal lockups) and rasterized PNG app icons (`512px`, `1024px`). | Active |
-| **[docs/product-brief.md](docs/product-brief.md)** | Goal, core experience, design philosophy, non-goals, and success criteria. | Active |
-| **[docs/feature-map.md](docs/feature-map.md)** | Release-agnostic capability map, full settings architecture, and supporting experiment evidence. | Active |
-| **[docs/architecture.md](docs/architecture.md)** | System architecture design: deep modules & seams, session state machine, data/privacy lifecycle, failure modes, and testability plan. | Active |
-| **[docs/adr/](docs/adr/)** | Architecture Decision Records (`ADR-0001`–`ADR-0004`) capturing hard-to-reverse trade-offs. | Active |
-| **[docs/comparable.md](docs/comparable.md)** | Two-group **Feature Comparable** (Model-Agnostic / BYOK Tools vs. Vendor-Locked Ecosystem Products, one product per row) showing where ChimeIn can win. | Active |
-| **[docs/mac-settings-study.md](docs/mac-settings-study.md)** | Accessibility-tree settings study of Doubao IME and Handy. | Active |
-| **[docs/mac-v1-spec.md](docs/mac-v1-spec.md)** | Active macOS V1 milestone specification (Lean V1 local dictation + pluggable seams, bilingual `zh-Hans`/`en`, M3 visual contract, V1.1 roadmap boundary). | Active |
-| **[docs/mac-v1-tech-spec.md](docs/mac-v1-tech-spec.md)** | Detailed macOS V1 technical implementation spec (repo topology, concurrency model, C-ABI & Unix socket IPC contracts, schemas, packaging, test matrix). | Active |
-| **[docs/mac-v1.1-tech-spec.md](docs/mac-v1.1-tech-spec.md)** | macOS V1.1 technical spec (Writing Tools, Personal Dictionary, Keychain BYOK Connections, fail-closed per-feature Privacy consent). | Active |
-| **[docs/mac-acceptance-register.csv](docs/mac-acceptance-register.csv)** | 120-case macOS acceptance test matrix (`M01–M114` V1 gates; `M115–M120` V1.1 & mobile). | Active |
-| **[docs/upstream/HANDY_LEDGER.md](docs/upstream/HANDY_LEDGER.md)** | Upstream attribution and sync ledger for MIT-licensed modules from `cjpais/Handy` and pinned `longbridge/nsh`. | Active |
-| **[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)** | Open-source license notices (`cjpais/Handy`, `longbridge/nsh`). | Active |
+- **Code** · [Native macOS app and Inline helper](apps/macos/README.md) (Rust, NSH, AppKit via objc2, Metal) · [Platform-independent Rust core](crates/chimein-core/)
+- **Product and design** · [Product principles](PRODUCT.md) · [Design system](DESIGN.md) · [Brand assets](assets/brand/) · [Product brief](docs/product-brief.md) · [Feature map](docs/feature-map.md)
+- **Architecture** · [Session lifecycle and privacy](docs/architecture.md) · [Architecture decisions](docs/adr/)
+- **Research** · [Comparable tools](docs/comparable.md) · [macOS settings study](docs/mac-settings-study.md)
+- **macOS specifications** · [Dictation and recovery](docs/mac-v1-spec.md) · [Native implementation](docs/mac-v1-tech-spec.md) · [Writing tools and consent](docs/mac-v1.1-tech-spec.md) · [Acceptance tests](docs/mac-acceptance-register.csv)
+- **Attribution** · [Upstream ledger](docs/upstream/HANDY_LEDGER.md) · [Third-party license notices for Handy and Longbridge NSH](THIRD_PARTY_NOTICES.md)
