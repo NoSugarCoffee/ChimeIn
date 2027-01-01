@@ -115,8 +115,8 @@ pub fn writing_summary(
         ));
         lines.push(
             s.pick(
-                "发送听写文字和词典首选写法",
-                "Shares text and preferred dictionary terms",
+                "仅发送本次校正后的文字，词典留在本机",
+                "Only current corrected text is shared. The dictionary stays local.",
             )
             .into(),
         );
@@ -187,7 +187,7 @@ pub fn process(
     dictionary: &PersonalDictionary,
     connection: Option<&ConnectionProfile>,
     consent: &PrivacyConsent,
-    fetch_key: impl Fn(&str) -> Option<String>,
+    fetch_key: impl Fn(&str) -> anyhow::Result<Option<String>>,
 ) -> PipelineOutput {
     if sample {
         return run_v11_pipeline(
@@ -272,6 +272,7 @@ mod tests {
         consent.set_feature_consent(ConsentFeature::Organize, true, &conn);
         consent.set_feature_consent(ConsentFeature::Translate, true, &conn);
         let mixed = summary(&writing, Some(&conn), &consent);
+        assert!(mixed.contains("dictionary stays local"));
         assert!(mixed.contains("Organize on this Mac"));
         assert!(mixed.contains("Proofread · Check consent"));
         assert!(mixed.contains("Translate on request → Cloud · Example"));

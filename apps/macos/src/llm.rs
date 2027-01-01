@@ -53,9 +53,17 @@ pub fn run_v11_pipeline(
     dict: &PersonalDictionary,
     active_conn: Option<&ConnectionProfile>,
     consent: &PrivacyConsent,
-    fetch_key: impl Fn(&str) -> Option<String>,
+    fetch_key: impl Fn(&str) -> Result<Option<String>>,
 ) -> PipelineOutput {
-    run_v11_pipeline_inner(raw_text, writing, dict, active_conn, consent, fetch_key, false)
+    run_v11_pipeline_inner(
+        raw_text,
+        writing,
+        dict,
+        active_conn,
+        consent,
+        fetch_key,
+        false,
+    )
 }
 
 fn run_v11_pipeline_inner(
@@ -64,15 +72,14 @@ fn run_v11_pipeline_inner(
     dict: &PersonalDictionary,
     active_conn: Option<&ConnectionProfile>,
     consent: &PrivacyConsent,
-    fetch_key: impl Fn(&str) -> Option<String>,
+    fetch_key: impl Fn(&str) -> Result<Option<String>>,
     force_require_cloud_consent: bool,
 ) -> PipelineOutput {
     let original_raw = raw_text.to_owned();
     let dict_applied = dict.apply(raw_text);
     let dict_changed = dict_applied != original_raw;
-    let terms = dict.preferred_terms();
 
-    // 1. Explicit translation takes priority and uses the raw source directly (F7)
+    // Translate the corrected source before any other writing tool.
     if writing.explicit_translation {
         if let Some(source) = detect_explicit_translation(&dict_applied) {
             if let Some(conn) = active_conn {
@@ -83,13 +90,25 @@ fn run_v11_pipeline_inner(
                     force_require_cloud_consent,
                 );
                 if authorized {
-                    let key = fetch_key(&conn.id);
+                    let Ok(key) = fetch_key(&conn.id) else {
+                        return PipelineOutput {
+                            final_text: dict_applied,
+                            original_raw,
+                            changed: dict_changed,
+                            route_used: if dict_changed {
+                                RouteUsed::DictionaryOnly
+                            } else {
+                                RouteUsed::Raw
+                            },
+                        };
+                    };
                     let task = TextTask::Translate {
                         target_lang: writing.translation_target.clone(),
                     };
-                    match invoke_llm(conn, key.as_deref(), &task, &source, &terms, false) {
+                    match invoke_llm(conn, key.as_deref(), &task, &source, false) {
                         Ok(translated) if !translated.trim().is_empty() => {
-                            let route = if conn.is_local_loopback() && !force_require_cloud_consent {
+                            let route = if conn.is_local_loopback() && !force_require_cloud_consent
+                            {
                                 RouteUsed::LocalLlm(conn.name.clone())
                             } else {
                                 RouteUsed::ByokCloud(conn.name.clone())
@@ -159,13 +178,24 @@ fn run_v11_pipeline_inner(
             );
 
         if org_ok && en_ok {
-            let key = fetch_key(&conn.id);
+            let Ok(key) = fetch_key(&conn.id) else {
+                return PipelineOutput {
+                    final_text: dict_applied,
+                    original_raw,
+                    changed: dict_changed,
+                    route_used: if dict_changed {
+                        RouteUsed::DictionaryOnly
+                    } else {
+                        RouteUsed::Raw
+                    },
+                };
+            };
             let (task, also_en) = if writing.smart_organization {
                 (TextTask::Organize, writing.english_proofread)
             } else {
                 (TextTask::ProofreadEn, false)
             };
-            match invoke_llm(conn, key.as_deref(), &task, &dict_applied, &terms, also_en) {
+            match invoke_llm(conn, key.as_deref(), &task, &dict_applied, also_en) {
                 Ok(edited) if !edited.trim().is_empty() => {
                     let route = if conn.is_local_loopback() && !force_require_cloud_consent {
                         RouteUsed::LocalLlm(conn.name.clone())
@@ -250,7 +280,10 @@ fn is_authorized_checked(
 
 /// Tests reachability of a connection using a fixed, non-personal sample (`M118`).
 /// Never sends drafts, clipboard content, or dictionary entries, and grants zero consent.
-pub fn test_connection(conn: &ConnectionProfile, api_key: Option<&str>) -> Result<TestConnectionResult> {
+pub fn test_connection(
+    conn: &ConnectionProfile,
+    api_key: Option<&str>,
+) -> Result<TestConnectionResult> {
     conn.validate()?;
     let start = Instant::now();
     let reply = invoke_raw_chat(
@@ -271,10 +304,9 @@ fn invoke_llm(
     api_key: Option<&str>,
     task: &TextTask,
     input: &str,
-    dictionary_terms: &[String],
     also_proofread_en: bool,
 ) -> Result<String> {
-    let (system, user) = build_llm_prompts(task, input, dictionary_terms, also_proofread_en);
+    let (system, user) = build_llm_prompts(task, input, also_proofread_en);
     let reply = invoke_raw_chat(conn, api_key, &system, &user)?;
     Ok(strip_wrapping_tags(&reply))
 }
@@ -294,6 +326,7 @@ fn invoke_raw_chat(
     system: &str,
     user: &str,
 ) -> Result<String> {
+    conn.validate()?;
     let base = conn.normalized_base_url();
     let (endpoint, body, headers) = match conn.kind {
         ProviderKind::OpenAiCompatible | ProviderKind::LocalOllama => {
@@ -359,7 +392,12 @@ fn invoke_raw_chat(
     }
     cfg.push_str(&format!("data-raw = \"{}\"\n", escape_curl(&body)));
 
-    let mut child = Command::new("/usr/bin/curl")
+    let mut command = Command::new("/usr/bin/curl");
+    command.args(["-q", "--globoff"]);
+    if conn.is_local_loopback() {
+        command.args(["--noproxy", "*"]);
+    }
+    let mut child = command
         .args(["-K", "-"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -372,8 +410,7 @@ fn invoke_raw_chat(
     }
     let output = child.wait_with_output()?;
     if !output.status.success() {
-        let err = String::from_utf8_lossy(&output.stderr);
-        bail!("Request failed: {}", err.trim());
+        bail!("Provider request failed");
     }
 
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -421,7 +458,7 @@ mod tests {
         thread,
     };
 
-    fn start_mock_server(
+    pub(super) fn start_mock_server(
         response_status: u16,
         response_json: String,
     ) -> (String, Arc<AtomicUsize>, Arc<Mutex<Vec<String>>>) {
@@ -514,11 +551,18 @@ mod tests {
             &dict,
             Some(&conn),
             &consent,
-            |_| Some("sk-mock-secret".into()),
+            |_| Ok(Some("sk-mock-secret".into())),
             true,
         );
-        assert_eq!(hits.load(Ordering::SeqCst), 1, "Zero user text sent while consent off");
-        assert_eq!(out_no_consent.final_text, "明天三点确认一下 API，翻译一下。");
+        assert_eq!(
+            hits.load(Ordering::SeqCst),
+            1,
+            "Zero user text sent while consent off"
+        );
+        assert_eq!(
+            out_no_consent.final_text,
+            "明天三点确认一下 API，翻译一下。"
+        );
 
         // 3. Authorize TRANSLATE ONLY -> Smart Organization stays strictly local!
         consent.set_feature_consent(ConsentFeature::Translate, true, &conn);
@@ -528,10 +572,14 @@ mod tests {
             &dict,
             Some(&conn),
             &consent,
-            |_| Some("sk-mock-secret".into()),
+            |_| Ok(Some("sk-mock-secret".into())),
             true,
         );
-        assert_eq!(hits.load(Ordering::SeqCst), 1, "Organize must stay local when only Translate is authorized");
+        assert_eq!(
+            hits.load(Ordering::SeqCst),
+            1,
+            "Organize must stay local when only Translate is authorized"
+        );
         assert_eq!(org_out.final_text, "明天四点开会。");
         assert_eq!(org_out.route_used, RouteUsed::LocalRules);
 
@@ -542,7 +590,7 @@ mod tests {
             &dict,
             Some(&conn),
             &consent,
-            |_| Some("sk-mock-secret".into()),
+            |_| Ok(Some("sk-mock-secret".into())),
             true,
         );
         assert_eq!(hits.load(Ordering::SeqCst), 2);
@@ -558,10 +606,14 @@ mod tests {
             &dict,
             Some(&conn),
             &consent,
-            |_| Some("sk-mock-secret".into()),
+            |_| Ok(Some("sk-mock-secret".into())),
             true,
         );
-        assert_eq!(hits.load(Ordering::SeqCst), 2, "Destination change must revoke consent");
+        assert_eq!(
+            hits.load(Ordering::SeqCst),
+            2,
+            "Destination change must revoke consent"
+        );
         assert_eq!(blocked.final_text, "明天三点确认一下 API，翻译一下。");
     }
 
@@ -608,7 +660,7 @@ mod tests {
             &PersonalDictionary::default(),
             Some(&err_conn),
             &consent,
-            |_| Some("sk-err".into()),
+            |_| Ok(Some("sk-err".into())),
             true,
         );
         assert_eq!(out.final_text, "保留原文，翻译一下");
@@ -639,3 +691,6 @@ mod tests {
         assert_eq!(run(&dict).final_text, "Lisa and LisaJane");
     }
 }
+
+#[cfg(test)]
+mod dictionary_tests;

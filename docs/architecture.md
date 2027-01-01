@@ -105,7 +105,7 @@ Sits strictly between `RawTranscript` and `commit_once`. Enforces the non-agent 
 - **Adapters:** `PassthroughProcessor` (raw transcript, zero latency), `LocalLlmProcessor` (on-device model), `OpenAiCompatibleProcessor` (BYOK), `AnthropicProcessor` (BYOK), `FakeTextProcessor` (tests).
 - **Interface:**
   - `process(req: TextProcessRequest) -> Result<ProcessedText, ProcessError>`
-    - `TextProcessRequest`: `{ session_id, raw_text, task: Raw | Organize | ProofreadEn | Translate(lang), dictionary_terms, consent_token }`
+    - `TextProcessRequest`: `{ session_id, raw_text, task: Raw | Organize | ProofreadEn | Translate(lang), consent_token }`
     - `ProcessedText`: `{ text, original_text, changed: bool }`
 - **Invariants:**
   - **Text-in, text-out only:** No tool calls, no action execution, no host control.
