@@ -1,0 +1,46 @@
+apps/macos/src/llm.rs
+  s_908f74975ac5d2::t_e166a047752911 1,49
+crates/chimein-core/src/writing.rs
+  s_908f74975ac5d2::t_e166a047752911 1
+crates/chimein-core/src/i18n.rs
+  s_908f74975ac5d2::t_e166a047752911 58-61,175,180-181,331-338
+crates/chimein-core/src/processor.rs
+  s_908f74975ac5d2::t_e166a047752911 4,23,40
+docs/mac-settings-study.md
+  s_908f74975ac5d2::t_e166a047752911 44
+docs/mac-v1-spec.md
+  s_908f74975ac5d2::t_e166a047752911 1,11,19,21,25-26,49-50,57,91,93,173,178,182,184,191,219,246,248,250,252,263-270,286,291
+docs/mac-v1.1-tech-spec.md
+  s_908f74975ac5d2::t_e166a047752911 1,4,10,73
+docs/feature-map.md
+  s_908f74975ac5d2::t_e166a047752911 7,15,229
+.agents/skills/verify-chimein/features/personal-dictionary.md
+  s_908f74975ac5d2::t_e166a047752911 11
+apps/macos/src/main.rs
+  s_908f74975ac5d2::t_e166a047752911 348-351,1503-1504,1523,1525-1526,1528
+docs/product-brief.md
+  s_908f74975ac5d2::t_e166a047752911 127
+apps/macos/src/capture.rs
+  s_908f74975ac5d2::t_e166a047752911 330
+docs/mac-v1-tech-spec.md
+  s_908f74975ac5d2::t_e166a047752911 1,4,93,104,172-173
+docs/mac-acceptance-register.csv
+  s_908f74975ac5d2::t_dbe83d73c93f29 89
+  s_908f74975ac5d2::t_e166a047752911 72
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "fe6a377ec13d950ea5819aaba84be9746121518c",
+  "prompts": {},
+  "sessions": {
+    "s_908f74975ac5d2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2cf5f-e68a-75b2-9a84-7a364ffdad59",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "NoSugarCoffee <25247325+NoSugarCoffee@users.noreply.github.com>"
+    }
+  }
+}
