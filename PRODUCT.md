@@ -53,7 +53,7 @@ ChimeIn is a model-agnostic, local-first voice input platform ("Orca for voice i
 2. Invisible when idle, delightful and legible when active.
 3. Preserve user intent (faithful mixed-language text, names, numbers, and negation).
 4. Local-first, cloud-optional, user-controlled (audio on-device; per-feature BYOK consent).
-5. Reliability before intelligence (single verified write, untouched clipboard, non-blocking recovery).
+5. Reliability before intelligence (one verified delivery, automatic copy on macOS when no editor is focused, non-blocking recovery).
 
 ## Accessibility & Inclusion
 

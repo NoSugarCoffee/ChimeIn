@@ -1,5 +1,5 @@
 use chimein_core::input::{Composition, Edit, TextTarget};
-use chimein_macos::text::{write_clipboard, Field};
+use chimein_macos::text::{copy_final, write_clipboard, CopyOutcome, Field};
 use objc2::{msg_send, rc::autoreleasepool, AnyThread, MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::*;
 use objc2_foundation::*;
@@ -45,8 +45,8 @@ fn main() {
             "还没确认 API。",
             "还没确认 API。请等等。",
         ];
-        let general = NSPasteboard::generalPasteboard();
-        let count = general.changeCount();
+        let board = NSPasteboard::pasteboardWithUniqueName();
+        let count = board.changeCount();
         for pos in [0, middle, original.encode_utf16().count()] {
             for n in 1..=drafts.len() {
                 let mut edit = reset(pos);
@@ -74,8 +74,7 @@ fn main() {
         );
         assert!(!field.view.hasMarkedText());
         assert_eq!(edit.finish(Some("repeat")), Edit::Interrupted);
-        assert_eq!(general.changeCount(), count);
-        let board = NSPasteboard::pasteboardWithUniqueName();
+        assert_eq!(board.changeCount(), count);
         assert!(write_clipboard(m, &board, "ChimeIn temp sample"));
         assert_eq!(
             board
@@ -85,6 +84,44 @@ fn main() {
             "ChimeIn temp sample"
         );
         assert!(!write_clipboard(m, &board, ""));
+        let read = || {
+            board
+                .stringForType(unsafe { NSPasteboardTypeString })
+                .unwrap()
+                .to_string()
+        };
+        let before = board.changeCount();
+        for invalid in ["", "   ", "api\0draft"] {
+            assert_eq!(
+                copy_final(m, &board, before, invalid, || panic!("invalid input")),
+                CopyOutcome::Unconfirmed
+            );
+            assert_eq!(board.changeCount(), before);
+            assert_eq!(read(), "ChimeIn temp sample");
+        }
+        assert_eq!(
+            copy_final(m, &board, before, "revoked", || false),
+            CopyOutcome::Revoked
+        );
+        assert_eq!(board.changeCount(), before);
+        assert_eq!(read(), "ChimeIn temp sample");
+        for text in ["请确认 API 🌙", "下一句 · Lisa"] {
+            let generation = board.changeCount();
+            assert_eq!(
+                copy_final(m, &board, generation, text, || true),
+                CopyOutcome::Copied
+            );
+            assert_eq!(read(), text);
+            let written = board.changeCount();
+            assert_eq!(written, generation + 1);
+            assert_eq!(
+                copy_final(m, &board, generation, "stale final", || panic!("stale")),
+                CopyOutcome::Unconfirmed
+            );
+            assert_eq!(board.changeCount(), written);
+            assert_eq!(read(), text);
+        }
+        println!("Private pasteboard: two verified finals, stale and invalid writes rejected");
         unsafe {
             let _: () = msg_send![&*board, releaseGlobally];
         }

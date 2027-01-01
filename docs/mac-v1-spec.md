@@ -130,7 +130,7 @@ ChimeIn uses **Google Material 3 Expressive — Blue-White Tonal Clarity (Light 
 |---|---|---|
 | **Live Preview Off** (Default) | Compact waveform; local `Qwen3-ASR 0.6B`. | Single verified batch commit after release; no synthetic interim text. |
 | **Live Preview On + Verified IMK Lease** | `Nemotron` live text at the caret with compact waveform below. | Finalize the same session and replace only the owned marked range. |
-| **Live Preview On (No IMK Lease)** | Floating live caption capsule from first audio frame. | Finalize the same session, commit once if target still valid, or retain failed draft. |
+| **Live Preview On (No IMK Lease)** | Floating live caption capsule from first audio frame. | Finalize the same session, deliver once to the original destination or retain a failed draft. |
 
 ### Delivery Rules (`D1–D4`, Implementing `ADR-0003`)
 
@@ -140,6 +140,7 @@ ChimeIn uses **Google Material 3 Expressive — Blue-White Tonal Clarity (Light 
   2. `MacAxShell` `AXSelectedText` write into empty selection with caret/length/context readback.
   3. Use a single modifier-free Unicode event pair directed to the captured process for web text or a focused editable surface without reliable AX replacement. The fallback requires explicit field focus, an empty selection (collapsed range or empty selected text), and a text setter, explicit editability, or a writable value on a standard text control. Never replace the entire value. Reject control characters, line breaks, function keys and payloads above 8192 UTF-16 units. Keep the clipboard untouched.
   4. Verify events asynchronously against the original caret, count and surrounding text. A transient value read is limited to fields reporting at most 128 UTF-16 units. Without sufficient evidence, report `Uncertain` and retain a draft without retrying. If eligibility or safety cannot be established before the write, skip delivery.
+- **Without an editor (M121).** For a shortcut on the desktop or a recognized non-text control, select the local clipboard only when Accessibility confirms no editor. Keep the same process, focus, input source and clipboard generation. Copy the nonempty processed final once. Never paste, post keys, copy previews, or switch to this route after a failed or unconfirmed insertion. Ambiguous focus, protected input, activity, cancellation, lock and expiry prevent automatic copy.
 - **D3 · Revalidate Before Single Write Permit:** Any focus change, tab/chat switch (including round trips back to an empty reused editor), mouse click, manual edit, or invalidated composition permanently voids the target token. PID + cursor equality alone is insufficient.
 - **D4 · Cancellation & Timing Invariants:**
   - `Esc` revokes unclaimed work immediately; once submitted to host, wait for receipt and never claim rollback.
@@ -151,12 +152,14 @@ ChimeIn uses **Google Material 3 Expressive — Blue-White Tonal Clarity (Light 
 Maintain two independent in-memory slots—zero disk transcript history—each carrying its own generation ID and timer:
 
 - **`latest_failed` (5-minute TTL):** Holds an unsubmitted or uncertain transcript (`TargetLost` / `Uncertain`).
-- **`latest_succeeded` (60-second TTL):** Holds the last verified insertion for optional quick copy.
+- **`latest_succeeded` (60-second TTL):** Holds the most recent verified insertion, local result or confirmed copy.
 
 | Event | Effect on `RecoveryStore` | User Feedback |
 |---|---|---|
 | New hold, `Esc` cancel, silence, mic error | Prior `latest_failed` and its timer remain intact; recording starts immediately. | Never blocks with a modal or "clear draft first" prompt. |
 | Verified write (`Verified`) | Updates `latest_succeeded` (60 s); leaves any prior `latest_failed` untouched. | Quiet capsule exit. |
+| Confirmed clipboard delivery | Updates only `latest_succeeded` for 60 seconds. | `Copied · Ready to paste` |
+| Clipboard changed or copy unconfirmed | Keeps a 5-minute failed draft. No retry. | `Copy unconfirmed · Draft kept for 5 min` |
 | Unwritten final (`TargetLost`) | Replaces `latest_failed` immediately with a fresh 5-minute timer. | `Not inserted · Copy draft from menu bar (5 min)`. Dictation and the menu bar show the rejection reason. |
 | Unconfirmed write (`Uncertain`) | Replaces `latest_failed` and flags as uncertain. | `Unconfirmed · Check original field before pasting`. Never retry through a second route. |
 | Explicit Copy / Dismiss | Copies only the chosen slot; failed copy retains the slot. Dismiss clears only that slot. | `"Copied"` only after verified clipboard write. |
@@ -216,7 +219,7 @@ Work through the six checkpoints sequentially—each must compile, pass its seam
 
 ## 06 · Release Gates & Baseline Evidence
 
-Full case-by-case matrix: [docs/mac-acceptance-register.csv](mac-acceptance-register.csv) (`M01–M114` gate the Milestone 1 Candidate; `M115–M120` govern Milestone 1.1 & Mobile).
+Full case-by-case matrix: [docs/mac-acceptance-register.csv](mac-acceptance-register.csv) (`M01–M114` and `M121` gate the Milestone 1 Candidate; `M115–M120` govern Milestone 1.1 & Mobile).
 
 | Release Gate | Required Threshold |
 |---|---|
@@ -263,7 +266,7 @@ Milestone 1 defines the interfaces for these capabilities. Milestone 1.1 adds te
 | Onboarding & model acquisition | **F1** | `M54–M58`, `M84–M86`, `M107` | Milestone 1 |
 | Activation, shortcuts & input ownership | **F2** | `M63–M65`, `M87`, `M93–M102`, `M108` | Milestone 1 |
 | Capsule states, timing & streaming preview | **F3** | `M55–M57`, `M69`, `M86`, `M109` | Milestone 1 |
-| Delivery & non-blocking recovery | **F4** | `M01–M53`, `M66–M67`, `M73–M83`, `M110–M111` | Milestone 1 |
+| Delivery & non-blocking recovery | **F4** | `M01–M53`, `M66–M67`, `M73–M83`, `M110–M111`, `M121` | Milestone 1 |
 | Menu bar, Settings & Privacy access | **F5** | `M59–M62`, `M68`, `M70`, `M88`, `M90–M92`, `M112`, `M114` | Milestone 1 |
 | Material 3 Expressive visual & accessibility | **F6** | `M89`, `M113` | Milestone 1 |
 | Writing assistance (Smart Org & Translation) | **F7** | `M103–M106`, `M115–M116` | Milestone 1.1 |

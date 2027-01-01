@@ -262,6 +262,9 @@ R019,dictation-cross-app,M76,Harness,"Run mac::target::tests::terminal_never_exe
 R020,dictation-cross-app,M110,Delayed,Suppress receipt after successful insertion,"Unconfirmed · Check original field before pasting, one draft and zero repeated submissions"
 R021,dictation-cross-app,M110,Delayed,Delay a final past three then five seconds,"Cancellable explanation at three, zero new writes after five"
 R022,dictation-recovery-slot,M67,Dual,Inspect failure after lost focus and attempt a new hold,"Not inserted with menu bar copy guidance, immediate next recording, failed text intact for five minutes"
+P001,dictation-cross-app,M121,Voice,"With a dictionary correction enabled dictate twice by shortcut on the desktop and again on a focused button","One local clipboard change per final with corrected text and Copied · Ready to paste, no preview copy or paste, earlier failed draft unchanged"
+P002,dictation-cross-app,M121,Delayed,"During a no-editor final replace the guest clipboard with a second sentinel before releasing the worker","New sentinel survives, copy unconfirmed and final available as a five-minute draft"
+P003,dictation-cross-app,M121,Voice,"Start on the desktop and move to a scratch field then back before release. Repeat with Esc and lock separately","No clipboard change or field write, no late success, lock purges both slots"
 R023,dictation-recovery-slot,M81,Dual,"Fail A, cancel B, succeed C then fail D via chat switch","Never blocked, only D and C available"
 R024,dictation-recovery-slot,M66,Dual,Inspect both surfaces just before and after each TTL measured from creation,"Recent expires at 60 s, failure at 300 s, neither clears the other"
 R025,dictation-recovery-slot,M82,Dual,Replace failed A with D after 20 s and wait through A expiry,D survives stale timer. Check generation rejection separately in the core slot test

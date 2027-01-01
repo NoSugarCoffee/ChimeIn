@@ -31,7 +31,8 @@ ChimeIn is a model-agnostic, local-first voice input platform — the “Orca”
 - **Dictate offline.** Download Qwen3-ASR for whole sentences or switch to Nemotron for Live Preview. Both run on your Mac.
 - **Keep the details.** The sample says to hold the release today and decide tomorrow after Lisa checks the API. ChimeIn aims to preserve negation, names, numbers, and English terms in Chinese speech. Set preferred spellings in **Dictionary**.
 - **Choose what leaves your Mac.** Cloud text processing is off by default. Store your API key in Keychain via **Writing**. In **Privacy**, allow text sharing separately for organization, English proofreading, or translation. Changing the provider, endpoint, or model requires fresh consent.
-- **Recover a draft.** If focus moves or insertion is uncertain, the latest failed draft stays in memory for up to five minutes. Retrieve it from the menu bar or keep dictating. Your clipboard stays untouched unless you choose **Copy**.
+- **Dictate without a text field.** On the Mac desktop or a recognized non-text control, use your shortcut and wait for **Copied · Ready to paste**. The final text replaces the clipboard on this Mac once. Paste it yourself wherever you want.
+- **Recover a draft.** If focus moves or insertion is uncertain, the latest failed draft stays in memory for up to five minutes. Retrieve it from the menu bar or keep dictating. For these failures, only **Copy** changes the clipboard.
 
 On iPhone, [build the development app](apps/ios/README.md) to dictate Mandarin with English terms, edit the result and offer it once to the [ChimeIn keyboard](apps/ios/README.md#keyboard-setup). Copy and paste is also available. The model runs on the phone. Keep Apple Pinyin enabled.
 

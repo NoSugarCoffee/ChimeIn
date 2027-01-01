@@ -15,7 +15,7 @@ ChimeIn (`NoSugarCoffee/ChimeIn`) is a model-agnostic, local-first, Chinese-firs
 1. **Audio stays on-device.** Never transmit audio off the Mac.
 2. **Fail-closed cloud text consent.** BYOK API keys live exclusively in macOS Keychain (`com.chimein.macos.byok`) — never in JSON files, logs, or CLI arguments. Every cloud text-processing feature (`Organize`, `ProofreadEn`, `Translate`) defaults to off and binds strictly to the active destination's fingerprint (`kind|base_url|model`).
 3. **Input tool, not an AI agent.** Post-processing edits or translates user speech into text only; it never answers questions, runs tools, or submits messages.
-4. **No clipboard clobbering & non-blocking recovery.** Failed writes land in the in-memory 5-minute draft slot without overwriting the clipboard or blocking the next dictation.
+4. **No clipboard clobbering & non-blocking recovery.** Only a shortcut session with confirmed, unchanged non-text focus may automatically copy its final text once. Never paste, retry a host write through the clipboard, or overwrite a newer clipboard item. Failed delivery keeps a non-blocking 5-minute draft in memory.
 5. **No AppKit calls off the main thread.** Cache appearance/UI queries safely on the main thread; precompute Keychain/disk status outside reactive NSH UI render closures.
 
 ## Build, Test & Packaging

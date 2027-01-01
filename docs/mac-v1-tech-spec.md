@@ -135,7 +135,9 @@ Every subsystem owns a single concurrency domain; cross-thread state mutation is
 
 The shortcut monitor captures a target before emitting `HoldPress` or `HandsFreeToggle`. The session passes the matching token to `delivery::start`. A new token cannot claim an earlier target. An active input-method lease owns any inline text. Other sessions preview in the HUD. A change of focus, input source, selection or editor contents invalidates delivery.
 
-`delivery::finish` checks the original target and remaining permit. The host can commit an owned composition, set selected text at an empty caret, or post one modifier-free Unicode event pair to an eligible editor. A Unicode payload must fit 8192 UTF-16 units and contain no control characters, line separators or function keys. The clipboard is used only on explicit Copy.
+`delivery::finish` checks the original target and remaining permit. The host can commit an owned composition, set selected text at an empty caret, or post one modifier-free Unicode event pair to an eligible editor. A Unicode payload must fit 8192 UTF-16 units and contain no control characters, line separators or function keys. No editor route writes to the clipboard.
+
+For a shortcut with explicit AX no-value focus or a recognized non-text control lacking editing signals, capture a clipboard destination and its change count. Unsupported focus queries and failed editor checks remain ineligible. Recheck focus throughout the session. On the main thread, prepare a plain-text item before claiming the permit, check the change count and replace the local pasteboard once with `CurrentHostOnly`. Confirm the same generation and text before returning `Copied`. AppKit separates taking ownership from writing. A failure after takeover can leave the board empty. Never read or restore the old payload over a newer owner. Preserve an unconfirmed copy as a failed draft.
 
 ### 4.2 Receipts
 
