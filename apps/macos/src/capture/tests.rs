@@ -359,7 +359,7 @@ fn fake_device_startup_distinguishes_cancel_timeout_and_overrun() -> Result<()> 
             engine,
             vad: vad.clone(),
             default_language: None,
-            stream: None,
+            preview: ActivePreview::None,
             notify: Arc::new(move |ev| {
                 let _ = send.send(ev);
             }),

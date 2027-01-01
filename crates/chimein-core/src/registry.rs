@@ -91,6 +91,7 @@ pub struct ModelDescriptor {
     pub bytes: u64,
     pub sha256: &'static str,
     pub streaming: bool,
+    pub experimental_live_preview: bool,
     pub language_scope: LanguageScope,
     /// Explicit language hint for transcribe.cpp (`None` uses model auto-detection).
     pub default_language: Option<&'static str>,
@@ -141,6 +142,7 @@ pub const V1_CATALOG: &[ModelDescriptor] = &[
         bytes: 850_423_456,
         sha256: "f081b2d5e23bd669d92cc331d722a8a0681943b8e6f34b48996fd5c319b5acd8",
         streaming: false,
+        experimental_live_preview: true,
         language_scope: LanguageScope::MixedZhEn,
         default_language: None,
         license: "Apache-2.0",
@@ -173,6 +175,7 @@ pub const V1_CATALOG: &[ModelDescriptor] = &[
         bytes: 2_185_030_624,
         sha256: "9a0d81792dfea2d5f278b8a63deb3ea6e02139ce42c2301f32ea19c4f77526b7",
         streaming: false,
+        experimental_live_preview: false,
         language_scope: LanguageScope::MixedZhEn,
         default_language: None,
         license: "Apache-2.0",
@@ -205,6 +208,7 @@ pub const V1_CATALOG: &[ModelDescriptor] = &[
         bytes: 252_684_608,
         sha256: "6c759ee4c9748c9b3f7a5a60ca74f0f7e685fb9d45d1378fce7cfd62f59adf29",
         streaming: false,
+        experimental_live_preview: false,
         language_scope: LanguageScope::PrimarilyZh,
         default_language: None,
         license: "FunASR License v1.1",
@@ -237,6 +241,7 @@ pub const V1_CATALOG: &[ModelDescriptor] = &[
         bytes: 729_574_912,
         sha256: "f0d0e99cebb6d3b83f1f7069b82b5d3c2e39a54545b0da039cb4bafd9c4e5caa",
         streaming: false,
+        experimental_live_preview: false,
         language_scope: LanguageScope::EnglishOnly,
         default_language: Some("en"),
         license: "CC-BY-4.0",
@@ -269,6 +274,7 @@ pub const V1_CATALOG: &[ModelDescriptor] = &[
         bytes: 751_094_240,
         sha256: "b94545b313b3223fda7b2857a52681da813935c2127643d1e9ff0c23d988089c",
         streaming: true,
+        experimental_live_preview: false,
         language_scope: LanguageScope::MixedZhEn,
         default_language: None,
         license: "OpenMDW-1.1",
@@ -553,6 +559,7 @@ mod tests {
                 bytes: payload.len() as u64,
                 sha256: digest_leaked,
                 streaming: false,
+                experimental_live_preview: false,
                 language_scope: LanguageScope::MixedZhEn,
                 default_language: None,
                 license: "Apache-2.0",
@@ -610,6 +617,7 @@ mod tests {
             assert!((0.15..=1.0).contains(&m.benchmark.speed_bar_ratio()));
             assert!(m.benchmark.median_latency_ms > 0);
             assert_eq!(m.streaming, m.id == NEMOTRON_MODEL_ID);
+            assert_eq!(m.experimental_live_preview, m.id == QWEN_MODEL_ID);
             assert_eq!(
                 m.default_language,
                 (m.id == PARAKEET_EN_MODEL_ID).then_some("en")

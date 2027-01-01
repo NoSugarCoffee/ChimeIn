@@ -90,12 +90,12 @@ Hides audio resampling, VAD, framing, inference runtime, and process supervision
 
 - **Adapters:** `TranscribeCppBatchAdapter` (Qwen3-ASR), `TranscribeCppStreamAdapter` (Nemotron streaming), `FakeRecognizer` (tests), and future local or opt-in cloud adapters.
 - **Interface:**
-  - `capabilities() -> AsrCapabilities` (`id`, `languages`, `native_streaming: bool`, `supports_hotwords: bool`, `locality: Local | Cloud`)
+  - `capabilities() -> AsrCapabilities` (`id`, `languages`, `native_streaming: bool`, `incremental_live_preview: bool`, `supports_hotwords: bool`, `locality: Local | Cloud`)
   - `start(session_id, config) -> Result<AudioSink, AsrError>`
   - `finish(session_id) -> Result<RawTranscript, AsrError>`
   - `cancel(session_id)`
 - **Invariants:**
-  - **Model and display are decoupled:** UI renders live captions only when `capabilities().native_streaming == true` and the user enabled Live Preview; otherwise UI renders Wave honestly.
+  - **Model and display are decoupled:** UI renders live captions only when `capabilities().supports_live_preview() == true` and the user enabled Live Preview. Native streaming covers `Nemotron 3.5`; opt-in beta incremental streaming covers `Qwen3-ASR 0.6B`. Batch-only models keep the Wave HUD and never receive simulated interim text.
   - **One recognizer per utterance:** A streaming preview is never silently rewritten by a second batch recognizer.
   - **Process isolation on macOS:** Runs inside Handy upstream's `engine_supervisor` child process so OOM/Metal crashes never take down the host app ([ADR-0002](adr/0002-handy-worker-isolation-with-transcribe-cpp.md)).
 

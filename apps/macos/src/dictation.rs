@@ -7,7 +7,7 @@ use chimein_core::{
     dictionary::PersonalDictionary,
     i18n::Strings,
     recognizer::AsrCapabilities,
-    registry::{ModelOrigin, ModelStatus, V1_CATALOG},
+    registry::{ModelOrigin, ModelStatus, NEMOTRON_MODEL_ID, QWEN_MODEL_ID, V1_CATALOG},
     settings::Preferences,
     writing::WritingConfig,
 };
@@ -59,7 +59,88 @@ pub fn apply_model_load(
 ) {
     if let Some(caps) = loaded {
         prefs.selected_model_id.clone_from(&caps.id);
-        prefs.live_preview = preview_requested && caps.native_streaming;
+        if caps.native_streaming {
+            prefs.live_preview = preview_requested;
+        } else if caps.incremental_live_preview {
+            prefs.qwen_live_preview = preview_requested;
+            prefs.live_preview = preview_requested;
+        } else {
+            prefs.live_preview = false;
+        }
+    }
+}
+
+/// Which preview state to request when loading `model_id` (startup or model switch).
+/// Switching from Nemotron (with Live Preview on) to Qwen3-ASR 0.6B respects
+/// `qwen_live_preview` instead of silently turning on beta preview.
+pub fn preview_request_for_model(prefs: &Preferences, model_id: &str) -> bool {
+    if model_id == QWEN_MODEL_ID {
+        prefs.qwen_live_preview
+    } else {
+        prefs.live_preview
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LivePreviewPlan {
+    /// Update `live_preview` / `qwen_live_preview` in place on the currently loaded model.
+    SaveInPlace {
+        live_preview: bool,
+        qwen_live_preview: bool,
+    },
+    /// Switch to an installed live-preview-capable model and enable preview on load.
+    SwitchAndEnable(&'static str),
+    /// No installed model supports Live Preview; navigate to Models to download one.
+    NeedsDownload,
+}
+
+/// Decides how toggling Live Preview in Voice Input should apply given the active
+/// engine capabilities and installed local models.
+pub fn plan_live_preview_toggle(
+    prefs: &Preferences,
+    loaded: Option<&AsrCapabilities>,
+    qwen_installed: bool,
+    nemotron_installed: bool,
+) -> LivePreviewPlan {
+    let currently_on = loaded.is_some_and(|caps| prefs.live_preview_enabled_for(caps));
+    let want = !currently_on;
+
+    if let Some(caps) = loaded {
+        if caps.native_streaming {
+            return LivePreviewPlan::SaveInPlace {
+                live_preview: want,
+                qwen_live_preview: prefs.qwen_live_preview,
+            };
+        }
+        if caps.incremental_live_preview {
+            return LivePreviewPlan::SaveInPlace {
+                live_preview: want,
+                qwen_live_preview: want,
+            };
+        }
+    }
+
+    if !want {
+        return LivePreviewPlan::SaveInPlace {
+            live_preview: false,
+            qwen_live_preview: prefs.qwen_live_preview,
+        };
+    }
+
+    if qwen_installed {
+        LivePreviewPlan::SwitchAndEnable(QWEN_MODEL_ID)
+    } else if nemotron_installed {
+        LivePreviewPlan::SwitchAndEnable(NEMOTRON_MODEL_ID)
+    } else {
+        LivePreviewPlan::NeedsDownload
+    }
+}
+
+pub fn live_preview_hint(s: Strings, selected_model_id: &str) -> &'static str {
+    match selected_model_id {
+        QWEN_MODEL_ID => s.live_preview_qwen_hint(),
+        NEMOTRON_MODEL_ID => s.live_preview_hint(),
+        _ => s.live_preview_switch_hint(),
     }
 }
 
@@ -103,7 +184,9 @@ pub fn text_engine_summary(s: Strings, conn: Option<&ConnectionProfile>) -> Engi
         },
         Some(c) => EngineSummary {
             title: format!("{} · {}", c.name, c.model),
-            subtitle: s.pick("本机模型 · 不联网", "Local model · Offline").to_owned(),
+            subtitle: s
+                .pick("本机模型 · 不联网", "Local model · Offline")
+                .to_owned(),
             action_label: s.pick("切换模型 →", "Switch Model →"),
         },
         None => EngineSummary {
@@ -285,6 +368,7 @@ mod tests {
         let stream = AsrCapabilities {
             id: NEMOTRON_MODEL_ID.into(),
             native_streaming: true,
+            incremental_live_preview: false,
             supports_hotwords: false,
             locality: chimein_core::recognizer::Locality::Local,
         };
@@ -299,6 +383,7 @@ mod tests {
         save_model_load(&mut prefs, true, &stream, &path).unwrap();
         assert_eq!(prefs.selected_model_id, NEMOTRON_MODEL_ID);
         assert!(prefs.live_preview);
+        assert!(!prefs.qwen_live_preview);
         assert_eq!(Preferences::load(&path).unwrap(), prefs);
         std::fs::remove_file(path).unwrap();
         std::fs::remove_dir(root).unwrap();
@@ -310,12 +395,14 @@ mod tests {
         let stream = AsrCapabilities {
             id: NEMOTRON_MODEL_ID.into(),
             native_streaming: true,
+            incremental_live_preview: false,
             supports_hotwords: false,
             locality: chimein_core::recognizer::Locality::Local,
         };
         apply_model_load(&mut prefs, true, None);
         assert_eq!(prefs.selected_model_id, QWEN_MODEL_ID);
         assert!(!prefs.live_preview);
+        assert!(!prefs.qwen_live_preview);
 
         apply_model_load(&mut prefs, false, Some(&stream));
         assert_eq!(prefs.selected_model_id, NEMOTRON_MODEL_ID);
@@ -326,14 +413,128 @@ mod tests {
         assert_eq!(prefs.selected_model_id, NEMOTRON_MODEL_ID);
         assert!(prefs.live_preview);
 
-        let batch = AsrCapabilities {
+        // Switching from Nemotron (live on) back to Qwen respects qwen_live_preview (default false).
+        assert!(!preview_request_for_model(&prefs, QWEN_MODEL_ID));
+        let qwen = AsrCapabilities {
             id: QWEN_MODEL_ID.into(),
             native_streaming: false,
+            incremental_live_preview: true,
+            ..stream.clone()
+        };
+        apply_model_load(&mut prefs, false, Some(&qwen));
+        assert_eq!(prefs.selected_model_id, QWEN_MODEL_ID);
+        assert!(!prefs.live_preview);
+        assert!(!prefs.qwen_live_preview);
+
+        // Explicitly opting into Qwen live preview enables both flags on Qwen.
+        apply_model_load(&mut prefs, true, Some(&qwen));
+        assert!(prefs.live_preview);
+        assert!(prefs.qwen_live_preview);
+
+        // Switching to a batch-only model turns off active preview while preserving qwen_live_preview.
+        let batch = AsrCapabilities {
+            id: SENSEVOICE_SMALL_MODEL_ID.into(),
+            native_streaming: false,
+            incremental_live_preview: false,
             ..stream
         };
         apply_model_load(&mut prefs, true, Some(&batch));
-        assert_eq!(prefs.selected_model_id, QWEN_MODEL_ID);
+        assert_eq!(prefs.selected_model_id, SENSEVOICE_SMALL_MODEL_ID);
         assert!(!prefs.live_preview);
+        assert!(prefs.qwen_live_preview);
+        assert!(preview_request_for_model(&prefs, QWEN_MODEL_ID));
+    }
+
+    #[test]
+    fn live_preview_toggle_supports_qwen_in_place_without_forcing_nemotron() {
+        let qwen = AsrCapabilities {
+            id: QWEN_MODEL_ID.into(),
+            native_streaming: false,
+            incremental_live_preview: true,
+            supports_hotwords: false,
+            locality: chimein_core::recognizer::Locality::Local,
+        };
+        let nemotron = AsrCapabilities {
+            id: NEMOTRON_MODEL_ID.into(),
+            native_streaming: true,
+            incremental_live_preview: false,
+            supports_hotwords: false,
+            locality: chimein_core::recognizer::Locality::Local,
+        };
+        let batch = AsrCapabilities {
+            id: SENSEVOICE_SMALL_MODEL_ID.into(),
+            native_streaming: false,
+            incremental_live_preview: false,
+            supports_hotwords: false,
+            locality: chimein_core::recognizer::Locality::Local,
+        };
+
+        // On Qwen3-ASR 0.6B: toggles in-place even if Nemotron is not installed.
+        let mut prefs = Preferences::default();
+        assert_eq!(
+            plan_live_preview_toggle(&prefs, Some(&qwen), true, false),
+            LivePreviewPlan::SaveInPlace {
+                live_preview: true,
+                qwen_live_preview: true,
+            }
+        );
+        prefs.live_preview = true;
+        prefs.qwen_live_preview = true;
+        assert_eq!(
+            plan_live_preview_toggle(&prefs, Some(&qwen), true, true),
+            LivePreviewPlan::SaveInPlace {
+                live_preview: false,
+                qwen_live_preview: false,
+            }
+        );
+
+        // On Nemotron: toggles in-place without forcing a switch back to Qwen.
+        let mut nem_prefs = Preferences {
+            selected_model_id: NEMOTRON_MODEL_ID.into(),
+            live_preview: true,
+            qwen_live_preview: false,
+            ..Default::default()
+        };
+        assert_eq!(
+            plan_live_preview_toggle(&nem_prefs, Some(&nemotron), true, true),
+            LivePreviewPlan::SaveInPlace {
+                live_preview: false,
+                qwen_live_preview: false,
+            }
+        );
+        nem_prefs.live_preview = false;
+        assert_eq!(
+            plan_live_preview_toggle(&nem_prefs, Some(&nemotron), true, true),
+            LivePreviewPlan::SaveInPlace {
+                live_preview: true,
+                qwen_live_preview: false,
+            }
+        );
+
+        // On batch-only models: prefers installed Qwen 0.6B, then Nemotron, else Models tab.
+        let batch_prefs = Preferences {
+            selected_model_id: SENSEVOICE_SMALL_MODEL_ID.into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            plan_live_preview_toggle(&batch_prefs, Some(&batch), true, true),
+            LivePreviewPlan::SwitchAndEnable(QWEN_MODEL_ID)
+        );
+        assert_eq!(
+            plan_live_preview_toggle(&batch_prefs, Some(&batch), false, true),
+            LivePreviewPlan::SwitchAndEnable(NEMOTRON_MODEL_ID)
+        );
+        assert_eq!(
+            plan_live_preview_toggle(&batch_prefs, Some(&batch), false, false),
+            LivePreviewPlan::NeedsDownload
+        );
+
+        let zh = Strings::new(Locale::ZhHans);
+        let en = Strings::new(Locale::En);
+        assert!(live_preview_hint(zh, QWEN_MODEL_ID).contains("试用"));
+        assert!(live_preview_hint(en, QWEN_MODEL_ID).contains("Beta"));
+        assert!(live_preview_hint(en, NEMOTRON_MODEL_ID).contains("Nemotron"));
+        assert!(live_preview_hint(zh, SENSEVOICE_SMALL_MODEL_ID).contains("切换"));
     }
 
     fn destination() -> ConnectionProfile {
