@@ -22,8 +22,12 @@ use std::{
 unsafe extern "C" {
     fn TISCopyCurrentKeyboardInputSource() -> *mut CFType;
     fn TISGetInputSourceProperty(source: &CFType, key: &CFString) -> *const CFType;
+    static kTISNotifySelectedKeyboardInputSourceChanged: &'static CFString;
     static kTISPropertyInputSourceID: &'static CFString;
     fn TISRegisterInputSource(url: &CFURL) -> i32;
+}
+pub fn input_notification() -> String {
+    unsafe { kTISNotifySelectedKeyboardInputSourceChanged }.to_string()
 }
 pub fn register(url: &CFURL) -> i32 {
     unsafe { TISRegisterInputSource(url) }
@@ -327,7 +331,7 @@ impl Host for Editor {
 
 #[derive(Default)]
 pub struct Changes {
-    pub invalid: Cell<bool>,
+    pub invalid: std::sync::Arc<std::sync::atomic::AtomicBool>,
     pub composing: Cell<bool>,
 }
 pub struct Watch {
@@ -355,7 +359,9 @@ unsafe extern "C-unwind" fn changed(
             )
         })
     {
-        state.invalid.set(true)
+        state
+            .invalid
+            .store(true, std::sync::atomic::Ordering::Relaxed)
     }
 }
 impl Watch {

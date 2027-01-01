@@ -81,6 +81,28 @@ pub fn authenticate(stream: &UnixStream, peer: &str) -> io::Result<()> {
     if !ok || len as usize != size_of::<i32>() || pid <= 0 {
         return Err(denied.into());
     }
+    if let Some(m) = objc2::MainThreadMarker::new() {
+        verify_process(m, pid, peer)?;
+    } else {
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        let peer = peer.to_owned();
+        crate::on_main(move |m| {
+            let _ = tx.send(verify_process(m, pid, &peer));
+        });
+        rx.recv_timeout(Duration::from_millis(400))
+            .map_err(|_| denied)??;
+    }
+    let timeout = Some(Duration::from_millis(if peer == INLINE {
+        650
+    } else {
+        500
+    }));
+    stream.set_read_timeout(timeout)?;
+    stream.set_write_timeout(timeout)
+}
+
+fn verify_process(_: objc2::MainThreadMarker, pid: i32, peer: &str) -> io::Result<()> {
+    let denied = io::ErrorKind::PermissionDenied;
     let app = NSRunningApplication::runningApplicationWithProcessIdentifier(pid).ok_or(denied)?;
     let id = app.bundleIdentifier().ok_or(denied)?;
     let path = PathBuf::from(
@@ -105,13 +127,7 @@ pub fn authenticate(stream: &UnixStream, peer: &str) -> io::Result<()> {
     {
         return Err(denied.into());
     }
-    let timeout = Some(Duration::from_millis(if peer == INLINE {
-        650
-    } else {
-        500
-    }));
-    stream.set_read_timeout(timeout)?;
-    stream.set_write_timeout(timeout)
+    Ok(())
 }
 
 pub fn reply(stream: &mut UnixStream, result: Edit) -> io::Result<()> {

@@ -10,6 +10,9 @@ use std::{
 #[derive(Default)]
 pub struct Permit(AtomicU64);
 impl Permit {
+    pub const fn new() -> Self {
+        Self(AtomicU64::new(0))
+    }
     pub fn begin(&self, id: u64) {
         self.0.store(id, Ordering::SeqCst)
     }

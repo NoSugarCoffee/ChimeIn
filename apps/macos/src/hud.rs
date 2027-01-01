@@ -394,11 +394,19 @@ impl Band {
             } else {
                 self.primary_ink(alpha)
             };
-            return body(p, w, PROGRESS_HEIGHT, PROGRESS_HEIGHT / 2.0, self.dark, amber, alpha)
-                .font(LABEL)
-                .text_baseline(CanvasTextBaseline::Middle)
-                .fill_color(text_col)
-                .fill_text(title, -self.notice_width / 2.0, 0.0);
+            return body(
+                p,
+                w,
+                PROGRESS_HEIGHT,
+                PROGRESS_HEIGHT / 2.0,
+                self.dark,
+                amber,
+                alpha,
+            )
+            .font(LABEL)
+            .text_baseline(CanvasTextBaseline::Middle)
+            .fill_color(text_col)
+            .fill_text(title, -self.notice_width / 2.0, 0.0);
         }
 
         let cancelling = self.phase == Phase::Cancelled;
@@ -407,7 +415,11 @@ impl Band {
             smooth((self.ended.unwrap_or(now) - t - DELAY) / 0.14)
         });
         let expand = if self.reduced {
-            if progress >= 0.5 { 1.0 } else { 0.0 }
+            if progress >= 0.5 {
+                1.0
+            } else {
+                0.0
+            }
         } else {
             smooth(progress / 0.55)
         };
@@ -433,7 +445,13 @@ impl Band {
             .clip();
             let center = -width / 2.0 + 18.0;
             let p = self.bars(p, now, center, 1.0, quiet, withdraw.max(shrink), alpha);
-            let p = spinner(p, center, now, self.reduced, self.accent_color(waiting * alpha));
+            let p = spinner(
+                p,
+                center,
+                now,
+                self.reduced,
+                self.accent_color(waiting * alpha),
+            );
             let left = -width / 2.0 + TEXT_LEFT;
             let right = width / 2.0 - TEXT_RIGHT;
             let opacity = alpha
@@ -460,7 +478,8 @@ impl Band {
                 } else {
                     strings.preparing()
                 };
-                p.fill_color(self.secondary_ink(ink)).fill_text(hint, left, 0.0)
+                p.fill_color(self.secondary_ink(ink))
+                    .fill_text(hint, left, 0.0)
             } else {
                 p.fill_color(self.primary_ink(ink))
                     .fill_text(&self.caption.fixed, x, 0.0)
@@ -726,19 +745,18 @@ impl Hud {
 }
 
 fn position() -> WindowPosition {
-    let mut x = 0.0;
-    let mut y = 0.0;
-    let located = unsafe { crate::chimein_pointer_location(&mut x, &mut y) };
+    let pointer = crate::mac::pointer();
     let screens = displays();
     let display = screens
         .iter()
         .find(|d| {
             let b = d.bounds;
-            located
-                && x >= b.origin.x.0
-                && x < b.origin.x.0 + b.size.width.0
-                && y >= b.origin.y.0
-                && y < b.origin.y.0 + b.size.height.0
+            pointer.is_some_and(|(x, y)| {
+                x >= b.origin.x.0
+                    && x < b.origin.x.0 + b.size.width.0
+                    && y >= b.origin.y.0
+                    && y < b.origin.y.0 + b.size.height.0
+            })
         })
         .or_else(|| screens.iter().find(|d| d.primary));
     let Some(display) = display else {
@@ -779,7 +797,10 @@ mod tests {
             .iter()
             .filter(|op| matches!(op, CanvasOp::Path(PathOp::LineTo(..))))
             .count();
-        assert_eq!(line_count, 7, "DESIGN.md specifies 7 rounded bars in Wave mode");
+        assert_eq!(
+            line_count, 7,
+            "DESIGN.md specifies 7 rounded bars in Wave mode"
+        );
         assert!(texts(&quiet).is_empty());
 
         b.meter(0.53, 0.85);
@@ -825,6 +846,9 @@ mod tests {
         assert_eq!(c.fixed, "e\u{301}");
         assert_eq!(c.tail, "🤝");
         let long = caption("请 Lisa 确认一下 ", "API backward compatibility");
-        assert_eq!(format!("{}{}", long.fixed, long.tail), "请 Lisa 确认一下 API backward compatibility");
+        assert_eq!(
+            format!("{}{}", long.fixed, long.tail),
+            "请 Lisa 确认一下 API backward compatibility"
+        );
     }
 }

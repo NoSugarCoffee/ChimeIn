@@ -1,3 +1,4 @@
+pub mod text;
 pub mod wire;
 
 use dispatch2::DispatchQueue;
