@@ -6,7 +6,7 @@ use chimein_core::{
     rime_dict::{
         collect_import_files, dictionary_status, display_name_for, is_safe_relative_path,
         overlay_files_are_present, read_manifest, reject_symlink_if_present, write_manifest,
-        yaml_header_name, yaml_schema_id, DictionaryMessage, ImportManifest,
+        yaml_header_name, yaml_schema_id, DictionaryMessage, ImportFile, ImportManifest,
         PinyinDictionaryStatus, IMPORT_MANIFEST_NAME, MAX_IMPORT_FILE_BYTES,
     },
     typing::{KeyInput, TypingEngine, TypingOutcome, UserDictionaryConfig, DEFAULT_SCHEMA_ID},
@@ -24,6 +24,21 @@ const BACKUP_DIR_NAME: &str = ".import-backup";
 const PRESERVE_DIR_NAME: &str = ".import-preserved";
 const GENERATED_CUSTOM_SCHEMA: &str = "chimein_pinyin.custom.yaml";
 const GENERATED_SCHEMA_LIST: &str = "default.custom.yaml";
+
+#[cfg(test)]
+thread_local! {
+    static TEST_AFTER_STAGING: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+fn run_test_after_staging_hook() {
+    TEST_AFTER_STAGING.with(|slot| {
+        if let Some(hook) = slot.borrow_mut().take() {
+            hook();
+        }
+    });
+}
 
 /// Fingerprint of the isolated import directory used by `ChimeIn Inline` to
 /// detect Import, Restore, or in-place changes to imported overlay files.
@@ -844,9 +859,25 @@ pub fn import_user_dictionary(
         .join(format!("{STAGING_PREFIX}{}", std::process::id()));
     remove_dir_if_exists(&staging)?;
     fs::create_dir_all(&staging)?;
+    #[cfg(test)]
+    run_test_after_staging_hook();
 
+    let result = finish_staged_import(config, source, &files, &staging);
+    if result.is_err() {
+        // A successful import already renamed staging onto the import directory.
+        let _ = remove_dir_if_exists(&staging);
+    }
+    result
+}
+
+fn finish_staged_import(
+    config: &UserDictionaryConfig,
+    source: &Path,
+    files: &[ImportFile],
+    staging: &Path,
+) -> Result<PinyinDictionaryStatus> {
     let mut overlay_relatives = Vec::new();
-    for file in &files {
+    for file in files {
         let dest = staging.join(&file.relative);
         copy_file(&file.source, &dest)?;
         overlay_relatives.push(file.relative.clone());
@@ -981,5 +1012,51 @@ mod tests {
         fs::write(&dest, "truncated").unwrap();
         discard_partial_overlay(&dest);
         assert!(!dest.exists());
+    }
+
+    fn staging_left(user_data_dir: &Path) -> bool {
+        fs::read_dir(user_data_dir)
+            .map(|entries| {
+                entries.flatten().any(|entry| {
+                    entry
+                        .file_name()
+                        .to_str()
+                        .is_some_and(|name| name.starts_with(STAGING_PREFIX))
+                })
+            })
+            .unwrap_or(false)
+    }
+
+    #[test]
+    fn oversized_copy_after_collection_does_not_leave_staging() {
+        let tmp = TempDir::new().unwrap();
+        let shared = crate::resolve_shared_data_dir(None).unwrap();
+        let config = UserDictionaryConfig::for_app_data_dir(shared, tmp.path());
+        let source = tmp.path().join("user_custom.dict.yaml");
+        fs::write(
+            &source,
+            "---\nname: user_custom\nversion: \"0.1\"\nsort: by_weight\n...\n你好\tni hao\t1000\n",
+        )
+        .unwrap();
+
+        let grown = source.clone();
+        TEST_AFTER_STAGING.with(|slot| {
+            *slot.borrow_mut() = Some(Box::new(move || {
+                let oversized = vec![b'a'; (MAX_IMPORT_FILE_BYTES as usize) + 1];
+                fs::write(&grown, oversized).unwrap();
+            }));
+        });
+
+        let err = import_user_dictionary(&config, &source)
+            .expect_err("a source that grew after collection must fail the copy size check");
+        let text = err.to_string();
+        assert!(
+            text.contains("过大") || text.contains("too large") || text.contains("File too large"),
+            "unexpected error: {text}"
+        );
+        assert!(
+            !staging_left(&config.user_data_dir),
+            "failed oversized copy must not leave .import-staging-{{pid}}"
+        );
     }
 }
