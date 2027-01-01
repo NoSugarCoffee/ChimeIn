@@ -192,7 +192,12 @@ fn brand_icons() {
     for x in [10, 20, 27] {
         assert!(!opaque(x, 18));
     }
-    assert!(opaque(24, 11) && !opaque(16, 11) && !opaque(31, 11));
+    let bar_height = |x| (10..26).filter(|&y| opaque(x, y)).count();
+    let [left, middle, right] = [16, 24, 31].map(bar_height);
+    assert!(
+        left < right && right < middle,
+        "bar heights: {left}, {middle}, {right}"
+    );
     println!(
         "PASS: 18 pt @2x menu template has a transparent border, open C and three separate bars"
     );

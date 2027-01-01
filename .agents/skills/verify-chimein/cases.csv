@@ -287,7 +287,7 @@ R044,dictation-display,M113,Guest,"Repeat with dark and light appearance, long i
 R045,dictation-display,M113,Guest,Turn on Reduce Motion in guest then exercise both HUD modes,"Static meter and reduced transitions, no moving waveform"
 R046,dictation-display,M113,Guest,"Tab through all controls with VoiceOver, activate focused buttons with Space","Visible ordered focus, one announcement per state, no per-frame chatter"
 R047,window-menubar-identity,M114,Ready,Inspect app and status AX items,"ChimeIn title and help, no host placeholder name"
-R048,window-menubar-identity,M89,Guest,Inspect status item against packaged template in both appearances,"Crisp G-M3 B template with open C and three distinct bars at 18 pt, no plain C fallback"
+R048,window-menubar-identity,M89,Guest,Inspect status item against packaged template in both appearances,"Crisp G-M3 B template at 18 pt with an open C and three separate bars (left shortest, middle tallest), no dot or plain C fallback"
 R049,window-cross-app-and-inline,M75,Inline,"Select Inline, enable Live and dictate","Marked range at caret only, waveform without duplicate caption, one commit"
 R050,window-cross-app-and-inline,M75,Inline,Repeat with Live off and Qwen,"No interim words, one final commit"
 R051,window-cross-app-and-inline,M78,Inline,Change active input client during marked text,No final in new client or duplicate caption

@@ -19,18 +19,20 @@ ChimeIn adopts **Material 3 Expressive**'s blue-white tonal clarity across deskt
 
 ## 2. Brand Mark & Logo Assets
 
-The **G-M3 B** mark pairs an open blue C with three rounded sound bars. The tallest bar is teal and sits in the middle. Use the masters in [`assets/brand/`](assets/brand/) across platforms.
+The **G-M3 B compact icon (03)** and the **B2 wordmark** share an open blue C and three rounded sound bars. The left bar is shortest, the teal middle bar is tallest, and the right bar is in between. Use the masters in [`assets/brand/`](assets/brand/) across platforms.
 
 | Asset | File | Use Case |
 |---|---|---|
 | **App Icon (Light)** | [`chimein-mark-light.svg`](assets/brand/chimein-mark-light.svg) · [`chimein-icon-512.png`](assets/brand/chimein-icon-512.png) · [`chimein-icon-1024.png`](assets/brand/chimein-icon-1024.png) | macOS/iOS/Android app icon, light surfaces, documentation |
 | **App Icon (Dark)** | [`chimein-mark-dark.svg`](assets/brand/chimein-mark-dark.svg) · [`chimein-icon-dark-512.png`](assets/brand/chimein-icon-dark-512.png) · [`chimein-icon-dark-1024.png`](assets/brand/chimein-icon-dark-1024.png) | Dark-mode surfaces, dark launcher themes |
 | **Menu Bar / Template Icon** | [`chimein-mark-mono.svg`](assets/brand/chimein-mark-mono.svg) | macOS menu bar template icon (`currentColor`), monochrome badges |
-| **Horizontal Lockups** | [`chimein-lockup-light.svg`](assets/brand/chimein-lockup-light.svg) · [`chimein-lockup-dark.svg`](assets/brand/chimein-lockup-dark.svg) | Horizontal placements with the ChimeIn wordmark |
+| **B2 Wordmark** | [`chimein-wordmark-light.svg`](assets/brand/chimein-wordmark-light.svg) · [`chimein-wordmark-dark.svg`](assets/brand/chimein-wordmark-dark.svg) | README heading, with the open C as the first letter |
+| **Horizontal Lockups** | [`chimein-lockup-light.svg`](assets/brand/chimein-lockup-light.svg) · [`chimein-lockup-dark.svg`](assets/brand/chimein-lockup-dark.svg) | Compact icon beside the B2 wordmark |
 
 ### Mark Anatomy & Rules
 
-- **Full color.** Keep the 64 × 64 viewBox, 17.3-unit corner radius, 5.7-unit C stroke and 5.3-unit bars at heights 15.5, 24 and 10. Preserve the SVG colors independently of UI theme tokens. Use the matching 512 px PNG for each README theme.
+- **Full color.** Keep the 64 × 64 viewBox, 17.3-unit corner radius, 5.7-unit C stroke and 5.3-unit bars at heights 12, 22.8 and 16.6. Center all three at y = 32. The icon has no dot. Use the matching 512 px PNG in Settings.
+- **Lettering.** The colored strokes in h, i and m measure 18.42, 33.42 and 25.32 units including round caps. These proportions preserve the letter shapes. The dot above i matches the text color and is separate from the sound bar.
 - **Menu bar.** Keep the transparent `6 6 52 52` viewBox and `currentColor` in the master. Render a black alpha mask at 36 × 36 px for AppKit to tint at 18 pt. Check that the C and all three bars stay distinct at 16 pt.
 - **Clear space.** Leave at least 25% of the icon width around standalone marks. Use at least 24 pt for full-color in-app marks.
 
