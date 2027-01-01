@@ -123,8 +123,18 @@ swiftc -swift-version 5 -O \
   swift/Wire.swift \
   -o "$IME/Contents/MacOS/ChimeInInline"
 
-# 9. Sign & verify (set CHIMEIN_SIGN_IDENTITY="Apple Development: ..." for developer signing)
-SIGN_ID="${CHIMEIN_SIGN_IDENTITY:--}"
+# 9. Sign & verify:
+# Prefer an explicit CHIMEIN_SIGN_IDENTITY, otherwise auto-select the first valid
+# local Apple Development / Developer ID identity so macOS TCC permissions
+# (Accessibility, Microphone) persist across rebuilds instead of resetting on
+# every ad-hoc cdhash change. Falls back to ad-hoc "-" on CI / unsigned hosts.
+if [[ -n "${CHIMEIN_SIGN_IDENTITY+x}" ]]; then
+  SIGN_ID="$CHIMEIN_SIGN_IDENTITY"
+else
+  AUTO_ID="$(security find-identity -v -p codesigning 2>/dev/null \
+    | awk -F'"' '/Apple Development:|Developer ID Application:/ { print $2; exit }')"
+  SIGN_ID="${AUTO_ID:--}"
+fi
 codesign -s "$SIGN_ID" --force "$IME"
 codesign -s "$SIGN_ID" --force "$DEST/Frameworks/libChimeInShell.dylib"
 codesign -s "$SIGN_ID" --force "$BUNDLE"
