@@ -149,6 +149,13 @@ impl SessionEngine {
         self.stage = Stage::Idle;
         true
     }
+
+    /// Forget sensitive text on lock or quit, even if a host receipt is pending.
+    /// Keep the ticket counter so a late reply cannot match the next session.
+    pub fn purge(&mut self) {
+        self.stage = Stage::Idle;
+        self.stopped_at = None;
+    }
 }
 
 #[cfg(test)]
@@ -200,6 +207,21 @@ mod tests {
         assert!(s.begin().is_none());
         assert!(s.awaiting_receipt());
         assert_eq!(s.ack(id), Some(("check".into(), false)));
+    }
+
+    #[test]
+    fn purge_discards_a_pending_final_and_fences_late_receipts() {
+        let mut s = SessionEngine::default();
+        let old = s.begin().unwrap();
+        s.finishing(Instant::now());
+        s.submit("old".into());
+        s.purge();
+        assert!(s.ack(old).is_none());
+        let next = s.begin().unwrap();
+        s.finishing(Instant::now());
+        s.submit("new".into());
+        assert!(s.ack(old).is_none());
+        assert_eq!(s.ack(next), Some(("new".into(), false)));
     }
 
     #[test]

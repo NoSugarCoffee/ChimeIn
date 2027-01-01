@@ -181,9 +181,14 @@ impl Insertion {
             units.extend_from_slice(suffix);
             return read(0..count) == Some(units);
         }
+        // A caret move over existing text (possibly with different web
+        // padding) is not evidence of insertion. Context may be truncated.
+        let existing_text = (n..=n + 2).contains(&self.count)
+            && self.context.iter().zip(&units).all(|(a, b)| a == b)
+            && padding(self.context.get(n..).unwrap_or_default());
         self.offset == 0
             && (n..=n + 2).contains(&count)
-            && !(self.count == n && self.context == units)
+            && !existing_text
             && read(0..count)
                 .is_some_and(|v| v.len() == count && v.starts_with(&units) && padding(&v[n..]))
     }
@@ -294,6 +299,14 @@ mod tests {
         assert!(!check("", prompt, text, false, 0));
         assert!(!check("", prompt, prompt, true, 0));
         assert!(!check("", prompt, &format!("{text}extra"), true, 0));
+        assert!(!check("", &format!("{text}\n"), text, true, 0));
+        assert!(!check("", text, text, true, 0));
+        for padding in ["", "\n", "\u{200b}", "\u{200b}\n"] {
+            let unchanged = format!("API{padding}");
+            let old: Vec<_> = unchanged.encode_utf16().collect();
+            let before = Insertion::capture(old.len(), 0, |r| Some(old[r].to_vec())).unwrap();
+            assert!(!before.confirms("API", old.len(), 3, true, |r| Some(old[r].to_vec())));
+        }
         let s = Insertion::capture(0, 0, |_| Some(vec![])).unwrap();
         let n = text.encode_utf16().count();
         assert!(s.confirms(text, n, n, false, |_| Some(text.encode_utf16().collect())));

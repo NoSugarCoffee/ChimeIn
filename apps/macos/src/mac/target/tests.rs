@@ -11,6 +11,8 @@ struct Fixture {
     secure: bool,
     denied: bool,
     post_denied: bool,
+    insert_error: bool,
+    insert_attempts: usize,
     changed: bool,
     blind: bool,
     writes: Vec<Vec<u16>>,
@@ -45,8 +47,10 @@ impl Host for Fake {
         self.borrow_mut().record(units)
     }
     fn insert(&self, text: &str) -> bool {
-        self.borrow_mut().record(text.encode_utf16().collect());
-        true
+        let mut f = self.borrow_mut();
+        f.insert_attempts += 1;
+        f.record(text.encode_utf16().collect());
+        !f.insert_error
     }
 }
 impl Fixture {
@@ -209,6 +213,102 @@ fn uncertain_never_retries() {
     for caps in [native(), terminal()] {
         exercise(caps, LINE, |f| f.blind = true, Edit::Uncertain, 1)
     }
+    // A setter can time out after accepting the edit. Never try Unicode next.
+    exercise(
+        native(),
+        LINE,
+        |f| f.insert_error = true,
+        Edit::Uncertain,
+        1,
+    );
+}
+
+#[test]
+fn no_setter_requires_positive_evidence_even_when_focused() {
+    for caps in [
+        Capabilities {
+            value_writable: false,
+            ..terminal()
+        },
+        Capabilities {
+            editable: None,
+            ..canvas()
+        },
+        Capabilities {
+            selected_empty: None,
+            ..canvas()
+        },
+    ] {
+        assert!(Target::capture(RefCell::new(Fixture {
+            caps,
+            ..Default::default()
+        }))
+        .is_none());
+    }
+}
+
+#[test]
+fn long_idle_before_release_does_not_spend_the_write_budget() {
+    use chimein_core::{
+        recovery::{DraftReason, RecoveryStore},
+        session::{SessionEngine, StopReason, WRITE_PERMIT_LIMIT},
+    };
+    let mut session = SessionEngine::default();
+    let idle = Instant::now();
+    let previous = session.begin().unwrap();
+    assert!(session.finishing(idle));
+    session.submit("previous".into()).unwrap();
+    let mut recovery = RecoveryStore::default();
+    let (text, _) = session.ack(previous).unwrap();
+    recovery.record_failed(previous, text, DraftReason::NotInserted, idle);
+    let mut stop = idle + Duration::from_secs(3600);
+    assert!(recovery.snapshot(stop).latest_failed.is_none());
+    for late in [false, true] {
+        let t = Target::capture(RefCell::new(Fixture {
+            caps: native(),
+            ..Default::default()
+        }))
+        .unwrap();
+        let permit = Permit::new();
+        let id = session.begin().unwrap();
+        permit.begin(id);
+        assert_eq!(session.remaining(stop), WRITE_PERMIT_LIMIT);
+        assert!(session.stop(StopReason::UserRelease, stop));
+        let now = if late {
+            stop + WRITE_PERMIT_LIMIT
+        } else {
+            stop
+        };
+        assert!(session.finishing(now));
+        let deadline = Instant::now() + session.remaining(now);
+        let (text, _) = session.submit(LINE.into()).unwrap();
+        let result = t.write(text, || true, || permit.claim(id, deadline));
+        assert_eq!(result, if late { Edit::Guarded } else { Edit::Applied });
+        assert_eq!(t.host.borrow().insert_attempts, usize::from(!late));
+        assert!(session.ack(id).is_some());
+        assert!(session.ack(id).is_none());
+        stop = now + Duration::from_secs(10);
+    }
+}
+
+#[test]
+fn delayed_event_readback_only_polls_the_original_target() {
+    let t = Target::capture(RefCell::new(Fixture {
+        caps: terminal(),
+        blind: true,
+        ..Default::default()
+    }))
+    .unwrap();
+    assert_eq!(t.write(LINE, || true, || true), Edit::Uncertain);
+    assert!(t.pollable());
+    assert!(!t.verified(LINE));
+    let count = LINE.encode_utf16().count();
+    t.host.borrow_mut().caps.count = Some(count);
+    t.host.borrow_mut().caps.selection = Some(count..count);
+    assert!(t.verified(LINE));
+    t.host.borrow_mut().window = 1;
+    assert!(!t.verified(LINE));
+    assert_eq!(t.host.borrow().pairs, 1);
 }
 
 #[test]
@@ -329,14 +429,16 @@ fn queued_cancel_expiry_and_stale_tickets() {
     let permit = Permit::default();
     let deadline = Instant::now() + Duration::from_secs(1);
     permit.begin(1);
-    permit.cancel(1);
+    assert!(permit.cancel(1));
+    assert!(!permit.cancel(1));
     assert!(!permit.claim(1, deadline));
     permit.begin(2);
     assert!(!permit.claim(2, Instant::now()));
     permit.begin(3);
-    permit.cancel(2);
+    assert!(!permit.cancel(2));
     assert!(!permit.claim(2, deadline));
     assert!(permit.claim(3, deadline));
+    assert!(!permit.cancel(3));
     assert!(!permit.claim(3, deadline));
     permit.begin(4);
     permit.revoke();
