@@ -31,7 +31,7 @@ Every seam below exists because **at least two real adapters** vary across it (n
 ```mermaid
 flowchart TB
     subgraph OS["Platform Layer (Native per OS)"]
-        Host["PlatformShell Module — macOS AppKit via objc2 + NSH · iOS Keyboard + App · Android IME"]
+        Host["PlatformShell Module — macOS AppKit via objc2 + NSH · iOS NSH + UIKit · Android IME"]
     end
 
     subgraph Core["ChimeIn Core (OS-Agnostic)"]
@@ -54,7 +54,7 @@ flowchart TB
 ### Why the Platform Layer Differs by OS
 - **macOS:** A single menu-bar native app (AppKit via objc2 + NSH) can capture audio, listen for global shortcuts, and insert text into focused editors via Accessibility (with an optional InputMethodKit inline source).
 - **Android:** An `InputMethodService` (IME) can request microphone access, record via foreground service, and commit directly through `InputConnection`; the companion app is only needed for settings and model downloads.
-- **iOS:** Keyboard extensions run in a strict sandbox with no direct microphone access and tight memory ceilings (~tens of MB), requiring a **Keyboard Extension + Companion App** split communicating over IPC/App Groups.
+- **iOS:** The [iPhone app](../apps/ios/README.md) records in the foreground via AVAudioEngine. A Rust worker verifies bundled Qwen3-ASR with the core catalog and decodes locally on CPU. Only an explicit Copy writes the editable draft to a local-only pasteboard. A future keyboard extension would have separate sandbox and microphone constraints.
 
 ---
 
@@ -74,7 +74,7 @@ Owns the full lifecycle of a dictation attempt and short-lived draft recovery. A
 ### 3.2 `PlatformShell` (Seam 1 — Host Capture & Delivery)
 Hides macOS Accessibility/IMK mechanics, permission state, secure-input checks, focus fingerprinting, and overlay presentation behind one small contract.
 
-- **Adapters:** `MacAxShell` (default macOS alongside existing IME), `MacImkInlineAdapter` (optional caret pre-edit), `FakePlatformShell` (deterministic test suite), and future iOS/Android shells.
+- **Adapters:** `MacAxShell` (default macOS alongside existing IME), `MacImkInlineAdapter` (optional caret pre-edit), `FakePlatformShell` (deterministic test suite), the foreground iOS shell and a future Android shell.
 - **Interface:**
   - `snapshot_target() -> Result<TargetToken, TargetError>` *(checks permissions, secure/password field, and editor capabilities)*
   - `update_preview(session_id, target, text)` *(renders in at most one surface: inline caret OR floating caption, never both)*
@@ -220,5 +220,5 @@ Hard-to-reverse decisions with non-obvious trade-offs are recorded individually 
 | Topic | Current Stance | Decision Trigger |
 |---|---|---|
 | **BYOK Cloud Streaming ASR** | Audio stays strictly on-device by default. | Decide whether opt-in BYOK cloud streaming ASR (e.g., Volcano / OpenAI Realtime) can be exposed without weakening the local-audio promise. |
-| **Mobile Engineering Base (iOS & Android)** | macOS ships first; no mobile codebase locked in. MSIME (`GPL-3.0-only`) is reference-only. | Physical-device validation of type → dictate → edit in one field on iOS and Android, plus license and App Store checks. |
+| **Mobile Engineering Base (iOS & Android)** | The iPhone development build supports foreground dictation and editing. Android remains open. MSIME (`GPL-3.0-only`) is reference-only. | Physical-device validation of type → dictate → edit in one field on iOS and Android, plus license and App Store checks. |
 | **Default Local LLM Runtime** | Deferred until text-processing benchmarks complete. | Side-by-side latency, RAM, and bilingual fidelity benchmarks on Apple Silicon. |

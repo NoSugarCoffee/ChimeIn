@@ -1,5 +1,7 @@
 # ChimeIn verification map
 
+For iPhone dictation, follow the [iOS verification guide](../../../../apps/ios/README.md#verification). The six macOS chapters below cover the desktop shell.
+
 This directory is the maintained source for verifying the user-facing behavior of ChimeIn on macOS. Read this index before driving the app, then follow the matching feature file as the recipe.
 
 ## Case selection
