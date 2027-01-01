@@ -564,7 +564,7 @@ fn Dictation() -> impl IntoElement {
                         Action::Load => {
                             let model = selected_model();
                             if !set_selected_model(&model) {
-                                return;
+                                continue;
                             }
                             phase.set(Phase::Downloading);
                             let _ = jobs.send(Work::Download(model));
