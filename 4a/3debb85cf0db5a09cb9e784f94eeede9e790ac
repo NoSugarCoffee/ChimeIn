@@ -1,0 +1,56 @@
+docs/mac-v1-tech-spec.md
+  s_302c58a95994f0::t_10a6a802b4dc40 63,172
+.agents/skills/verify-chimein/features/dictation-and-hud.md
+  s_302c58a95994f0::t_10a6a802b4dc40 11,20-22,34,38-39
+DESIGN.md
+  s_302c58a95994f0::t_10a6a802b4dc40 127-128
+.agents/skills/verify-chimein/SKILL.md
+  s_302c58a95994f0::t_10a6a802b4dc40 86
+.agents/skills/verify-chimein/features/README.md
+  s_302c58a95994f0::t_10a6a802b4dc40 61
+  s_302c58a95994f0::t_1bbf24a15d35ea 12
+.agents/skills/verify-chimein/features/window-and-menubar.md
+  s_302c58a95994f0::t_10a6a802b4dc40 18,20
+  s_302c58a95994f0::t_96f5672b912430 36
+docs/mac-acceptance-register.csv
+  s_302c58a95994f0::t_96f5672b912430 89,115
+.agents/skills/verify-chimein/scripts/navigation.py
+  s_302c58a95994f0::t_96f5672b912430 16
+.agents/skills/verify-chimein/scripts/cases.py
+  s_302c58a95994f0::t_96f5672b912430 11
+docs/mac-v1.1-tech-spec.md
+  s_302c58a95994f0::t_10a6a802b4dc40 79
+README.zh-CN.md
+  s_302c58a95994f0::t_10a6a802b4dc40 52
+.agents/skills/verify-chimein/features/writing-and-byok.md
+  s_302c58a95994f0::t_10a6a802b4dc40 16
+docs/mac-v1-spec.md
+  s_302c58a95994f0::t_10a6a802b4dc40 72,74,80,93-94,207,286
+README.md
+  s_302c58a95994f0::t_10a6a802b4dc40 53
+docs/feature-map.md
+  s_302c58a95994f0::t_10a6a802b4dc40 49-50
+.agents/skills/verify-chimein/cases.csv
+  s_302c58a95994f0::t_96f5672b912430 330,355-357
+  s_302c58a95994f0::t_10a6a802b4dc40 3,11-12,41,43,85,116-117,183,243,323
+apps/macos/tests/first_dictation.py
+  s_302c58a95994f0::t_96f5672b912430 67-69,71,94-107
+.agents/skills/verify-chimein/RUNBOOK.md
+  s_302c58a95994f0::t_10a6a802b4dc40 22
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.4.57-trip",
+  "base_commit_sha": "4a3debb85cf0db5a09cb9e784f94eeede9e790ac",
+  "prompts": {},
+  "sessions": {
+    "s_302c58a95994f0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2d03c-5ef9-7e31-b84a-caee5f757cd0",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "NoSugarCoffee <25247325+NoSugarCoffee@users.noreply.github.com>"
+    }
+  }
+}
