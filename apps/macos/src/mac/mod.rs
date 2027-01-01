@@ -167,9 +167,14 @@ pub fn setup(icon: PathBuf, strings: crate::Strings, choice: Option<crate::Local
         let workspace = NSWorkspace::sharedWorkspace().notificationCenter();
         OBSERVERS.set(unsafe {
             vec![
-                Observer::new(workspace, NSWorkspaceWillSleepNotification, |_| {
+                Observer::new(workspace.clone(), NSWorkspaceWillSleepNotification, |_| {
                     emit(Key::Cancel)
                 }),
+                Observer::new(
+                    workspace,
+                    NSWorkspaceDidActivateApplicationNotification,
+                    |_| shortcuts::on_focus_change(),
+                ),
                 Observer::new(
                     local.clone(),
                     NSApplicationWillTerminateNotification,
