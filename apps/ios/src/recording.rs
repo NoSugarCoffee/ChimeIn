@@ -49,12 +49,36 @@ pub fn offer(text: Option<&str>) -> i32 {
     if busy() {
         return -1;
     }
-    OfferFile::shared()
+    let remaining = OfferFile::shared()
         .and_then(|file| match text {
             Some(text) => file.publish(text).map(|_| LIFETIME),
             None => file.revoke().map(|_| 0),
         })
-        .unwrap_or(-1)
+        .unwrap_or(-1);
+    publish_voice_ipc(text);
+    remaining
+}
+
+fn publish_voice_ipc(text: Option<&str>) {
+    let Ok(root) = crate::group::shared_root() else {
+        return;
+    };
+    let Ok(bus) = crate::ipc::Bus::open(&root) else {
+        return;
+    };
+    let pending = bus.read_voice().ok().flatten();
+    let id = pending
+        .as_ref()
+        .map(|message| message.id)
+        .unwrap_or_else(uuid::Uuid::new_v4);
+    match text {
+        Some(text) => {
+            let _ = bus.complete_voice(id, crate::ipc::VoiceStatus::Ready, Some(text.to_owned()));
+        }
+        None => {
+            let _ = bus.complete_voice(id, crate::ipc::VoiceStatus::Cancelled, None);
+        }
+    }
 }
 
 pub fn remaining() -> i32 {

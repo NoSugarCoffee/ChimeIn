@@ -35,7 +35,7 @@ objc2 = "0.6.5"
 objc2-foundation = { version = "0.3.2", default-features = false, features = [
     "std", "block2", "NSArray", "NSBundle", "NSData", "NSDate", "NSDictionary", "NSError", "NSFileManager", "NSLocale",
     "NSNotification", "NSObject", "NSOperation", "NSPathUtilities", "NSProcessInfo", "NSString", "NSTimer", "NSURL",
-    "NSURLRequest", "NSURLSession", "NSUUID", "NSValue"
+    "NSURLRequest", "NSURLResponse", "NSURLSession", "NSUUID", "NSValue"
 ] }
 objc2-ui-kit = { version = "0.3.2", default-features = false, features = [
     "std", "block2", "objc2-core-foundation", "objc2-core-graphics", "UIResponder", "UIView", "UIViewController",

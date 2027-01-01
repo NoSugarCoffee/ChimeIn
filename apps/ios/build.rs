@@ -42,7 +42,10 @@ fn ios_lib_dir(manifest_dir: &Path) -> Option<PathBuf> {
     } else {
         "iphoneos"
     };
-    let vendored = manifest_dir.join("vendor/librime-ios").join(slice).join("lib");
+    let vendored = manifest_dir
+        .join("vendor/librime-ios")
+        .join(slice)
+        .join("lib");
     vendored.join("librime.a").is_file().then_some(vendored)
 }
 

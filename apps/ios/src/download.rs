@@ -5,7 +5,7 @@ use anyhow::{bail, Context, Result};
 use chimein_core::registry::ModelStatus;
 use std::{
     fs::File,
-    io::{BufReader, Read},
+    io::BufReader,
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -56,7 +56,7 @@ fn fetch_to_temp(url: &str, cancel: &Arc<AtomicBool>) -> Result<PathBuf> {
     }
     #[cfg(target_os = "ios")]
     {
-        return ios_download(url, cancel);
+        ios_download(url, cancel)
     }
     #[cfg(not(target_os = "ios"))]
     {
@@ -68,22 +68,31 @@ fn fetch_to_temp(url: &str, cancel: &Arc<AtomicBool>) -> Result<PathBuf> {
 #[cfg(target_os = "ios")]
 fn ios_download(url: &str, cancel: &Arc<AtomicBool>) -> Result<PathBuf> {
     use block2::RcBlock;
-    use objc2_foundation::{NSData, NSError, NSURL, NSURLSession};
+    use objc2_foundation::{NSError, NSURLResponse, NSURLSession, NSURL};
     use std::sync::{Condvar, Mutex};
 
     let ns_url = NSURL::URLWithString(&objc2_foundation::NSString::from_str(url))
         .context("invalid model URL")?;
+    let staged =
+        std::env::temp_dir().join(format!("chimein-model-{}.download", uuid::Uuid::new_v4()));
+    let staged_for_block = staged.clone();
     let pair = std::sync::Arc::new((Mutex::new(None), Condvar::new()));
     let pair_clone = pair.clone();
+    // NSURLSession deletes the temporary file when the handler returns, so copy it here.
     let block = RcBlock::new(
-        move |data: *mut NSData, _response: *mut objc2::runtime::AnyObject, error: *mut NSError| {
+        move |location: *mut NSURL, _response: *mut NSURLResponse, error: *mut NSError| {
             let outcome = if !error.is_null() {
                 Err("model download failed".to_owned())
-            } else if data.is_null() {
-                Err("model download returned no data".to_owned())
+            } else if location.is_null() {
+                Err("model download returned no file".to_owned())
             } else {
-                let data = unsafe { &*data };
-                Ok(data.to_vec())
+                let location = unsafe { &*location };
+                match location.path() {
+                    Some(path) => std::fs::copy(path.to_string(), &staged_for_block)
+                        .map(|_| ())
+                        .map_err(|err| format!("model download copy failed: {err}")),
+                    None => Err("model download returned an empty path".to_owned()),
+                }
             };
             let (lock, cvar) = &*pair_clone;
             *lock.lock().unwrap_or_else(|e| e.into_inner()) = Some(outcome);
@@ -91,7 +100,7 @@ fn ios_download(url: &str, cancel: &Arc<AtomicBool>) -> Result<PathBuf> {
         },
     );
     let session = NSURLSession::sharedSession();
-    let task = unsafe { session.dataTaskWithURL_completionHandler(&ns_url, &block) };
+    let task = unsafe { session.downloadTaskWithURL_completionHandler(&ns_url, &block) };
     task.resume();
 
     let (lock, cvar) = &*pair;
@@ -99,6 +108,7 @@ fn ios_download(url: &str, cancel: &Arc<AtomicBool>) -> Result<PathBuf> {
     while guard.is_none() {
         if cancel.load(Ordering::Relaxed) {
             task.cancel();
+            let _ = std::fs::remove_file(&staged);
             bail!("Download cancelled");
         }
         let (next, timeout) = cvar
@@ -109,14 +119,13 @@ fn ios_download(url: &str, cancel: &Arc<AtomicBool>) -> Result<PathBuf> {
             continue;
         }
     }
-    let bytes = guard.take().unwrap().map_err(anyhow::Error::msg)?;
-    let path = std::env::temp_dir().join(format!("chimein-model-{}.download", uuid::Uuid::new_v4()));
-    std::fs::write(&path, bytes)?;
-    Ok(path)
+    guard.take().unwrap().map_err(anyhow::Error::msg)?;
+    Ok(staged)
 }
 
 /// Stages already-downloaded bytes. Used by tests and by a Mac-side cache copy
 /// during simulator verification without putting weights in the app bundle.
+#[cfg(test)]
 pub fn stage_local_file(
     root: &Path,
     model_id: &str,
@@ -126,11 +135,6 @@ pub fn stage_local_file(
     let registry = models::registry_for(root);
     let file = File::open(path)?;
     registry.stage_from_reader(model_id, BufReader::new(file), cancel, |_, _| {})
-}
-
-#[allow(dead_code)]
-fn _keep_read_trait_in_scope(reader: &mut impl Read) {
-    let _ = reader;
 }
 
 #[cfg(test)]
@@ -145,8 +149,6 @@ mod tests {
         let payload = b"ios-on-demand-model".to_vec();
         let digest = hex(&Sha256::digest(&payload));
         let digest: &'static str = Box::leak(digest.into_boxed_str());
-        let mut catalog = models::catalog();
-        let _ = catalog.pop();
         let desc = ModelDescriptor {
             id: "test-model",
             short_name: "Test",
@@ -180,6 +182,10 @@ mod tests {
             .stage_from_reader("test-model", Cursor::new(&payload), &cancel, |_, _| {})
             .unwrap();
         assert_eq!(std::fs::read(path).unwrap(), payload);
+
+        let staged = dir.path().join("rejected.gguf");
+        std::fs::write(&staged, b"not-the-pinned-model").unwrap();
+        assert!(stage_local_file(dir.path(), models::DEFAULT_MODEL_ID, &staged, &cancel).is_err());
     }
 
     fn hex(bytes: &[u8]) -> String {

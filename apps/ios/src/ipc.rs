@@ -3,7 +3,9 @@
 //! The protocol is local-only: handshake, personal dictionary snapshots, and
 //! voice request/result messages. Payloads never contain URLs or audio.
 
-use crate::group::{self, ipc_dir};
+#[cfg(any(test, feature = "app"))]
+use crate::group;
+use crate::group::ipc_dir;
 use chimein_core::dictionary::PersonalDictionary;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -91,6 +93,7 @@ impl Bus {
         })
     }
 
+    #[cfg(any(test, feature = "app"))]
     pub fn publish_dictionary(&self, dictionary: PersonalDictionary) -> io::Result<()> {
         let snapshot = DictionarySnapshot {
             version: PROTOCOL_VERSION,
@@ -114,6 +117,7 @@ impl Bus {
         Ok(snapshot)
     }
 
+    #[cfg(any(test, feature = "keyboard"))]
     pub fn request_voice(&self) -> io::Result<VoiceMessage> {
         let message = VoiceMessage {
             version: PROTOCOL_VERSION,
@@ -221,6 +225,7 @@ fn now_ms() -> u64 {
         .as_millis() as u64
 }
 
+#[cfg(any(test, feature = "app"))]
 pub fn host_handshake(dictionary_ready: bool, rime_ready: bool, model_ready: bool) -> Handshake {
     Handshake {
         version: PROTOCOL_VERSION,
@@ -280,7 +285,11 @@ mod tests {
         let request = bus.request_voice().unwrap();
         assert_eq!(request.kind, VoiceKind::Request);
         let result = bus
-            .complete_voice(request.id, VoiceStatus::Ready, Some("请 Lisa 确认 API。".into()))
+            .complete_voice(
+                request.id,
+                VoiceStatus::Ready,
+                Some("请 Lisa 确认 API。".into()),
+            )
             .unwrap();
         assert_eq!(bus.read_voice().unwrap().unwrap(), result);
 

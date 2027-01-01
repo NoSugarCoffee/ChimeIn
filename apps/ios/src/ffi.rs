@@ -69,10 +69,7 @@ pub extern "C" fn chimein_typing_session_destroy(handle: *mut TypingHandle) {
 }
 
 #[no_mangle]
-pub extern "C" fn chimein_typing_process_char(
-    handle: *mut TypingHandle,
-    ch: u32,
-) -> *const c_char {
+pub extern "C" fn chimein_typing_process_char(handle: *mut TypingHandle, ch: u32) -> *const c_char {
     let Some(handle) = (unsafe { handle.as_mut() }) else {
         return ptr::null();
     };

@@ -49,7 +49,9 @@ pub(crate) fn has_signal(samples: &[f32]) -> bool {
     (4000..=480000).contains(&samples.len())
         && samples.iter().all(|s| s.is_finite())
         && samples
-            .chunks_exact(320)
+            .as_chunks::<320>()
+            .0
+            .iter()
             .filter(|frame| frame.iter().map(|v| v * v).sum::<f32>() > 320.0 * 0.002_f32.powi(2))
             .take(4)
             .count()

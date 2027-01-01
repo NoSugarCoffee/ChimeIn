@@ -29,8 +29,8 @@ fn resolve_model_path(filename: &str) -> Result<std::path::PathBuf> {
         if let Ok(path) = crate::models::resolve_ready_model(&root) {
             return Ok(path);
         }
-        let managed = crate::models::registry_for(&root)
-            .managed_path(crate::models::default_descriptor());
+        let managed =
+            crate::models::registry_for(&root).managed_path(crate::models::default_descriptor());
         if managed.is_file() {
             return Ok(managed);
         }

@@ -3,11 +3,13 @@
 //! keyboard.
 
 use crate::rime;
+#[cfg(any(test, feature = "keyboard"))]
+use chimein_core::typing::UserDictionaryConfig;
 use chimein_core::{
     dictionary::PersonalDictionary,
     typing::{
         KeyInput, PersonalDictionaryTypingEngine, ShiftToggleTracker, TypingEngine, TypingMode,
-        TypingOutcome, UserDictionaryConfig,
+        TypingOutcome,
     },
 };
 use std::path::Path;
@@ -35,6 +37,7 @@ impl TypingSession {
         self
     }
 
+    #[cfg(any(test, feature = "keyboard"))]
     pub fn open_rime(
         &mut self,
         config: UserDictionaryConfig,
@@ -48,16 +51,19 @@ impl TypingSession {
         Ok(())
     }
 
+    #[cfg(any(test, feature = "keyboard"))]
     pub fn update_dictionary(&mut self, dictionary: PersonalDictionary) {
         if let Some(engine) = self.engine.as_mut() {
             engine.update_dictionary(dictionary);
         }
     }
 
+    #[cfg(any(test, feature = "keyboard"))]
     pub fn ready(&self) -> bool {
         self.engine.is_some()
     }
 
+    #[cfg(any(test, feature = "keyboard"))]
     pub fn mode(&self) -> TypingMode {
         self.engine
             .as_ref()
@@ -96,6 +102,7 @@ impl TypingSession {
         }
     }
 
+    #[cfg(any(test, feature = "keyboard"))]
     pub fn select_candidate(&mut self, index: usize) -> TypingOutcome {
         match self.engine.as_mut() {
             Some(engine) => engine.select_candidate(index),
@@ -103,6 +110,7 @@ impl TypingSession {
         }
     }
 
+    #[cfg(any(test, feature = "keyboard"))]
     pub fn reset(&mut self) {
         self.shift.reset();
         if let Some(engine) = self.engine.as_mut() {
@@ -111,6 +119,7 @@ impl TypingSession {
     }
 }
 
+#[cfg(any(test, feature = "app", feature = "keyboard"))]
 pub fn load_dictionary(path: &Path) -> PersonalDictionary {
     PersonalDictionary::load(path).unwrap_or_default()
 }
@@ -127,9 +136,6 @@ mod tests {
         session.on_shift_down();
         assert!(session.on_shift_up());
         assert_eq!(session.mode(), TypingMode::English);
-        assert_eq!(
-            session.process_char('n'),
-            TypingOutcome::PassThrough
-        );
+        assert_eq!(session.process_char('n'), TypingOutcome::PassThrough);
     }
 }

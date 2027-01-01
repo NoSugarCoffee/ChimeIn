@@ -46,38 +46,42 @@ pub fn prepare_group(root: &Path, bundle_rime: &Path) -> Result<()> {
     let bus = Bus::open(root)?;
     let dictionary = load_dictionary(&group::dictionary_path(root));
     bus.publish_dictionary(dictionary)?;
+    let _ = bus.read_dictionary()?;
+    let _ = bus.read_voice()?;
     bus.publish_handshake(&ipc::host_handshake(
         true,
-        rime_prebuilt_dir(root).is_dir(),
+        prebuilt_ready(&rime_prebuilt_dir(root)),
         models::model_ready(root),
     ))?;
     Ok(())
 }
 
-fn publish_prebuilt(user: &Path, prebuilt: &Path) -> Result<()> {
-    fs::create_dir_all(prebuilt)?;
-    copy_compiled(user, prebuilt)
+fn prebuilt_ready(prebuilt: &Path) -> bool {
+    prebuilt.join("chimein_pinyin.prism.bin").is_file()
+        || prebuilt.join("pinyin_simp.table.bin").is_file()
 }
 
-fn copy_compiled(from: &Path, to: &Path) -> Result<()> {
+fn publish_prebuilt(user: &Path, prebuilt: &Path) -> Result<()> {
+    let build = user.join("build");
+    if !build.is_dir() {
+        anyhow::bail!("Rime deployment produced no build directory");
+    }
+    if prebuilt.exists() {
+        fs::remove_dir_all(prebuilt)?;
+    }
+    copy_tree(&build, prebuilt)
+}
+
+fn copy_tree(from: &Path, to: &Path) -> Result<()> {
+    fs::create_dir_all(to)?;
     for entry in fs::read_dir(from)? {
         let entry = entry?;
         let path = entry.path();
+        let dest = to.join(entry.file_name());
         if path.is_dir() {
-            let dest = to.join(entry.file_name());
-            fs::create_dir_all(&dest)?;
-            copy_compiled(&path, &dest)?;
-            continue;
-        }
-        let compiled = matches!(
-            path.extension().and_then(|ext| ext.to_str()),
-            Some("bin" | "txt")
-        ) || path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .is_some_and(|name| name.ends_with(".prism.bin") || name.ends_with(".table.bin"));
-        if compiled {
-            fs::copy(&path, to.join(entry.file_name()))?;
+            copy_tree(&path, &dest)?;
+        } else {
+            fs::copy(&path, dest)?;
         }
     }
     Ok(())
@@ -93,4 +97,22 @@ pub fn bundle_rime_dir() -> Result<PathBuf> {
         return Ok(bundled);
     }
     rime::bundled_data_dir(None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn host_deploy_publishes_the_slim_dictionary_without_a_speech_model() {
+        let dir = tempfile::tempdir().unwrap();
+        let bundle = rime::bundled_data_dir(None).unwrap();
+        prepare_group(dir.path(), &bundle).unwrap();
+        rime::verify_dictionary(&group::rime_shared_dir(dir.path())).unwrap();
+        let bus = Bus::open(dir.path()).unwrap();
+        let handshake = bus.read_handshake(ipc::Role::Host).unwrap().unwrap();
+        assert!(handshake.dictionary_ready);
+        assert!(!handshake.model_ready);
+        assert!(bus.read_dictionary().unwrap().is_some());
+    }
 }

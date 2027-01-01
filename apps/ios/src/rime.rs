@@ -5,20 +5,22 @@
 mod ffi;
 
 use anyhow::{bail, Context, Result};
+#[cfg(chimein_rime_linked)]
+use chimein_core::typing::{Candidate, CompositionState};
 use chimein_core::typing::{
-    Candidate, CompositionState, KeyInput, TypingEngine, TypingMode, TypingOutcome,
-    UserDictionaryConfig,
+    KeyInput, TypingEngine, TypingMode, TypingOutcome, UserDictionaryConfig,
 };
 use sha2::{Digest, Sha256};
-use std::{
-    ffi::{CStr, CString},
-    fs,
-    path::{Path, PathBuf},
-};
+#[cfg(chimein_rime_linked)]
+use std::ffi::{CStr, CString};
+#[cfg(any(test, feature = "app"))]
+use std::path::PathBuf;
+use std::{fs, path::Path};
 
 pub const PINYIN_SIMP_DICT_SHA256: &str =
     "e341598343a0f0f2035bb1aafc34a7f3bb7887deeecb3f60796262aaa2983e6b";
 
+#[cfg(any(test, feature = "app"))]
 pub fn bundled_data_dir(bundle_resources: Option<&Path>) -> Result<PathBuf> {
     let is_valid = |dir: &Path| {
         dir.join("default.yaml").is_file()
@@ -58,6 +60,8 @@ fn hex(bytes: &[u8]) -> String {
 pub enum Engine {
     #[cfg(chimein_rime_linked)]
     Linked(LinkedEngine),
+    #[cfg(not(chimein_rime_linked))]
+    #[allow(dead_code)]
     Unavailable,
 }
 
@@ -66,7 +70,7 @@ impl Engine {
         verify_dictionary(&config.shared_data_dir)?;
         #[cfg(chimein_rime_linked)]
         {
-            return Ok(Self::Linked(LinkedEngine::new(config)?));
+            Ok(Self::Linked(LinkedEngine::new(config)?))
         }
         #[cfg(not(chimein_rime_linked))]
         {
@@ -81,6 +85,7 @@ impl TypingEngine for Engine {
         match self {
             #[cfg(chimein_rime_linked)]
             Self::Linked(engine) => engine.process_key(key),
+            #[cfg(not(chimein_rime_linked))]
             Self::Unavailable => {
                 let _ = key;
                 TypingOutcome::PassThrough
@@ -92,6 +97,7 @@ impl TypingEngine for Engine {
         match self {
             #[cfg(chimein_rime_linked)]
             Self::Linked(engine) => engine.select_candidate(index),
+            #[cfg(not(chimein_rime_linked))]
             Self::Unavailable => {
                 let _ = index;
                 TypingOutcome::PassThrough
@@ -103,6 +109,7 @@ impl TypingEngine for Engine {
         match self {
             #[cfg(chimein_rime_linked)]
             Self::Linked(engine) => engine.commit_raw(),
+            #[cfg(not(chimein_rime_linked))]
             Self::Unavailable => None,
         }
     }
@@ -111,6 +118,7 @@ impl TypingEngine for Engine {
         match self {
             #[cfg(chimein_rime_linked)]
             Self::Linked(engine) => engine.reset(),
+            #[cfg(not(chimein_rime_linked))]
             Self::Unavailable => {}
         }
     }
@@ -119,6 +127,7 @@ impl TypingEngine for Engine {
         match self {
             #[cfg(chimein_rime_linked)]
             Self::Linked(engine) => engine.mode(),
+            #[cfg(not(chimein_rime_linked))]
             Self::Unavailable => TypingMode::Chinese,
         }
     }
@@ -127,6 +136,7 @@ impl TypingEngine for Engine {
         match self {
             #[cfg(chimein_rime_linked)]
             Self::Linked(engine) => engine.set_mode(mode),
+            #[cfg(not(chimein_rime_linked))]
             Self::Unavailable => {
                 let _ = mode;
             }
@@ -135,7 +145,7 @@ impl TypingEngine for Engine {
 }
 
 #[cfg(chimein_rime_linked)]
-struct LinkedEngine {
+pub(crate) struct LinkedEngine {
     session_id: ffi::RimeSessionId,
     mode: TypingMode,
     was_composing: bool,
@@ -186,7 +196,9 @@ impl LinkedEngine {
                 }
             }
         }
-        let create = api.create_session.context("librime missing create_session")?;
+        let create = api
+            .create_session
+            .context("librime missing create_session")?;
         let session_id = unsafe { create() };
         if session_id == 0 {
             bail!("librime create_session failed");

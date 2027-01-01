@@ -171,6 +171,17 @@ fn tr(zh: &'static str, en: &'static str) -> &'static str {
     }
 }
 
+fn keyboard_voice_pending() -> bool {
+    crate::group::shared_root()
+        .ok()
+        .and_then(|root| crate::ipc::Bus::open(&root).ok())
+        .and_then(|bus| bus.read_voice().ok().flatten())
+        .is_some_and(|message| {
+            message.kind == crate::ipc::VoiceKind::Request
+                && message.status == crate::ipc::VoiceStatus::Pending
+        })
+}
+
 fn status(phase: Phase) -> &'static str {
     match phase {
         Phase::Loading => tr(
@@ -247,6 +258,7 @@ fn label(phase: Phase, has_text: bool) -> &'static str {
         Phase::Listening => tr("停止录音", "Stop"),
         Phase::Ready if has_text => tr("录下一句", "Next sentence"),
         Phase::Ready => tr("开始录音", "Start"),
+        Phase::Missing => tr("下载模型", "Download model"),
         _ => tr("重试", "Retry"),
     }
 }
@@ -270,6 +282,7 @@ fn Dictation() -> impl IntoElement {
     let draft = signal(String::new());
     let copied = signal(false);
     let shared = signal(recording::remaining());
+    let voice_request = signal(keyboard_voice_pending());
     // A control may have published since the last countdown refresh.
     let revoke = move || shared.set(recording::offer(None));
     spawn(async move {
@@ -278,6 +291,7 @@ fn Dictation() -> impl IntoElement {
             if shared.get_untracked() >= 0 {
                 shared.set(recording::remaining());
             }
+            voice_request.set(keyboard_voice_pending());
         }
     });
     let (tx, mut rx) = unbounded_channel();
@@ -524,6 +538,19 @@ fn Dictation() -> impl IntoElement {
             .text_color(muted)
             .text_size(px(13.)),
         )
+        .child(when(
+            move || voice_request.get(),
+            || {
+                text(|| {
+                    tr(
+                        "键盘已请求听写。请录音，然后点「提供给键盘」分享结果。",
+                        "The keyboard requested dictation. Record, then tap Share with keyboard.",
+                    )
+                })
+                .text_color(muted)
+                .text_size(px(13.))
+            },
+        ))
         .child(
             text(|| {
                 crate::models::catalog()

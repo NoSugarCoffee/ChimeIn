@@ -112,6 +112,9 @@ def assemble(target: str) -> str:
             texts[license_path.read_text(encoding="utf-8")].append(label)
     else:
         texts[APACHE.read_text(encoding="utf-8")].append(QWEN)
+        texts[
+            "SHA-256: e341598343a0f0f2035bb1aafc34a7f3bb7887deeecb3f60796262aaa2983e6b"
+        ].append("pinyin_simp.dict.yaml (Apache-2.0)")
         for label, license_path in RIME_NOTICES:
             texts[license_path.read_text(encoding="utf-8")].append(label)
     for name, version in sorted(dependencies):
