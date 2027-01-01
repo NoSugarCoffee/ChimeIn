@@ -175,6 +175,25 @@ class Notices(unittest.TestCase):
             self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), expected_sha, lic)
             self.assertIn(path, rime_notices.values(), f"Unreferenced license in RIME_NOTICES: {lic}")
 
+    def test_developer_dictionary_notice_is_permissive_only(self) -> None:
+        lic = ROOT / "docs/upstream/licenses/cspell-software-terms-MIT.txt"
+        self.assertTrue(lic.is_file(), "Missing MIT license file for @cspell/dict-software-terms")
+        self.assertEqual(
+            hashlib.sha256(lic.read_bytes()).hexdigest(),
+            "6245ecd81789d113a600fa0e4f5f503e6d1b4f425860f6047dc945560dfcf13c",
+        )
+        dict_notices = dict(NOTICES["DICTIONARY_NOTICES"])
+        self.assertIn(lic, dict_notices.values())
+
+        notices = (ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
+        self.assertIn("Copyright (c) 2017-2025 Street Side Software", notices)
+        self.assertIn("00bbcc0b9370bfca6fbacf899ab7e8bc4ab18e9f", notices)
+        self.assertIn("cspell-software-terms-MIT.txt", notices)
+
+        tsv = (ROOT / "crates/chimein-core/src/dictionary/developer.tsv").read_text(encoding="utf-8")
+        for forbidden in ("qwerty-learner", "GPL", "LGPL", "CC-BY-NC"):
+            self.assertNotIn(forbidden, tsv)
+
 
 if __name__ == "__main__":
     unittest.main()
