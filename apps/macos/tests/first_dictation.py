@@ -85,7 +85,24 @@ def main():
         press("Dictation)")
         wait_for("Play Sample")
         press("Models)")
-        wait_for("850 MB")
+        models_tree = wait_for("On this Mac")["tree_markdown"]
+        assert "Available to download" in models_tree
+        for needle in (
+            "Qwen3-ASR 0.6B",
+            "Qwen3-ASR 1.7B",
+            "SenseVoice Small",
+            "Parakeet TDT 0.6B v2",
+            "Nemotron 3.5 Streaming 0.6B",
+            "850 MB",
+            "2.19 GB",
+            "253 MB",
+            "730 MB",
+            "751 MB",
+            "Quality",
+            "Speed",
+            "Size",
+        ):
+            assert needle in models_tree, f"Missing {needle!r} in Models tab:\n{models_tree}"
         press("Dictation)")
         wait_for("Play Sample")
         press("Dictionary)")

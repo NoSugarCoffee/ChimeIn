@@ -20,7 +20,10 @@ The [model catalog](crates/chimein-core/src/registry.rs) pins GGUF files from [h
 
 [模型目录](crates/chimein-core/src/registry.rs)记录了 handy-computer 提供的 GGUF 权重版本和校验值。模型权重各有许可。
 
-- [Qwen3-ASR 0.6B](https://huggingface.co/Qwen/Qwen3-ASR-0.6B) · [GGUF](https://huggingface.co/handy-computer/Qwen3-ASR-0.6B-gguf/tree/e4e16599b900eb0cb36e524514756bb92eb092b7) · Apache-2.0. Whole-utterance recognition on Mac and iPhone. 千问用于 Mac 和 iPhone 上的整句识别。
+- [Qwen3-ASR 0.6B](https://huggingface.co/Qwen/Qwen3-ASR-0.6B) · [GGUF](https://huggingface.co/handy-computer/Qwen3-ASR-0.6B-gguf/tree/e4e16599b900eb0cb36e524514756bb92eb092b7) · Apache-2.0. Default whole-utterance recognition on Mac and iPhone. 千问 0.6B 用于 Mac 默认整句识别与 iPhone 识别。
+- [Qwen3-ASR 1.7B](https://huggingface.co/Qwen/Qwen3-ASR-1.7B) · [GGUF](https://huggingface.co/handy-computer/Qwen3-ASR-1.7B-gguf/tree/92282af1610a2db19d66f2bef1e260f5deca782d) · Apache-2.0. High-accuracy mixed Chinese–English recognition on Mac. 千问 1.7B 用于 Mac 端高准度中英混说识别。
+- [SenseVoiceSmall](https://huggingface.co/FunAudioLLM/SenseVoiceSmall) by FunAudioLLM / FunASR, Alibaba Group · [GGUF](https://huggingface.co/handy-computer/SenseVoiceSmall-gguf/tree/4a08b8e900b38a977e32eb08d5d0697d6e72ba04) · [FunASR Model License v1.1](https://huggingface.co/FunAudioLLM/SenseVoiceSmall/blob/main/MODEL_LICENSE.md). Ultra-light, fast Chinese-focused recognition on Mac. 阿里 FunAudioLLM/FunASR SenseVoiceSmall 用于 Mac 端超轻极速中文识别。
+- [NVIDIA Parakeet TDT 0.6B v2](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2) · [GGUF](https://huggingface.co/handy-computer/parakeet-tdt-0.6b-v2-gguf/tree/07cee0616125a08ef619729bb47f40ef747e4bc4) · [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/). English-only recognition on Mac (GGUF Q8_0 quantization by `handy-computer`). NVIDIA Parakeet TDT 0.6B v2 用于 Mac 端纯英文识别。
 - [NVIDIA Nemotron 3.5 Streaming 0.6B](https://huggingface.co/nvidia/nemotron-3.5-asr-streaming-0.6b) · [GGUF](https://huggingface.co/handy-computer/nemotron-3.5-asr-streaming-0.6b-gguf/tree/6d44e540bc31b0de1dbe174a3cea87f53a7f22fb) · [OpenMDW-1.1](https://openmdw.ai/license/1-1/). Optional live transcription on Mac. 在 Mac 上开启实时预览时，Nemotron 可以边听边出字。
 
 ## Packaging and licenses · 打包与许可

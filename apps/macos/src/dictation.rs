@@ -7,7 +7,7 @@ use chimein_core::{
     dictionary::PersonalDictionary,
     i18n::Strings,
     recognizer::AsrCapabilities,
-    registry::{ModelOrigin, ModelStatus, NEMOTRON_MODEL_ID, QWEN_MODEL_ID},
+    registry::{ModelOrigin, ModelStatus, V1_CATALOG},
     settings::Preferences,
     writing::WritingConfig,
 };
@@ -80,11 +80,11 @@ pub fn save_model_load(
 }
 
 pub fn model_name(id: &str) -> &str {
-    match id {
-        QWEN_MODEL_ID => "Qwen3-ASR 0.6B",
-        NEMOTRON_MODEL_ID => "Nemotron 3.5 Streaming",
-        other => other,
-    }
+    V1_CATALOG
+        .iter()
+        .find(|m| m.id == id)
+        .map(|m| m.short_name)
+        .unwrap_or(id)
 }
 
 pub fn writing_summary(
@@ -252,7 +252,23 @@ pub fn process(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chimein_core::{connections::ProviderKind, i18n::Locale};
+    use chimein_core::{
+        connections::ProviderKind,
+        i18n::Locale,
+        registry::{
+            NEMOTRON_MODEL_ID, PARAKEET_EN_MODEL_ID, QWEN_1_7B_MODEL_ID, QWEN_MODEL_ID,
+            SENSEVOICE_SMALL_MODEL_ID,
+        },
+    };
+
+    #[test]
+    fn model_names_cover_all_five_catalog_models() {
+        assert_eq!(model_name(QWEN_MODEL_ID), "Qwen3-ASR 0.6B");
+        assert_eq!(model_name(QWEN_1_7B_MODEL_ID), "Qwen3-ASR 1.7B");
+        assert_eq!(model_name(SENSEVOICE_SMALL_MODEL_ID), "SenseVoice Small");
+        assert_eq!(model_name(PARAKEET_EN_MODEL_ID), "Parakeet TDT 0.6B v2");
+        assert_eq!(model_name(NEMOTRON_MODEL_ID), "Nemotron 3.5 Streaming");
+    }
 
     #[test]
     fn failed_selection_save_preserves_the_current_engine_and_preview() {

@@ -94,12 +94,15 @@ Every subsystem owns a single concurrency domain; cross-thread state mutation is
 ### 3.3 `ModelRegistry` (`registry.rs`)
 - **Managed directory:** `~/Library/Application Support/com.chimein.macos/models/<model-id>/<filename>`.
 - **Read-only shared cache lookup:** `~/.cache/huggingface/hub/models--<org>--<repo>/snapshots/<revision>/<filename>`.
-- **Pinned Milestone 1 Catalog (`V1_CATALOG`):**
+- **Pinned macOS Catalog (`V1_CATALOG`):**
 
-| Model ID | Filename | Exact Bytes | SHA-256 | Revision | Streaming |
-|---|---|---:|---|---|---|
-| `qwen3-asr-0.6b` | `Qwen3-ASR-0.6B-Q8_0.gguf` | `850,423,456` | `f081b2d5e23bd669d92cc331d722a8a0681943b8e6f34b48996fd5c319b5acd8` | `e4e16599b900eb0cb36e524514756bb92eb092b7` | `false` |
-| `nemotron-3.5-streaming-0.6b` | `nemotron-3.5-asr-streaming-0.6b-Q8_0.gguf` | `751,094,240` | `b94545b313b3223fda7b2857a52681da813935c2127643d1e9ff0c23d988089c` | `6d44e540bc31b0de1dbe174a3cea87f53a7f22fb` | `true` |
+| Model ID | Filename | Exact Bytes | SHA-256 | Revision | Streaming | Default Lang |
+|---|---|---:|---|---|---|---|
+| `qwen3-asr-0.6b` | `Qwen3-ASR-0.6B-Q8_0.gguf` | `850,423,456` | `f081b2d5e23bd669d92cc331d722a8a0681943b8e6f34b48996fd5c319b5acd8` | `e4e16599b900eb0cb36e524514756bb92eb092b7` | `false` | `auto` (`None`) |
+| `qwen3-asr-1.7b` | `Qwen3-ASR-1.7B-Q8_0.gguf` | `2,185,030,624` | `9a0d81792dfea2d5f278b8a63deb3ea6e02139ce42c2301f32ea19c4f77526b7` | `92282af1610a2db19d66f2bef1e260f5deca782d` | `false` | `auto` (`None`) |
+| `sensevoice-small` | `SenseVoiceSmall-Q8_0.gguf` | `252,684,608` | `6c759ee4c9748c9b3f7a5a60ca74f0f7e685fb9d45d1378fce7cfd62f59adf29` | `4a08b8e900b38a977e32eb08d5d0697d6e72ba04` | `false` | `auto` (`None`) |
+| `parakeet-tdt-0.6b-v2` | `parakeet-tdt-0.6b-v2-Q8_0.gguf` | `729,574,912` | `f0d0e99cebb6d3b83f1f7069b82b5d3c2e39a54545b0da039cb4bafd9c4e5caa` | `07cee0616125a08ef619729bb47f40ef747e4bc4` | `false` | `"en"` |
+| `nemotron-3.5-streaming-0.6b` | `nemotron-3.5-asr-streaming-0.6b-Q8_0.gguf` | `751,094,240` | `b94545b313b3223fda7b2857a52681da813935c2127643d1e9ff0c23d988089c` | `6d44e540bc31b0de1dbe174a3cea87f53a7f22fb` | `true` | `auto` (`None`) |
 
 - **Integrity & cleanup:** Downloads stream into `<dest>.part`, compute SHA-256 incrementally, assert `written == desc.bytes && digest == desc.sha256`, and `fs::rename` atomically. `remove_managed` deletes only files under `com.chimein.macos/models/` (`M84–M85`).
 

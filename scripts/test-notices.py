@@ -37,6 +37,28 @@ class Notices(unittest.TestCase):
         self.assertIn(qwen.split("SHA-256: ")[1], package)
         self.assertIn('bundle-notices.py "$target" "$app/Notices.txt"', package)
 
+    def test_macos_catalog_notices_cover_all_five_curated_models(self) -> None:
+        registry = (ROOT / "crates/chimein-core/src/registry.rs").read_text(encoding="utf-8")
+        notices_md = (ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
+        mac_models = NOTICES["MAC_MODELS"]
+        self.assertEqual(len(mac_models), 5)
+        for label, license_path in mac_models:
+            filename = label.split()[0]
+            revision = label.split("/tree/")[1].splitlines()[0]
+            digest = label.split("SHA-256: ")[1].splitlines()[0]
+            self.assertIn(filename, registry)
+            self.assertIn(revision, registry)
+            self.assertIn(digest, registry)
+            self.assertIn(revision, notices_md)
+            self.assertTrue(license_path.is_file(), f"Missing license file {license_path}")
+            self.assertTrue(license_path.read_text(encoding="utf-8").strip())
+        self.assertIn("SenseVoiceSmall by FunAudioLLM / FunASR, Alibaba Group", notices_md)
+        self.assertIn("FunASR Model Open Source License Agreement v1.1", notices_md)
+        self.assertIn("Parakeet TDT 0.6B v2", notices_md)
+        self.assertIn("CC-BY-4.0", notices_md)
+        self.assertIn("Qwen3-ASR 1.7B", notices_md)
+        self.assertIn("OpenMDW-1.1", notices_md)
+
     def test_resync_keeps_attribution_and_local_changes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

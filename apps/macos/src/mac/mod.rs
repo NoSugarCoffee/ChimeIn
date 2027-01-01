@@ -133,7 +133,18 @@ pub fn dark() -> bool {
     DARK.load(Ordering::Relaxed)
 }
 fn refresh(m: MainThreadMarker) {
-    let a = NSApplication::sharedApplication(m).effectiveAppearance();
+    let app = NSApplication::sharedApplication(m);
+    if let Some(forced) = std::env::var("CHIMEIN_APPEARANCE").ok() {
+        let name = match forced.as_str() {
+            "dark" => Some(unsafe { NSAppearanceNameDarkAqua }),
+            "light" => Some(unsafe { NSAppearanceNameAqua }),
+            _ => None,
+        };
+        if let Some(name) = name {
+            app.setAppearance(NSAppearance::appearanceNamed(name).as_deref());
+        }
+    }
+    let a = app.effectiveAppearance();
     let names = unsafe { NSArray::from_slice(&[NSAppearanceNameDarkAqua, NSAppearanceNameAqua]) };
     DARK.store(
         a.bestMatchFromAppearancesWithNames(&names)
