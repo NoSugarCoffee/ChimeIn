@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ChimeIn — 3 Google Styles Craft Comparison</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:var(--font-sans,-apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif);background:var(--background,#fff);color:var(--foreground,#171717);line-height:1.5;padding:4px 0}
+  h2{font-size:15px;font-weight:700;letter-spacing:-.01em;margin:18px 0 10px}
+  h2:first-child{margin-top:0}
+  .sub{font-size:12.5px;color:var(--muted-foreground,#64748b);margin-bottom:12px}
+  .grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:14px}
+  .col{background:var(--card,#f8fafc);border:1px solid var(--border,#e2e8f0);border-radius:var(--radius,12px);padding:16px;display:flex;flex-direction:column;gap:12px}
+  .col-h{display:flex;align-items:center;justify-content:space-between;gap:8px}
+  .tag{font-family:var(--font-mono,ui-monospace,monospace);font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:var(--primary,#0b57d0);color:var(--primary-foreground,#fff)}
+  .col-name{font-size:14.5px;font-weight:700}
+  .col-note{font-size:12px;color:var(--muted-foreground,#475569)}
+
+  /* Shared stage boxes for Light vs Dark capsule tests */
+  .stage-light{background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:14px 12px;display:flex;flex-direction:column;align-items:center;gap:10px}
+  .stage-dark{background:#0f172a;border:1px solid #1e293b;border-radius:12px;padding:14px 12px;display:flex;flex-direction:column;align-items:center;gap:10px}
+  .st-lbl{width:100%;display:flex;justify-content:space-between;font-size:10.5px;font-weight:600;letter-spacing:.02em;color:#64748b}
+  .stage-dark .st-lbl{color:#94a3b8}
+
+  /* === STYLE A: Glacier Tonal (02) === */
+  .cap-a-l{display:inline-flex;align-items:center;gap:10px;padding:8px 15px;border-radius:999px;background:#122442;color:#ffffff;border:1px solid rgba(147,197,253,.28);box-shadow:0 12px 24px -10px rgba(18,36,66,.55);font-size:12px;font-weight:600}
+  .cap-a-d{display:inline-flex;align-items:center;gap:10px;padding:8px 15px;border-radius:999px;background:#1c2e4a;color:#f1f5fb;border:1px solid #4770b3;box-shadow:0 12px 26px -10px rgba(0,0,0,.7);font-size:12px;font-weight:600}
+  .cap-a-cap{display:inline-flex;align-items:center;gap:8px;padding:7px 14px;border-radius:14px;background:#edf4fd;color:#122442;border:1px solid #c6dbf8;font-size:12px;font-weight:500;width:100%}
+  .stage-dark .cap-a-cap{background:#18263d;color:#e2ecfa;border-color:#304a73}
+
+  /* === STYLE B: Google M3 Adaptive (G-M3) === */
+  .cap-b-l{display:inline-flex;align-items:center;gap:10px;padding:8px 16px;border-radius:999px;background:#ffffff;color:#182436;border:1px solid #bfd6fa;box-shadow:0 10px 24px -10px rgba(11,87,208,.32),0 1px 3px rgba(11,87,208,.08);font-size:12px;font-weight:600}
+  .cap-b-d{display:inline-flex;align-items:center;gap:10px;padding:8px 16px;border-radius:999px;background:#182234;color:#f1f5fb;border:1px solid #3c5d91;box-shadow:0 12px 26px -10px rgba(0,0,0,.7);font-size:12px;font-weight:600}
+  .cap-b-cap{display:inline-flex;align-items:center;gap:8px;padding:7px 14px;border-radius:999px;background:#d3e3fd;color:#0842a0;font-size:12px;font-weight:600;width:100%}
+  .stage-dark .cap-b-cap{background:#12386b;color:#c2e0ff}
+
+  /* === STYLE C: Porcelain Model Deck (06) === */
+  .cap-c-l{display:inline-flex;align-items:center;gap:10px;padding:8px 16px;border-radius:999px;background:#0b57d0;color:#ffffff;box-shadow:0 12px 24px -10px rgba(11,87,208,.6);font-size:12px;font-weight:600}
+  .cap-c-d{display:inline-flex;align-items:center;gap:10px;padding:8px 16px;border-radius:999px;background:#ffffff;color:#0b57d0;border:1px solid #bfdbfe;box-shadow:0 12px 24px -10px rgba(0,0,0,.55);font-size:12px;font-weight:600}
+  .cap-c-cap{display:inline-flex;align-items:center;gap:8px;padding:7px 14px;border-radius:12px;background:#ffffff;color:#0f1d36;border:1px solid #dbe6f6;font-size:12px;font-weight:500;width:100%;box-shadow:0 4px 12px -8px rgba(15,29,54,.18)}
+  .stage-dark .cap-c-cap{background:#172235;color:#f1f5fb;border-color:#2a3c5c}
+
+  /* === Settings mini-mockups (identical 4 rows) === */
+  .set-a{background:#f4f8fe;border:1px solid #d5e2f5;border-radius:14px;overflow:hidden;color:#122442}
+  .set-a-top{background:#edf4fd;border-bottom:1px solid #dce7f7;padding:9px 12px;display:flex;justify-content:space-between;align-items:center;font-size:11.5px;font-weight:700}
+  .set-a-body{padding:10px 12px;display:flex;flex-direction:column;gap:8px;background:#f9fbff}
+  .set-a-card{background:#ffffff;border:1px solid #dce6f5;border-radius:12px;padding:6px 12px}
+
+  .set-b{background:#eef3fa;border:1px solid #d5e0f0;border-radius:16px;overflow:hidden;color:#182436}
+  .set-b-top{background:#ffffff;border-bottom:1px solid #e4ecf7;padding:9px 12px;display:flex;justify-content:space-between;align-items:center;font-size:11.5px;font-weight:700}
+  .set-b-body{padding:10px 12px;display:flex;flex-direction:column;gap:8px;background:#f8fafd}
+  .set-b-tiles{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+  .set-b-tile{background:#ffffff;border:1px solid #dce5f4;border-radius:11px;padding:8px 9px}
+  .set-b-tile.on{background:#edf4ff;border-color:#a8c7fa}
+
+  .set-c{background:#f7fafe;border:1px solid #d9e4f5;border-radius:16px;overflow:hidden;color:#0f1d36}
+  .set-c-top{background:#ffffff;border-bottom:1px solid #e6eef9;padding:8px 10px;display:flex;gap:4px;align-items:center}
+  .seg-pill{font-size:10.5px;font-weight:600;padding:4px 9px;border-radius:999px;color:#526580}
+  .seg-pill.on{background:#0b57d0;color:#ffffff}
+  .set-c-body{padding:10px 12px;display:flex;flex-direction:column;gap:8px}
+  .set-c-card{background:#ffffff;border:1px solid #dce6f5;border-radius:12px;padding:6px 12px;box-shadow:0 4px 12px -10px rgba(15,29,54,.2)}
+
+  .srow{display:flex;justify-content:space-between;align-items:center;padding:7px 0;border-top:1px solid #edf2fa;font-size:12px}
+  .srow:first-child{border-top:0}
+  .sk{font-weight:600}.sv{font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;background:#edf4fd;color:#0b57d0}
+  .sw{width:32px;height:18px;border-radius:999px;background:#0b57d0;position:relative;flex:none}
+  .sw::after{content:"";position:absolute;width:13px;height:13px;border-radius:50%;background:#fff;top:2.5px;right:2.5px}
+  .sw.off{background:#cfdbee}.sw.off::after{right:auto;left:2.5px}
+
+  /* Comparison matrix */
+  .tbl{width:100%;border-collapse:collapse;font-size:12.5px;margin-top:4px}
+  .tbl th,.tbl td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--border,#e2e8f0);vertical-align:top}
+  .tbl th{font-size:11.5px;color:var(--muted-foreground,#64748b);font-weight:600;background:var(--muted,#f8fafc)}
+</style>
+</head>
+<body>
+  <h2>1. Floating Capsule &amp; Wave (Light vs. Dark Editor)</h2>
+  <p class="sub">Same sentence &amp; states across all 3 Google-style directions — what you actually see 200 times a day.</p>
+  <div class="grid3">
+    <!-- A: Glacier Tonal -->
+    <div class="col">
+      <div class="col-h"><span class="col-name">A · Glacier Tonal</span><span class="tag">02</span></div>
+      <div class="col-note">Dark navy anchor pill on light docs; deep slate-blue tonal pill on dark IDEs. Calm &amp; grounded.</div>
+      <div class="stage-light">
+        <div class="st-lbl"><span>LIGHT EDITOR (FEISHU)</span><span>WAVE + CAPTION</span></div>
+        <span class="cap-a-l">
+          <svg width="34" height="16" viewBox="0 0 34 16" fill="none"><rect x="1" y="6" width="2.5" height="4" rx="1.2" fill="#60a5fa"/><rect x="6" y="3" width="2.5" height="10" rx="1.2" fill="#93c5fd"/><rect x="11" y="1" width="2.5" height="14" rx="1.2" fill="#fff"/><rect x="16" y="4" width="2.5" height="8" rx="1.2" fill="#22d3ee"/><rect x="21" y="2" width="2.5" height="12" rx="1.2" fill="#fff"/><rect x="26" y="5" width="2.5" height="6" rx="1.2" fill="#60a5fa"/><rect x="31" y="6" width="2.5" height="4" rx="1.2" fill="#60a5fa"/></svg>
+          Listening…
+        </span>
+        <div class="cap-a-cap"><span>今天先不要 merge 这个 PR…</span></div>
+      </div>
+      <div class="stage-dark">
+        <div class="st-lbl"><span>DARK IDE (CURSOR)</span><span>HIGH CONTRAST</span></div>
+        <span class="cap-a-d">
+          <svg width="34" height="16" viewBox="0 0 34 16" fill="none"><rect x="1" y="6" width="2.5" height="4" rx="1.2" fill="#60a5fa"/><rect x="6" y="3" width="2.5" height="10" rx="1.2" fill="#93c5fd"/><rect x="11" y="1" width="2.5" height="14" rx="1.2" fill="#fff"/><rect x="16" y="4" width="2.5" height="8" rx="1.2" fill="#22d3ee"/><rect x="21" y="2" width="2.5" height="12" rx="1.2" fill="#fff"/><rect x="26" y="5" width="2.5" height="6" rx="1.2" fill="#60a5fa"/><rect x="31" y="6" width="2.5" height="4" rx="1.2" fill="#60a5fa"/></svg>
+          Verified · 179ms
+        </span>
+      </div>
+    </div>
+
+    <!-- B: Google M3 Adaptive -->
+    <div class="col">
+      <div class="col-h"><span class="col-name">B · Google M3 Adaptive</span><span class="tag">G-M3</span></div>
+      <div class="col-note">Crisp white surface pill with blue micro-border on light docs; cobalt-slate M3 pill on dark IDEs. Lightest feel.</div>
+      <div class="stage-light">
+        <div class="st-lbl"><span>LIGHT EDITOR (FEISHU)</span><span>WAVE + CAPTION</span></div>
+        <span class="cap-b-l">
+          <svg width="34" height="16" viewBox="0 0 34 16" fill="none"><rect x="1" y="6" width="2.5" height="4" rx="1.2" fill="#93c5fd"/><rect x="6" y="3" width="2.5" height="10" rx="1.2" fill="#4285f4"/><rect x="11" y="1" width="2.5" height="14" rx="1.2" fill="#0b57d0"/><rect x="16" y="4" width="2.5" height="8" rx="1.2" fill="#0d9488"/><rect x="21" y="2" width="2.5" height="12" rx="1.2" fill="#1a73e8"/><rect x="26" y="5" width="2.5" height="6" rx="1.2" fill="#4285f4"/><rect x="31" y="6" width="2.5" height="4" rx="1.2" fill="#93c5fd"/></svg>
+          Listening…
+        </span>
+        <div class="cap-b-cap"><span>今天先不要 merge 这个 PR…</span></div>
+      </div>
+      <div class="stage-dark">
+        <div class="st-lbl"><span>DARK IDE (CURSOR)</span><span>M3 TONAL DARK</span></div>
+        <span class="cap-b-d">
+          <svg width="34" height="16" viewBox="0 0 34 16" fill="none"><rect x="1" y="6" width="2.5" height="4" rx="1.2" fill="#60a5fa"/><rect x="6" y="3" width="2.5" height="10" rx="1.2" fill="#8ab4f8"/><rect x="11" y="1" width="2.5" height="14" rx="1.2" fill="#fff"/><rect x="16" y="4" width="2.5" height="8" rx="1.2" fill="#2dd4bf"/><rect x="21" y="2" width="2.5" height="12" rx="1.2" fill="#8ab4f8"/><rect x="26" y="5" width="2.5" height="6" rx="1.2" fill="#60a5fa"/><rect x="31" y="6" width="2.5" height="4" rx="1.2" fill="#60a5fa"/></svg>
+          Verified · 179ms
+        </span>
+      </div>
+    </div>
+
+    <!-- C: Porcelain Model Deck -->
+    <div class="col">
+      <div class="col-h"><span class="col-name">C · Porcelain Model Deck</span><span class="tag">06</span></div>
+      <div class="col-note">Saturated Google-blue active pill on light docs; crisp inverted white pill on dark IDEs. Highest pop &amp; glanceability.</div>
+      <div class="stage-light">
+        <div class="st-lbl"><span>LIGHT EDITOR (FEISHU)</span><span>WAVE + CAPTION</span></div>
+        <span class="cap-c-l">
+          <svg width="34" height="16" viewBox="0 0 34 16" fill="none"><rect x="1" y="6" width="2.5" height="4" rx="1.2" fill="#93c5fd"/><rect x="6" y="3" width="2.5" height="10" rx="1.2" fill="#dbeafe"/><rect x="11" y="1" width="2.5" height="14" rx="1.2" fill="#fff"/><rect x="16" y="4" width="2.5" height="8" rx="1.2" fill="#5eead4"/><rect x="21" y="2" width="2.5" height="12" rx="1.2" fill="#fff"/><rect x="26" y="5" width="2.5" height="6" rx="1.2" fill="#dbeafe"/><rect x="31" y="6" width="2.5" height="4" rx="1.2" fill="#93c5fd"/></svg>
+          Listening…
+        </span>
+        <div class="cap-c-cap"><span>今天先不要 merge 这个 PR…</span></div>
+      </div>
+      <div class="stage-dark">
+        <div class="st-lbl"><span>DARK IDE (CURSOR)</span><span>CRISP INVERTED</span></div>
+        <span class="cap-c-d">
+          <svg width="34" height="16" viewBox="0 0 34 16" fill="none"><rect x="1" y="6" width="2.5" height="4" rx="1.2" fill="#93c5fd"/><rect x="6" y="3" width="2.5" height="10" rx="1.2" fill="#3b82f6"/><rect x="11" y="1" width="2.5" height="14" rx="1.2" fill="#0b57d0"/><rect x="16" y="4" width="2.5" height="8" rx="1.2" fill="#0d9488"/><rect x="21" y="2" width="2.5" height="12" rx="1.2" fill="#0b57d0"/><rect x="26" y="5" width="2.5" height="6" rx="1.2" fill="#3b82f6"/><rect x="31" y="6" width="2.5" height="4" rx="1.2" fill="#93c5fd"/></svg>
+          Verified · 179ms
+        </span>
+      </div>
+    </div>
+  </div>
+
+  <h2>2. Settings &amp; Model Configuration (Exact Same Controls)</h2>
+  <p class="sub">Identical controls (Shortcut, Mic, ASR Model, BYOK LLM, Live Preview) rendered in each style's real hierarchy.</p>
+  <div class="grid3">
+    <div class="col">
+      <div class="col-h"><span class="col-name">A · Glacier Tonal Settings</span><span class="tag">02</span></div>
+      <div class="set-a">
+        <div class="set-a-top"><span>Sidebar · Dictation</span><span style="color:#0f766e">On-Device</span></div>
+        <div class="set-a-body">
+          <div class="set-a-card">
+            <div class="srow"><span class="sk">Shortcut</span><span class="sv">Left ⇧ Shift</span></div>
+            <div class="srow"><span class="sk">Microphone</span><span class="sv">MacBook Pro</span></div>
+            <div class="srow"><span class="sk">Speech (ASR)</span><span class="sv">Qwen3-ASR 0.6B</span></div>
+            <div class="srow"><span class="sk">Text (BYOK)</span><span class="sv">Raw (Off)</span></div>
+            <div class="srow"><span class="sk">Live Preview</span><span class="sw off"></span></div>
+          </div>
+        </div>
+      </div>
+      <div class="col-note">Best when you want a classic desktop sidebar with clean grouped list rows.</div>
+    </div>
+
+    <div class="col">
+      <div class="col-h"><span class="col-name">B · Google M3 Adaptive Settings</span><span class="tag">G-M3</span></div>
+      <div class="set-b">
+        <div class="set-b-top"><span>Rail + Model Cards</span><span style="color:#0b57d0">3-Platform M3</span></div>
+        <div class="set-b-body">
+          <div class="set-b-tiles">
+            <div class="set-b-tile on"><div style="font-size:10px;font-weight:700;color:#0b57d0">ASR · LOCAL</div><div style="font-size:12px;font-weight:700;margin-top:2px">Qwen3-ASR</div></div>
+            <div class="set-b-tile"><div style="font-size:10px;font-weight:700;color:#526580">LLM · BYOK</div><div style="font-size:12px;font-weight:700;margin-top:2px">Raw / Opt-In</div></div>
+          </div>
+          <div class="set-a-card">
+            <div class="srow"><span class="sk">Shortcut</span><span class="sv">Left ⇧ Shift</span></div>
+            <div class="srow"><span class="sk">Microphone</span><span class="sv">MacBook Pro</span></div>
+            <div class="srow"><span class="sk">Live Preview</span><span class="sw off"></span></div>
+          </div>
+        </div>
+      </div>
+      <div class="col-note">Best balance: highlights ASR/LLM switching up top while staying 100% native on Android &amp; iOS.</div>
+    </div>
+
+    <div class="col">
+      <div class="col-h"><span class="col-name">C · Porcelain Model Deck Settings</span><span class="tag">06</span></div>
+      <div class="set-c">
+        <div class="set-c-top">
+          <span class="seg-pill on">Overview</span>
+          <span class="seg-pill">Models</span>
+          <span class="seg-pill">BYOK</span>
+          <span class="seg-pill">Privacy</span>
+        </div>
+        <div class="set-c-body">
+          <div class="set-c-card">
+            <div class="srow"><span class="sk">ASR · Qwen3-ASR 0.6B</span><span class="sv">Swap →</span></div>
+            <div class="srow"><span class="sk">LLM · Raw Transcript</span><span class="sv">BYOK →</span></div>
+            <div class="srow"><span class="sk">Shortcut</span><span class="sv">Left ⇧ Shift</span></div>
+            <div class="srow"><span class="sk">Live Preview</span><span class="sw off"></span></div>
+          </div>
+        </div>
+      </div>
+      <div class="col-note">Most spacious &amp; modern (no sidebar), puts "swap models" front and center.</div>
+    </div>
+  </div>
+
+  <h2>3. Craft &amp; Everyday Feel Summary</h2>
+  <table class="tbl">
+    <thead>
+      <tr><th>Dimension</th><th>A · Glacier Tonal (02)</th><th>B · Google M3 Adaptive (G-M3)</th><th>C · Porcelain Deck (06)</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><strong>Capsule Wave Feel</strong></td><td>Calm dark-navy anchor pill — never competes with white docs</td><td>Light white pill on light docs, cobalt-slate on dark IDEs — airy &amp; Google-native</td><td>Bold blue pill on light, white on dark — strongest visibility at a glance</td></tr>
+      <tr><td><strong>Settings Craft</strong></td><td>Classic Mac sidebar + crisp white cards</td><td>Tonal rail + 2-slot ASR/LLM deck + clean list</td><td>Top segmented pill nav + open porcelain canvas</td></tr>
+      <tr><td><strong>Dark Mode Fit</strong></td><td>High (dark navy already feels natural)</td><td>Native 5-step M3 Dark tonal elevation</td><td>Clean, though bold blue pill pops more</td></tr>
+      <tr><td><strong>Mac + iOS + Android</strong></td><td>Strong desktop; mobile needs simplification</td><td><strong>Best 3-platform fit</strong> (M3 roles translate directly)</td><td>Great desktop &amp; tablet; phone collapses top nav</td></tr>
+    </tbody>
+  </table>
+</body>
+</html>

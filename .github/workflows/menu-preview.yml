@@ -1,0 +1,25 @@
+name: Menu comparison preview
+on:
+  push:
+    branches: ['preview/menu-comparison-653']
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ChimeIn-menu-comparison
+          path: |
+            preview/index.html
+            preview/chimein-three-original-653.html
+            preview/installed-home-653.png
+            preview/chimein-02-glacier.png
+            preview/chimein-09-google-m3.png
+            preview/chimein-06-porcelain.png
+            preview/653-compare-preview.png
+          if-no-files-found: error
