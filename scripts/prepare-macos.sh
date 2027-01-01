@@ -42,7 +42,7 @@ if [[ ! -e "$vad" ]]; then
 fi
 echo "$digest  $vad" | shasum -a 256 -c -
 ./apps/macos/package.sh
-(cd apps/macos && DYLD_LIBRARY_PATH="$PWD/out" cargo test --locked --release -- --test-threads=1)
+(cd apps/macos && cargo test --locked --release -- --test-threads=1)
 
 archive="ChimeIn-$tag-macos-arm64-adhoc.zip"
 ditto -c -k --keepParent apps/macos/out/ChimeIn.app "$work/$archive"

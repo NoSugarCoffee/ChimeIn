@@ -1,7 +1,7 @@
 # ChimeIn — Design System (`DESIGN.md`)
 
 **Visual Direction:** Google Material 3 Expressive — Blue-White Tonal Clarity (Light & Dark)  
-**Platforms:** Adaptive across **macOS** (Rust + NSH + Swift/AppKit), **iOS** (SwiftUI + Keyboard Extension), and **Android** (Jetpack Compose Material 3 + IME)  
+**Platforms:** Adaptive across **macOS** (Rust + NSH + AppKit via objc2), **iOS** (SwiftUI + Keyboard Extension), and **Android** (Jetpack Compose Material 3 + IME)
 **Seed Reference:** `seed:4869b79ac7ffe4d3` (Google M3 Adaptive)
 
 ---
@@ -121,6 +121,6 @@ Never steals keyboard focus (`NSWindow` non-activating panel on macOS). Displays
 
 | Platform | Native Toolkit | Structural Guarantees |
 |---|---|---|
-| **macOS** | Rust + **NSH** (Canvas HUD & native windows) + Swift/AppKit | Non-activating floating HUD, menu-bar status item, macOS 14+ compatibility without macOS 26-only private glass dependencies, full keyboard navigation. |
+| **macOS** | Rust + **NSH** (Canvas HUD & native windows) + AppKit via objc2 | Non-activating floating HUD, menu-bar status item, macOS 14+ compatibility without macOS 26-only private glass dependencies, full keyboard navigation. |
 | **iOS** | **SwiftUI** + Keyboard Extension + Companion App | Strict safe-area insets (Dynamic Island / Home Indicator), `44×44 pt` minimum touch targets, Dynamic Type (`SF Pro`), system Next Keyboard globe control, edge-swipe back preserved. |
 | **Android** | **Jetpack Compose (Material 3)** + `InputMethodService` | Native M3 color roles & Dynamic Color fallback, `48×48 dp` minimum touch targets, edge-to-edge IME insets, predictive Back gesture, long-press spacebar voice trigger. |

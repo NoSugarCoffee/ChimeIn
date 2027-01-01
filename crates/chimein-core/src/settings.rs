@@ -62,8 +62,22 @@ impl ShortcutBinding {
         }
     }
 
-    /// Validates that a candidate binding is legal (M97).
-    /// Rejects Return (36), Esc (53), Tab (48), unmodified text keys, and reserved macOS chords.
+    pub fn function_number(code: u16) -> Option<usize> {
+        const KEYS: [u16; 20] = [
+            122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111, 105, 107, 113, 106, 64, 79, 80,
+            90,
+        ];
+        KEYS.iter().position(|key| *key == code).map(|i| i + 1)
+    }
+
+    pub fn validate_with(&self, other: Option<&Self>) -> Result<()> {
+        self.validate()?;
+        if other.is_some_and(|b| self.conflicts_with(b)) {
+            bail!("Hold and Hands-Free shortcuts must be different");
+        }
+        Ok(())
+    }
+
     pub fn validate(&self) -> Result<()> {
         const VK_RETURN: u16 = 36;
         const VK_TAB: u16 = 48;
@@ -86,30 +100,7 @@ impl ShortcutBinding {
                 }
             }
             ShortcutKind::FunctionKey => {
-                // macOS F1-F20 key codes
-                let is_fn = matches!(
-                    self.key_code,
-                    122 | 120
-                        | 99
-                        | 118
-                        | 96
-                        | 97
-                        | 98
-                        | 100
-                        | 101
-                        | 109
-                        | 103
-                        | 111
-                        | 105
-                        | 107
-                        | 113
-                        | 106
-                        | 64
-                        | 79
-                        | 80
-                        | 90
-                );
-                if !is_fn {
+                if Self::function_number(self.key_code).is_none() {
                     bail!("Unmodified non-function key cannot be bound");
                 }
             }
@@ -117,7 +108,6 @@ impl ShortcutBinding {
                 if self.modifier_mask == 0 {
                     bail!("Unmodified text-producing keys cannot be bound");
                 }
-                // Reject universal Cmd+Q/W/C/V/X/Z/Tab/Space
                 let cmd_only = self.modifier_mask == 8;
                 if cmd_only
                     && matches!(
@@ -198,12 +188,7 @@ impl Preferences {
 
     pub fn set_hold_shortcut(&mut self, binding: Option<ShortcutBinding>) -> Result<()> {
         if let Some(ref b) = binding {
-            b.validate()?;
-            if let Some(ref hf) = self.hands_free_shortcut {
-                if b.conflicts_with(hf) {
-                    bail!("Hold shortcut cannot duplicate Hands-Free shortcut");
-                }
-            }
+            b.validate_with(self.hands_free_shortcut.as_ref())?;
         }
         self.hold_shortcut = binding;
         Ok(())
@@ -211,12 +196,7 @@ impl Preferences {
 
     pub fn set_hands_free_shortcut(&mut self, binding: Option<ShortcutBinding>) -> Result<()> {
         if let Some(ref b) = binding {
-            b.validate()?;
-            if let Some(ref hold) = self.hold_shortcut {
-                if b.conflicts_with(hold) {
-                    bail!("Hands-Free shortcut cannot duplicate Hold shortcut");
-                }
-            }
+            b.validate_with(self.hold_shortcut.as_ref())?;
         }
         self.hands_free_shortcut = binding;
         Ok(())

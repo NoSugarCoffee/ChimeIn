@@ -175,41 +175,26 @@ cmd_hud_capture() {
   pid="$(cat "$run_dir/chimein.pid")"
   mkdir -p "$(dirname "$out")"
 
-  swift - "$pid" "$out" "$timeout_s" <<'SWIFT'
-import CoreGraphics
-import Foundation
-
-let pid = Int32(CommandLine.arguments[1])!
-let outPath = CommandLine.arguments[2]
-let timeoutS = Double(CommandLine.arguments[3]) ?? 6.0
-let deadline = Date().addingTimeInterval(timeoutS)
-
-while Date() < deadline {
-  let raw = CGWindowListCopyWindowInfo(.optionAll, kCGNullWindowID) as? [[String: Any]] ?? []
-  for w in raw {
-    guard (w[kCGWindowOwnerPID as String] as? Int32) == pid,
-          let name = w[kCGWindowName as String] as? String, name == "ChimeIn HUD",
-          let layer = w[kCGWindowLayer as String] as? Int, layer > 0,
-          (w[kCGWindowIsOnscreen as String] as? Bool) == true,
-          let wid = w[kCGWindowNumber as String] as? UInt32
-    else { continue }
-    var rect = CGRect.zero
-    if let b = w[kCGWindowBounds as String] as? NSDictionary {
-      CGRectMakeWithDictionaryRepresentation(b, &rect)
-    }
-    let p = Process()
-    p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-    p.arguments = ["-x", "-l", "\(wid)", outPath]
-    try? p.run()
-    p.waitUntilExit()
-    print("HUD_CAPTURED \(outPath) window_id=\(wid) layer=\(layer) bounds=\(rect)")
-    exit(0)
-  }
-  usleep(120_000)
-}
-fputs("ERROR: ChimeIn HUD overlay not found within \(timeoutS)s for pid=\(pid)\n", stderr)
-exit(1)
-SWIFT
+  local session
+  session="$(cat "$run_dir/session.txt")"
+  python3 - "$CUA_BIN" "$pid" "$out" "$session" "$timeout_s" <<'PYHUD'
+import json, os, subprocess, sys, time
+driver, pid, out, session, timeout = sys.argv[1:]
+args = json.dumps({"pid": int(pid), "session": session})
+deadline = time.monotonic() + float(timeout)
+while time.monotonic() < deadline:
+    data = json.loads(subprocess.check_output([driver, "call", "list_windows", args]))
+    for w in data.get("result", data).get("windows", []):
+        if (w["pid"] == int(pid) and w.get("title") == "ChimeIn HUD"
+                and w.get("layer", 0) > 0 and w.get("is_on_screen")):
+            wid = w["window_id"]
+            subprocess.run(["/usr/sbin/screencapture", "-x", "-l", str(wid), out], check=True)
+            if os.path.getsize(out):
+                print(f"HUD_CAPTURED {out} window_id={wid} layer={w['layer']} bounds={w['bounds']}")
+                sys.exit(0)
+    time.sleep(0.12)
+sys.exit(f"ERROR: ChimeIn HUD overlay not found within {timeout}s for pid={pid}")
+PYHUD
 }
 
 cmd_cli() {

@@ -46,39 +46,32 @@ jobs:
         run: |
           bash -n apps/macos/package.sh
           bash -n apps/macos/test-native.sh
+          bash -n apps/macos/toolchain.sh
           bash -n scripts/sync-handy-upstream.sh
           bash -n .agents/skills/verify-chimein/scripts/verify-chimein.sh
 
       - name: Validate verify-chimein skill, feature map & acceptance register
         run: python3 scripts/check-verify-skill.py
 
-  macos-swift:
-    name: macOS Native Swift & IMK Helper
+  macos-native:
+    name: macOS Native Rust & IMK Helper
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
-
-      - name: Prepare disposable unlocked Keychain for native checks
-        run: |
-          KC="$RUNNER_TEMP/chimein-ci.keychain-db"
-          security create-keychain -p "ci-pass" "$KC"
-          security set-keychain-settings -lut 21600 "$KC"
-          security unlock-keychain -p "ci-pass" "$KC"
-          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
-          security default-keychain -d user -s "$KC"
-
-      - name: Run Swift NativeChecks (shortcuts, composition, delivery, WebText, Keychain)
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/macos -> target
+      - name: Run native editor, shortcut, delivery, Keychain and IPC checks
         run: ./apps/macos/test-native.sh
-
-      - name: Build ChimeInInline IMK helper binary
+      - name: Verify IMK server initialization
+        working-directory: apps/macos
         run: |
-          cd apps/macos
-          mkdir -p out
-          swiftc -swift-version 5 -O \
-            swift/InputSource.swift \
-            swift/Composition.swift \
-            swift/Wire.swift \
-            -o out/ChimeInInline
+          IME="$RUNNER_TEMP/ChimeIn Inline.app/Contents"
+          mkdir -p "$IME/MacOS"
+          cp InlineInfo.plist "$IME/Info.plist"
+          cp target/release/ChimeInInline "$IME/MacOS/"
+          "$IME/MacOS/ChimeInInline" --verify-server
 
   macos-rust:
     name: macOS App (Rust + NSH + Metal ASR)
@@ -103,17 +96,9 @@ jobs:
           path: apps/macos/vendor/nsh
           key: nsh-v0.12.0-${{ env.PINNED_NSH_COMMIT }}
 
-      - name: Clone & verify pinned longbridge/nsh (v0.12.0)
-        run: |
-          mkdir -p apps/macos/vendor
-          if [[ ! -d apps/macos/vendor/nsh/.git ]]; then
-            git clone --depth 1 --branch v0.12.0 https://github.com/longbridge/nsh.git apps/macos/vendor/nsh
-          fi
-          ACTUAL="$(git -C apps/macos/vendor/nsh rev-parse HEAD)"
-          if [[ "$ACTUAL" != "$PINNED_NSH_COMMIT" ]]; then
-            echo "Expected vendor/nsh at $PINNED_NSH_COMMIT, found $ACTUAL" >&2
-            exit 1
-          fi
+      - name: Verify pinned longbridge/nsh
+        working-directory: apps/macos
+        run: source ./toolchain.sh
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -122,8 +107,8 @@ jobs:
 
       - name: Run macOS Rust tests (HUD, VAD, protocol, M118 mock-HTTP BYOK/consent)
         working-directory: apps/macos
-        run: cargo test --release
+        run: cargo test --locked --release
 
       - name: Build macOS release binary
         working-directory: apps/macos
-        run: cargo build --release
+        run: cargo build --locked --release

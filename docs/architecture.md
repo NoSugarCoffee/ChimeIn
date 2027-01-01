@@ -14,7 +14,7 @@ ChimeIn is a **model-agnostic, local-first voice input platform**. This design a
 1. **Swap models without breaking habits:** Changing a speech recognizer or text-processing model never resets shortcuts, personal vocabulary, insertion reliability, or privacy guarantees.
 2. **Local-first by construction:** Core dictation works offline with zero network calls. Cloud text processing is opt-in per feature via BYOK and fails closed.
 3. **Reliability before intelligence:** At most one verified insertion per dictation session, zero silent clipboard hijacking, and non-blocking recovery.
-4. **Native ergonomics per OS:** Direct OS control on macOS (Rust + NSH + Swift/AppKit), without forcing a heavy cross-platform UI runtime or leaking desktop process management into mobile.
+4. **Native ergonomics per OS:** Direct OS control on macOS (Rust + NSH + AppKit via objc2), without forcing a heavy cross-platform UI runtime or leaking desktop process management into mobile.
 5. **Testable at the seam:** Every state transition, failure mode, and privacy rule is exercisable deterministically through fake adapters without launching a GUI or hitting a network.
 
 ### Hard Non-Goals
@@ -31,7 +31,7 @@ Every seam below exists because **at least two real adapters** vary across it (n
 ```mermaid
 flowchart TB
     subgraph OS["Platform Layer (Native per OS)"]
-        Host["PlatformShell Module — macOS Swift/AppKit + NSH · iOS Keyboard + App · Android IME"]
+        Host["PlatformShell Module — macOS AppKit via objc2 + NSH · iOS Keyboard + App · Android IME"]
     end
 
     subgraph Core["ChimeIn Core (OS-Agnostic)"]
@@ -52,7 +52,7 @@ flowchart TB
 ```
 
 ### Why the Platform Layer Differs by OS
-- **macOS:** A single menu-bar native app (Swift/AppKit + NSH) can capture audio, listen for global shortcuts, and insert text into focused editors via Accessibility (with an optional InputMethodKit inline source).
+- **macOS:** A single menu-bar native app (AppKit via objc2 + NSH) can capture audio, listen for global shortcuts, and insert text into focused editors via Accessibility (with an optional InputMethodKit inline source).
 - **Android:** An `InputMethodService` (IME) can request microphone access, record via foreground service, and commit directly through `InputConnection`; the companion app is only needed for settings and model downloads.
 - **iOS:** Keyboard extensions run in a strict sandbox with no direct microphone access and tight memory ceilings (~tens of MB), requiring a **Keyboard Extension + Companion App** split communicating over IPC/App Groups.
 
@@ -208,7 +208,7 @@ Following *"the interface is the test surface"*:
 
 Hard-to-reverse decisions with non-obvious trade-offs are recorded individually in [`docs/adr/`](adr/):
 
-- **[ADR-0001](adr/0001-native-macos-shell-over-electron-and-tauri.md)** — Native macOS shell (Rust + NSH + Swift/AppKit) over Electron and Tauri WebView.
+- **[ADR-0001](adr/0001-native-macos-shell-over-electron-and-tauri.md)** — Native macOS shell (Rust + NSH + AppKit via objc2) over Electron and Tauri WebView.
 - **[ADR-0002](adr/0002-handy-worker-isolation-with-transcribe-cpp.md)** — Reuse Handy upstream's child-process worker (`audio_toolkit` + `engine_supervisor` + `transcribe.cpp`).
 - **[ADR-0003](adr/0003-verified-single-write-no-clipboard-fallback.md)** — Target-verified single insertion with non-blocking local recovery instead of clipboard-paste fallback.
 - **[ADR-0004](adr/0004-contracts-first-no-premature-cross-platform-sdk.md)** — Share contracts and tests across platforms before extracting a cross-platform runtime SDK.

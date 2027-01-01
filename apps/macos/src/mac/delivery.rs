@@ -1,0 +1,462 @@
+use super::{
+    ax::{self, Changes, Editor, Watch},
+    practice, shortcuts,
+    target::{Permit, Route, Target},
+    *,
+};
+use chimein_core::input::{Composition, Edit};
+use chimein_macos::{
+    later,
+    wire::{self, Op, Payload},
+};
+use std::{
+    cell::Cell,
+    time::{Duration, Instant},
+};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Receipt {
+    Field,
+    Caption,
+    Entered,
+    Local,
+    Draft,
+    Uncertain,
+    Denied,
+    Interrupted,
+    Cancelled,
+}
+static PERMIT: Permit = Permit::new();
+thread_local! {
+    static SEQUENCE:Cell<u64>=const{Cell::new(0)};
+    static PENDING:RefCell<Option<Origin>>=const{RefCell::new(None)};
+    static CURRENT:RefCell<Option<Delivery>>=const{RefCell::new(None)};
+}
+struct External {
+    target: Target<Editor>,
+    changes: Rc<Changes>,
+    clicks: u32,
+    _ax: Watch,
+    _activation: Observer,
+    _input: Distributed,
+    _keys: shortcuts::Monitor,
+}
+impl External {
+    fn capture(m: MainThreadMarker, app: Retained<NSRunningApplication>) -> Option<Self> {
+        let clicks = shortcuts::clicks();
+        let changes = Rc::new(Changes::default());
+        let flag = changes.invalid.clone();
+        let activation = Observer::new(
+            NSWorkspace::sharedWorkspace().notificationCenter(),
+            unsafe { NSWorkspaceDidActivateApplicationNotification },
+            move |_| flag.store(true, Ordering::Relaxed),
+        );
+        let flag = changes.invalid.clone();
+        let input = Distributed::new(m, &ax::input_notification(), move |_| {
+            flag.store(true, Ordering::Relaxed)
+        });
+        let flag = changes.invalid.clone();
+        let keys = shortcuts::Monitor::global(NSEventMask::KeyDown, move |_, _| {
+            flag.store(true, Ordering::Relaxed)
+        })?;
+        let editor = Editor::new(m, app)?;
+        let observer = Watch::new(&editor, changes.clone())?;
+        let target = Target::capture(editor)?;
+        Some(Self {
+            target,
+            changes,
+            clicks,
+            _ax: observer,
+            _activation: activation,
+            _input: input,
+            _keys: keys,
+        })
+    }
+    fn unchanged(&self) -> bool {
+        !self.changes.invalid.load(Ordering::Relaxed) && self.clicks == shortcuts::clicks()
+    }
+}
+enum Origin {
+    Local,
+    External(Option<Box<External>>),
+}
+
+pub fn snapshot(m: MainThreadMarker) -> Result<u64, Key> {
+    if chimein_macos::secure_input() {
+        return Err(Key::Protected);
+    }
+    let app = ax::front().ok_or(Key::NeedsAccess)?;
+    let origin = if app.processIdentifier() == std::process::id() as i32 {
+        Origin::Local
+    } else {
+        if !ax::trusted() {
+            return Err(Key::NeedsAccess);
+        }
+        if ax::blocked() {
+            return Err(Key::Protected);
+        }
+        Origin::External(External::capture(m, app).map(Box::new))
+    };
+    let token = SEQUENCE.get().wrapping_add(1);
+    SEQUENCE.set(token);
+    PENDING.set(Some(origin));
+    later(Duration::from_secs(2), move |_| {
+        if SEQUENCE.get() == token {
+            PENDING.take();
+        }
+    });
+    Ok(token)
+}
+
+#[derive(Default)]
+struct Delivery {
+    id: u64,
+    external: bool,
+    host: Option<Box<External>>,
+    remote: Option<String>,
+    local: Option<Composition<practice::Field>>,
+    changed: bool,
+    wrote: bool,
+    unsafe_write: bool,
+    live: bool,
+    previous: String,
+}
+fn inform(id: u64, r: Receipt) {
+    send(Message::Delivery(id, r))
+}
+impl Delivery {
+    fn open(
+        m: MainThreadMarker,
+        id: u64,
+        origin: Option<Origin>,
+        live: bool,
+        sample: bool,
+    ) -> Result<Self, Receipt> {
+        let external = matches!(origin, Some(Origin::External(_)));
+        let mut local = None;
+        let mut remote = None;
+        let mut host = None;
+        let mut changed = false;
+        if let Some(Origin::External(captured)) = origin {
+            if ax::blocked() {
+                return Err(Receipt::Denied);
+            }
+            host = captured;
+            changed = !host
+                .as_ref()
+                .is_some_and(|h| h.unchanged() && h.target.matches(true));
+            if let Some(h) = host
+                .as_ref()
+                .filter(|h| !changed && h.target.route() == Route::Inline)
+            {
+                let session = NSUUID::UUID().UUIDString().to_string();
+                if wire::request(Payload {
+                    op: Op::Begin,
+                    session: session.clone(),
+                    target: h.target.host.pid(),
+                    text: String::new(),
+                }) == Edit::Applied
+                {
+                    remote = Some(session)
+                } else {
+                    changed = true
+                }
+            }
+        } else if sample || origin.is_some() {
+            local = practice::begin(m, sample, live);
+        }
+        if live {
+            inform(
+                id,
+                if local.is_some() || remote.is_some() {
+                    Receipt::Field
+                } else {
+                    Receipt::Caption
+                },
+            )
+        }
+        Ok(Self {
+            id,
+            external,
+            host,
+            remote,
+            local,
+            changed,
+            live,
+            ..Self::default()
+        })
+    }
+    fn transmit(&self, op: Op, text: String) -> Edit {
+        let (Some(session), Some(host)) = (&self.remote, &self.host) else {
+            return Edit::Unavailable;
+        };
+        wire::request(Payload {
+            op,
+            text,
+            session: session.clone(),
+            target: host.target.host.pid(),
+        })
+    }
+    fn verify(&mut self) -> bool {
+        if self.external && ax::blocked() {
+            return false;
+        }
+        if let Some(h) = &self.host {
+            self.changed |= !h.unchanged() || !h.target.matches(!self.wrote);
+        }
+        true
+    }
+    fn abort(&mut self) {
+        if let Some(mut c) = self.local.take() {
+            practice::end(c.finish(None), true)
+        } else if self.remote.is_some() {
+            self.transmit(Op::Cancel, String::new());
+        }
+    }
+    fn failed(&self) -> Receipt {
+        if self.wrote || self.unsafe_write {
+            Receipt::Uncertain
+        } else {
+            Receipt::Draft
+        }
+    }
+    fn update(&mut self, text: String) -> Result<(), Receipt> {
+        if !self.live || self.previous == text || self.local.is_none() && self.remote.is_none() {
+            return Ok(());
+        }
+        if !self.verify() {
+            return Err(Receipt::Denied);
+        }
+        if self.changed || self.unsafe_write {
+            return Ok(());
+        }
+        self.previous = text.clone();
+        if let Some(c) = self.local.as_mut() {
+            if c.preview(&text) != Edit::Applied {
+                return Err(Receipt::Interrupted);
+            }
+        } else if let Some(h) = &self.host {
+            h.changes.composing.set(true);
+            if self.transmit(Op::Update, text) == Edit::Applied {
+                self.wrote = true
+            } else {
+                self.unsafe_write = true
+            }
+        }
+        Ok(())
+    }
+    fn finish(mut self, text: String, deadline: Instant) -> Option<Receipt> {
+        if !self.verify()
+            || text.is_empty()
+            || text.contains('\0')
+            || self.changed
+            || self.unsafe_write
+        {
+            self.abort();
+            return Some(self.failed());
+        }
+        let claim = || PERMIT.claim(self.id, deadline);
+        let expired = || {
+            if Instant::now() >= deadline {
+                Receipt::Draft
+            } else {
+                Receipt::Cancelled
+            }
+        };
+        if (self.host.is_none() || self.remote.is_some()) && !claim() {
+            self.abort();
+            return Some(expired());
+        }
+        if let Some(mut edit) = self.local.take() {
+            let r = edit.finish(Some(&text));
+            practice::end(r, false);
+            return Some(if r == Edit::Applied {
+                Receipt::Entered
+            } else {
+                Receipt::Uncertain
+            });
+        }
+        if !self.external {
+            return Some(Receipt::Local);
+        }
+        let Some(h) = self.host.as_ref() else {
+            return Some(Receipt::Draft);
+        };
+        if !h.unchanged() {
+            self.abort();
+            return Some(self.failed());
+        }
+        let remote = self.remote.is_some();
+        let result = if remote {
+            self.transmit(Op::Finish, text.clone())
+        } else {
+            h.target.write(&text, || h.unchanged(), claim)
+        };
+        Some(match result {
+            Edit::Applied => Receipt::Entered,
+            Edit::Uncertain if !remote && h.target.pollable() => {
+                let id = self.id;
+                POLL.set(Some((id, self.host.take()?, text)));
+                poll(id, 0);
+                return None;
+            }
+            Edit::Uncertain => Receipt::Uncertain,
+            Edit::Interrupted | Edit::Guarded if remote => Receipt::Uncertain,
+            Edit::Guarded => expired(),
+            _ => self.failed(),
+        })
+    }
+}
+type Poll = (u64, Box<External>, String);
+thread_local! {static POLL:RefCell<Option<Poll>>=const{RefCell::new(None)};}
+fn poll(id: u64, index: usize) {
+    later(Duration::from_millis([90, 130, 160][index]), move |_| {
+        if !POLL.with_borrow(|p| p.as_ref().is_some_and(|(ticket, ..)| *ticket == id)) {
+            return;
+        }
+        let Some((_, host, text)) = POLL.take() else {
+            return;
+        };
+        if boundary(false, || host.target.verified(&text)) {
+            inform(id, Receipt::Entered)
+        } else if index == 2 {
+            inform(id, Receipt::Uncertain)
+        } else {
+            POLL.set(Some((id, host, text)));
+            poll(id, index + 1)
+        }
+    })
+}
+pub fn revoke() {
+    PERMIT.revoke()
+}
+fn take(id: u64) -> Option<Delivery> {
+    CURRENT.with_borrow_mut(|d| {
+        if d.as_ref().is_some_and(|v| v.id == id) {
+            d.take()
+        } else {
+            None
+        }
+    })
+}
+fn stop(mut d: Delivery, r: Receipt) {
+    PERMIT.cancel(d.id);
+    shortcuts::listen_escape(false);
+    d.abort();
+    inform(d.id, r)
+}
+fn verify_later(id: u64) {
+    later(Duration::from_millis(140), move |_| {
+        if let Some(mut d) = take(id) {
+            if d.verify() {
+                CURRENT.set(Some(d));
+                verify_later(id)
+            } else {
+                stop(d, Receipt::Denied)
+            }
+        }
+    })
+}
+pub fn start(id: u64, live: bool, token: u64, sample: bool) {
+    PERMIT.begin(id);
+    on_main(move |m| {
+        POLL.take();
+        if let Some(mut old) = CURRENT.take() {
+            old.abort()
+        }
+        let origin = if token == 0 {
+            None
+        } else if token == SEQUENCE.get() {
+            PENDING.take()
+        } else {
+            None
+        };
+        if token != 0 && origin.is_none() {
+            inform(id, Receipt::Interrupted);
+            return;
+        }
+        match Delivery::open(m, id, origin, live, sample) {
+            Ok(d) => {
+                if d.external {
+                    verify_later(id)
+                }
+                shortcuts::listen_escape(true);
+                CURRENT.set(Some(d))
+            }
+            Err(r) => inform(id, r),
+        }
+    })
+}
+pub fn interrupt_practice() {
+    let id = CURRENT.with_borrow(|d| d.as_ref().filter(|d| d.local.is_some()).map(|d| d.id));
+    if let Some(d) = id.and_then(take) {
+        stop(d, Receipt::Interrupted)
+    }
+}
+pub fn idle() -> bool {
+    CURRENT.with_borrow(Option::is_none)
+}
+pub fn preview(id: u64, text: String) {
+    on_main(move |_| {
+        if let Some(mut d) = take(id) {
+            match d.update(text) {
+                Ok(()) => CURRENT.set(Some(d)),
+                Err(r) => stop(d, r),
+            }
+        }
+    })
+}
+pub fn cancel(id: u64) {
+    PERMIT.cancel(id);
+    on_main(move |_| {
+        if let Some(d) = take(id) {
+            stop(d, Receipt::Cancelled)
+        }
+    })
+}
+pub fn finish(id: u64, text: String, deadline: Instant) {
+    on_main(move |_| {
+        if let Some(d) = take(id) {
+            shortcuts::listen_escape(false);
+            let receipt = boundary(Some(Receipt::Uncertain), || d.finish(text, deadline));
+            PERMIT.cancel(id);
+            if let Some(r) = receipt {
+                inform(id, r)
+            }
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chimein_core::session::WRITE_PERMIT_LIMIT;
+
+    #[test]
+    fn local_result_and_queued_finals() {
+        let queue = |id| {
+            PERMIT.begin(id);
+            CURRENT.set(Some(Delivery {
+                id,
+                ..Delivery::default()
+            }));
+        };
+        let finish =
+            |id, text: &str, deadline| take(id).and_then(|d| d.finish(text.into(), deadline));
+        let before = Instant::now() + WRITE_PERMIT_LIMIT;
+        queue(300);
+        assert_eq!(finish(300, "仅本地", before), Some(Receipt::Local));
+        queue(301);
+        PERMIT.cancel(301);
+        assert_eq!(finish(301, "拒绝", before), Some(Receipt::Cancelled));
+        queue(302);
+        assert_eq!(finish(302, "逾期", Instant::now()), Some(Receipt::Draft));
+        queue(304);
+        assert_eq!(finish(304, "", before), Some(Receipt::Draft));
+        queue(303);
+        PERMIT.cancel(302);
+        assert_eq!(finish(302, "迟到", before), None);
+        assert_eq!(finish(303, "三点", before), Some(Receipt::Local));
+        assert_eq!(finish(303, "重复", before), None);
+    }
+}

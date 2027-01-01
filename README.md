@@ -55,7 +55,7 @@ open apps/macos/out/ChimeIn.app
 
 ## Repository Map
 
-- **Code** · [Native macOS app and Inline helper](apps/macos/README.md) (Rust, NSH, Swift/AppKit, Metal) · [Platform-independent Rust core](crates/chimein-core/)
+- **Code** · [Native macOS app and Inline helper](apps/macos/README.md) (Rust, NSH, AppKit via objc2, Metal) · [Platform-independent Rust core](crates/chimein-core/)
 - **Product and design** · [Product principles](PRODUCT.md) · [Design system](DESIGN.md) · [Brand assets](assets/brand/) · [Product brief](docs/product-brief.md) · [Feature map](docs/feature-map.md)
 - **Architecture** · [Session lifecycle and privacy](docs/architecture.md) · [Architecture decisions](docs/adr/)
 - **Research** · [Comparable tools](docs/comparable.md) · [macOS settings study](docs/mac-settings-study.md)
