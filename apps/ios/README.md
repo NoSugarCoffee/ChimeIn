@@ -2,13 +2,34 @@
 
 Keep Apple Pinyin or your usual keyboard. Open ChimeIn, wait for the local model, tap **Start** and allow microphone access. Wait for **Listening**, speak Mandarin with English terms, then tap **Stop**. A take ends automatically after 30 seconds.
 
-Edit the transcript in place. **Copy** replaces the clipboard on this iPhone only. Switch apps, touch and hold the destination field and paste. ChimeIn never sends a message. **Next sentence** replaces the editor contents on successful recognition. Copy anything you need before another take or quitting. The app keeps one draft in memory.
+Edit the transcript in place. **Copy** replaces the clipboard on this iPhone only. Switch apps, touch and hold the destination field and paste. ChimeIn never sends a message. **Next sentence** replaces the editor contents on successful recognition. Copy anything you need before another take or quitting. The app keeps one editor draft in memory. Use the optional keyboard to insert a result without touching the pasteboard.
+
+## Keyboard setup
+
+1. Open **Settings → General → Keyboard → Keyboards → Add New Keyboard → ChimeIn**. Keep Apple Pinyin. The extension requests no Full Access.
+2. In ChimeIn, stop dictation and edit the result. Tap **Share with keyboard** to offer exactly the current single-line editor contents for 90 seconds. To withdraw the offer, tap **Revoke**. Editing or starting another take also withdraws it. Copy is independent.
+3. Return to the destination, put the cursor where the text belongs and hold the globe to select ChimeIn. Read the preview, check the field and tap **Insert** once. Changing fields never inserts text on its own. An offer is available in any supported field until claimed, revoked or expired. The keyboard cannot identify a conversation.
+4. Use the globe to switch back. ChimeIn includes letters, Shift, numbers, punctuation, space, delete and a newline for default return keys. Use the host to undo inserted text. Revocation only cancels an unclaimed offer.
+
+A claim is spent before [UIKit insertion](https://developer.apple.com/documentation/uikit/creating-a-custom-keyboard). A host may ignore an insertion and the proxy supplies no delivery receipt. Check the field before offering the draft again. [Secure and phone fields](https://developer.apple.com/documentation/uikit/configuring-a-custom-keyboard-interface) can force the system keyboard. Hosts can refuse custom keyboards. Use the main app and Copy only where pasting is appropriate.
+
+## Recording control
+
+On iOS 18+, first grant microphone access through a normal foreground take. With Live Activities available, add **ChimeIn** from the Control Center gallery or assign that control to a supported Action button. This optional path needs a device check. Activate the control, wait for **Listening** and expand the Live Activity. **Stop & share** explicitly offers that take to the keyboard after recognition. **Discard**, loss of the activity, interruption or the 30-second limit discards the recording. The activity displays status only. If starting or finishing fails, use the foreground editor and share manually.
+
+The [audio recording intent](https://developer.apple.com/documentation/appintents/audiorecordingintent) requires an active Live Activity throughout recording. iOS can deny background execution. The control extension itself has no candidate access.
+
+## Candidate storage
+
+Both the app and keyboard sign a dedicated [keychain access group](https://developer.apple.com/documentation/security/sharing-access-to-keychain-items-among-a-collection-of-apps). This build uses an authorized team-prefixed keychain group because the development profile lacks the separate [App Groups entitlement](https://developer.apple.com/documentation/xcode/configuring-app-groups). The [keyboard sandbox](https://developer.apple.com/documentation/uikit/configuring-open-access-for-a-custom-keyboard) remains closed to networking. A read-only group file would also need a separate way to coordinate single use.
+
+The unlocked-device-only, non-synchronizing item contains text, a random ID and timestamps. The 90-second check uses wall time and uptime. Expired items cannot be inserted. Physical removal occurs at the next read or replacement if both processes were suspended. The app accepts up to 4096 UTF-8 bytes and rejects control characters, line breaks and directional overrides. The keyboard never queries surrounding text or the clipboard. A press is bound to the displayed offer and document ID. Only a successful ID-specific deletion permits one insertion.
 
 ## Requirements
 
 - An arm64 iPhone running iOS 18 or later. The reference device is an iPhone 17. Older models need separate memory, speed and audio-route checks. Allow space for the roughly 832 MiB app and installation staging.
 - Apple silicon Mac, Xcode with iOS and Simulator SDKs (tested with 26.5), Rust 1.97 or later, CMake, Python 3 and Git. Both builds use Xcode command-line tools directly.
-- A paired development device, an existing Apple Development identity with its private key and an unexpired development profile covering the device and `com.chimein.ios`. No account or signing changes are made by the build.
+- A paired development device, an existing Apple Development identity with its private key and an unexpired development profile covering the device, `com.chimein.ios`, `com.chimein.ios.keyboard`, `com.chimein.ios.control` and the team-prefixed `com.chimein.ios.candidate` keychain group. The packaging script uses one profile and validates each identifier. No account or signing changes are made by the build.
 - Bundled [Qwen3-ASR 0.6B Q8_0](https://huggingface.co/handy-computer/Qwen3-ASR-0.6B-gguf/tree/e4e16599b900eb0cb36e524514756bb92eb092b7) (Apache-2.0). The build and Rust worker check the [catalog](../../crates/chimein-core/src/registry.rs) digest. Recognition uses transcribe.cpp on CPU, including in airplane mode. It needs neither a system speech pack nor speech service authorization.
 
 ## Build
@@ -73,11 +94,27 @@ xcrun simctl launch --console-pty "$SIM" com.chimein.ios --fixture-input
 - **Permission denial** on the disposable simulator only. Terminate the fixture run, run `xcrun simctl privacy "$SIM" revoke microphone com.chimein.ios`, then launch normally. Tap Start and verify the microphone settings hint and Retry. For a missing model, remove the GGUF from a disposable copy of the simulator bundle and ad-hoc sign that copy with `codesign --force --sign -`. The editor should remain available with a model retry prompt. Capture proof with `xcrun simctl io "$SIM" screenshot result.png`. Shut down and delete only the simulator you created.
 - **Owner check** in airplane mode with Wi-Fi off. Launch cold, grant microphone access, speak a short Mandarin sentence, stop, edit, copy and paste into a disposable field. Repeat with English names and abbreviations. Verify the mic indicator clears after Stop. Switch away mid-take and confirm recording ends, partial audio is discarded and the previous draft survives. Return, retry and confirm a fresh take works. Record model, OS and outcome without saving private speech.
 
+### Independent keyboard host
+
+After the simulator build, install the synthetic host, run its isolated Keychain checks, then open its text fields.
+
+```sh
+tests/host.sh "$SIM"
+xcrun simctl launch --console "$SIM" com.chimein.fixture --check-candidates
+xcrun simctl launch "$SIM" com.chimein.fixture
+```
+
+Use Settings on that simulator to add ChimeIn. In the fixture-input app, dictate the Chinese sample, share it and insert it between two characters in the host. Tap twice and verify one insertion. Repeat with the mixed sample, making a real key edit first. Switch fields during a pending offer and check that nothing is delivered until a new tap. Check expiry after 90 seconds, manual revocation, switching keyboards, typing, deletion and newline in the multiline field. The secure field must use the system keyboard. Relaunch the synthetic host with `--terminate-running-process` before the simulator ID and `--reject-keyboards` after the bundle ID to test a host that prohibits custom keyboards.
+
+On a provisioned iPhone the owner should separately check both offline takes, keyboard activation and actual insertion in a disposable field, then try the optional control and cancel a take. Keep private content out of evidence.
+
 Run the authorization, interruption and stop-order tests without using a microphone. The offline test additionally needs FFmpeg and the simulator sample build. It runs the same Rust recognizer in a network-denied macOS child process.
 
 ```sh
 xcrun swiftc Capture.swift tests/main.swift -o build/check-capture
 build/check-capture
+rustc --edition 2021 --test Keyboard/policy.rs -o build/check-policy
+build/check-policy
 cargo fmt -- --check
 cargo clippy --locked --release --target aarch64-apple-ios-sim -- -D warnings
 tests/offline.sh

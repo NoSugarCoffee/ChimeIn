@@ -54,7 +54,7 @@ flowchart TB
 ### Why the Platform Layer Differs by OS
 - **macOS:** A single menu-bar native app (AppKit via objc2 + NSH) can capture audio, listen for global shortcuts, and insert text into focused editors via Accessibility (with an optional InputMethodKit inline source).
 - **Android:** An `InputMethodService` (IME) can request microphone access, record via foreground service, and commit directly through `InputConnection`; the companion app is only needed for settings and model downloads.
-- **iOS:** The [iPhone app](../apps/ios/README.md) records in the foreground via AVAudioEngine. A Rust worker verifies bundled Qwen3-ASR with the core catalog and decodes locally on CPU. Only an explicit Copy writes the editable draft to a local-only pasteboard. A future keyboard extension would have separate sandbox and microphone constraints.
+- **iOS:** The [iPhone app](../apps/ios/README.md) records in the foreground via AVAudioEngine. A Rust worker verifies bundled Qwen3-ASR with the core catalog and decodes locally on CPU. Only an explicit Copy writes the editable draft to a local-only pasteboard. An explicit Share makes one short-lived candidate available to the system keyboard extension. Its UIKit controller checks the active document and claims that candidate before calling `insertText`. The extension has no microphone or model. The optional WidgetKit control delegates recording to the main app through an authenticated audio intent with a Live Activity. The app owns both microphone paths and serializes them against the same local model.
 
 ---
 
@@ -220,5 +220,5 @@ Hard-to-reverse decisions with non-obvious trade-offs are recorded individually 
 | Topic | Current Stance | Decision Trigger |
 |---|---|---|
 | **BYOK Cloud Streaming ASR** | Audio stays strictly on-device by default. | Decide whether opt-in BYOK cloud streaming ASR (e.g., Volcano / OpenAI Realtime) can be exposed without weakening the local-audio promise. |
-| **Mobile Engineering Base (iOS & Android)** | The iPhone development build supports foreground dictation and editing. Android remains open. MSIME (`GPL-3.0-only`) is reference-only. | Physical-device validation of type → dictate → edit in one field on iOS and Android, plus license and App Store checks. |
+| **Mobile Engineering Base (iOS & Android)** | The iPhone development build supports local dictation, editing and an optional keyboard. Android remains open. MSIME (`GPL-3.0-only`) is reference-only. | Physical-device validation of type → dictate → edit in one field on iOS and Android, plus license and App Store checks. |
 | **Default Local LLM Runtime** | Deferred until text-processing benchmarks complete. | Side-by-side latency, RAM, and bilingual fidelity benchmarks on Apple Silicon. |

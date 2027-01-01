@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key><string>com.chimein.ios.keyboard</string>
+    <key>CFBundleExecutable</key><string>Keyboard</string>
+    <key>CFBundleName</key><string>ChimeIn</string>
+    <key>CFBundleDisplayName</key><string>ChimeIn</string>
+    <key>CFBundlePackageType</key><string>XPC!</string>
+    <key>MinimumOSVersion</key><string>18.0</string>
+    <key>UIDeviceFamily</key><array><integer>1</integer></array>
+    <key>NSExtension</key>
+    <dict>
+        <key>NSExtensionPointIdentifier</key><string>com.apple.keyboard-service</string>
+        <key>NSExtensionPrincipalClass</key><string>Keyboard.Controller</string>
+        <key>NSExtensionAttributes</key>
+        <dict>
+            <key>IsASCIICapable</key><false/>
+            <key>PrefersRightToLeft</key><false/>
+            <key>PrimaryLanguage</key><string>zh-Hans</string>
+            <key>RequestsOpenAccess</key><false/>
+        </dict>
+    </dict>
+</dict>
+</plist>
