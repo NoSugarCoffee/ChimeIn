@@ -1086,10 +1086,14 @@ fn surface() -> impl IntoElement {
                     }
                 }
                 Message::ToggleAutoSpaceCjk => {
-                    prefs.auto_space_cjk = !prefs.auto_space_cjk;
-                    auto_space_cjk.set(prefs.auto_space_cjk);
-                    if let Some(p) = &prefs_path {
-                        let _ = prefs.save_atomic(p);
+                    let next = !prefs.auto_space_cjk;
+                    let saved = prefs_path
+                        .as_deref()
+                        .is_some_and(|p| prefs.save_auto_space_cjk(p, next).is_ok());
+                    if saved {
+                        auto_space_cjk.set(prefs.auto_space_cjk);
+                    } else {
+                        eprintln!("chimein: failed to save auto_space_cjk preference");
                     }
                 }
                 Message::RefreshMicrophones => {

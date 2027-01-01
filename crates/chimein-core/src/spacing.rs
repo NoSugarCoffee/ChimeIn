@@ -142,15 +142,22 @@ fn find_protected_spans(input: &str) -> Vec<Range<usize>> {
     let mut spans = Vec::new();
     let mut i = 0usize;
     let mut prev_char: Option<char> = None;
+    let mut path_run: Option<PathRun> = None;
+    let mut unclosed_fence_min = usize::MAX;
 
     while i < input.len() {
         if bytes[i] == b'`' {
             let ticks = count_backticks(bytes, i);
-            if let Some(end) = find_closing_backticks(input, i + ticks, ticks) {
-                spans.push(i..end);
-                prev_char = Some('`');
-                i = end;
-                continue;
+            let can_match = ticks < 3 || ticks < unclosed_fence_min;
+            if can_match {
+                if let Some(end) = find_closing_backticks(input, i + ticks, ticks) {
+                    spans.push(i..end);
+                    prev_char = Some('`');
+                    i = end;
+                    continue;
+                } else if ticks >= 3 {
+                    unclosed_fence_min = unclosed_fence_min.min(ticks);
+                }
             }
             prev_char = Some('`');
             i += ticks;
@@ -171,7 +178,7 @@ fn find_protected_spans(input: &str) -> Vec<Range<usize>> {
             continue;
         }
 
-        if let Some(end) = match_file_path(input, i, prev_char) {
+        if let Some(end) = match_file_path(input, i, prev_char, &mut path_run) {
             spans.push(i..end);
             prev_char = input[i..end].chars().next_back();
             i = end;
@@ -204,7 +211,7 @@ fn find_closing_backticks(input: &str, from: usize, ticks: usize) -> Option<usiz
         }
         if bytes[j] == b'`' {
             let run = count_backticks(bytes, j);
-            if run == ticks {
+            if (ticks >= 3 && run >= ticks) || (ticks < 3 && run == ticks) {
                 return Some(j + run);
             }
             j += run;
@@ -221,19 +228,10 @@ fn starts_with_ascii_ci(s: &str, prefix: &str) -> bool {
         && s[..prefix.len()].eq_ignore_ascii_case(prefix)
 }
 
-fn match_url(input: &str, start: usize, prev_char: Option<char>) -> Option<usize> {
-    if prev_char.is_some_and(|c| c.is_ascii_alphanumeric()) {
-        return None;
-    }
-    let rest = &input[start..];
-    let scheme_len = ["https://", "http://", "ftp://", "file://", "mailto:"]
-        .iter()
-        .find(|p| starts_with_ascii_ci(rest, p))
-        .map(|p| p.len())?;
-
+fn scan_url_tail(input: &str, start: usize, from: usize) -> usize {
     let mut paren_depth = 0usize;
-    let mut end = start + scheme_len;
-    for (rel, ch) in input[start + scheme_len..].char_indices() {
+    let mut end = from;
+    for (rel, ch) in input[from..].char_indices() {
         if ch.is_whitespace()
             || is_cjk_punct(ch)
             || matches!(
@@ -251,10 +249,10 @@ fn match_url(input: &str, start: usize, prev_char: Option<char>) -> Option<usize
             }
             paren_depth -= 1;
         }
-        end = start + scheme_len + rel + ch.len_utf8();
+        end = from + rel + ch.len_utf8();
     }
 
-    while end > start + scheme_len {
+    while end > from {
         let last = input[start..end].chars().next_back().unwrap();
         if matches!(last, '.' | ',' | ';' | ':' | '!' | '?') {
             end -= last.len_utf8();
@@ -262,41 +260,61 @@ fn match_url(input: &str, start: usize, prev_char: Option<char>) -> Option<usize
             break;
         }
     }
-
-    if end <= start + scheme_len {
-        return None;
-    }
-    if starts_with_ascii_ci(rest, "mailto:") && !input[start + scheme_len..end].contains('@') {
-        return None;
-    }
-    Some(end)
+    end
 }
 
-fn match_email(input: &str, start: usize, prev_char: Option<char>) -> Option<usize> {
-    if prev_char.is_some_and(is_email_local_char) {
+fn match_url(input: &str, start: usize, prev_char: Option<char>) -> Option<usize> {
+    if prev_char.is_some_and(|c| c.is_ascii_alphanumeric()) {
         return None;
     }
-    let bytes = input.as_bytes();
-    if !bytes[start].is_ascii_alphanumeric() {
-        return None;
+    let rest = &input[start..];
+    if let Some(scheme_len) = ["https://", "http://", "ftp://", "file://", "mailto:"]
+        .iter()
+        .find(|p| starts_with_ascii_ci(rest, p))
+        .map(|p| p.len())
+    {
+        let end = scan_url_tail(input, start, start + scheme_len);
+        if end <= start + scheme_len {
+            return None;
+        }
+        if starts_with_ascii_ci(rest, "mailto:") && !input[start + scheme_len..end].contains('@') {
+            return None;
+        }
+        return Some(end);
     }
 
-    let mut j = start;
-    while j < bytes.len() && is_email_local_char(bytes[j] as char) {
-        j += 1;
-    }
-    if j == start || !bytes[j - 1].is_ascii_alphanumeric() || bytes.get(j) != Some(&b'@') {
-        return None;
+    // Bare host URLs starting with `www.` (e.g. `www.example.com/测试1`)
+    if prev_char != Some('.') && starts_with_ascii_ci(rest, "www.") {
+        let mut host_end = scan_domain_end(input, start, 3)?;
+        if input.as_bytes().get(host_end) == Some(&b':') {
+            let port_digits = input[host_end + 1..]
+                .bytes()
+                .take_while(|b| b.is_ascii_digit())
+                .count();
+            if port_digits > 0 {
+                host_end += 1 + port_digits;
+            }
+        }
+        let end = if matches!(input.as_bytes().get(host_end), Some(b'/' | b'?' | b'#')) {
+            scan_url_tail(input, start, host_end)
+        } else {
+            host_end
+        };
+        return Some(end);
     }
 
-    let domain_start = j + 1;
+    None
+}
+
+/// Scans dot-separated domain labels starting at `domain_start`.
+/// Non-final labels may include CJK/IDN characters; the final TLD must be at
+/// least 2 ASCII letters so trailing CJK prose after `.com` (e.g.
+/// `alice@example.com确认` or `www.example.com看看`) is not swallowed.
+fn scan_domain_end(input: &str, domain_start: usize, min_labels: usize) -> Option<usize> {
     if domain_start >= input.len() {
         return None;
     }
-
-    // Parse dot-separated domain labels. Non-final labels may include CJK/IDN
-    // characters; the final TLD must be at least 2 ASCII letters so trailing
-    // CJK prose after `.com` (e.g. `alice@example.com确认`) is not swallowed.
+    let bytes = input.as_bytes();
     let mut labels: Vec<(usize, usize, bool)> = Vec::new();
     let mut cur = domain_start;
     while cur < input.len() {
@@ -350,7 +368,7 @@ fn match_email(input: &str, start: usize, prev_char: Option<char>) -> Option<usi
         }
     }
 
-    if labels.len() < 2 {
+    if labels.len() < min_labels {
         return None;
     }
     let &(tld_start, tld_end, tld_alpha) = labels.last()?;
@@ -360,7 +378,119 @@ fn match_email(input: &str, start: usize, prev_char: Option<char>) -> Option<usi
     Some(tld_end)
 }
 
-fn match_file_path(input: &str, start: usize, prev_char: Option<char>) -> Option<usize> {
+fn match_email(input: &str, start: usize, prev_char: Option<char>) -> Option<usize> {
+    if prev_char.is_some_and(is_email_local_char) {
+        return None;
+    }
+    let bytes = input.as_bytes();
+    if !bytes[start].is_ascii_alphanumeric() {
+        return None;
+    }
+
+    let mut j = start;
+    while j < bytes.len() && is_email_local_char(bytes[j] as char) {
+        j += 1;
+    }
+    if j == start || !bytes[j - 1].is_ascii_alphanumeric() || bytes.get(j) != Some(&b'@') {
+        return None;
+    }
+
+    scan_domain_end(input, j + 1, 2)
+}
+
+/// Cached metadata for a single maximal non-stop path run (`start..raw_end`),
+/// computed once per run so path matching stays strictly O(n) even on
+/// adversarial inputs like `中a中a...` or `做A/B测试和...`.
+struct PathRun {
+    start: usize,
+    raw_end: usize,
+    end: usize,
+    last_slash: Option<usize>,
+    has_ext: bool,
+    min_relative_start: usize,
+}
+
+fn build_path_run(input: &str, run_start: usize) -> PathRun {
+    let mut raw_end = run_start;
+    for (rel, ch) in input[run_start..].char_indices() {
+        if is_path_stop(ch) || ch == ':' {
+            break;
+        }
+        raw_end = run_start + rel + ch.len_utf8();
+    }
+
+    let mut end = raw_end;
+    while end > run_start + 1 {
+        let slice = &input[run_start..end];
+        if slice.ends_with('.') && !slice.ends_with("..") {
+            end -= 1;
+        } else {
+            break;
+        }
+    }
+    end = trim_cjk_after_extension(input, run_start, end);
+
+    let slice = &input[run_start..end];
+    let Some(last_slash_rel) = slice.rfind('/') else {
+        return PathRun {
+            start: run_start,
+            raw_end,
+            end,
+            last_slash: None,
+            has_ext: false,
+            min_relative_start: end,
+        };
+    };
+    let last_slash = run_start + last_slash_rel;
+    let has_ext = has_file_extension(slice);
+
+    let mut min_rel = run_start;
+    if let Some(ds_rel) = slice.rfind("//") {
+        min_rel = min_rel.max(run_start + ds_rel + 2);
+    }
+    if !has_ext {
+        if let Some((cjk_rel, ch)) = slice
+            .char_indices()
+            .rev()
+            .find(|&(_, ch)| is_cjk_ideograph(ch))
+        {
+            min_rel = min_rel.max(run_start + cjk_rel + ch.len_utf8());
+        }
+    } else {
+        let mut seg_start = run_start;
+        for seg in slice.split('/') {
+            if has_ascii_cjk_ascii_run(seg) {
+                if let Some((cjk_rel, ch)) = seg
+                    .char_indices()
+                    .rev()
+                    .find(|&(_, ch)| is_cjk_ideograph(ch))
+                {
+                    min_rel = min_rel.max(seg_start + cjk_rel + ch.len_utf8());
+                }
+            }
+            seg_start += seg.len() + 1;
+        }
+    }
+    if min_rel > last_slash {
+        min_rel = end;
+    }
+
+    PathRun {
+        start: run_start,
+        raw_end,
+        end,
+        last_slash: Some(last_slash),
+        has_ext,
+        min_relative_start: min_rel,
+    }
+}
+
+fn match_file_path(
+    input: &str,
+    start: usize,
+    prev_char: Option<char>,
+    path_run: &mut Option<PathRun>,
+) -> Option<usize> {
     let rest = &input[start..];
     let bytes = rest.as_bytes();
 
@@ -377,64 +507,75 @@ fn match_file_path(input: &str, start: usize, prev_char: Option<char>) -> Option
         }
     }
 
+    let first = rest.chars().next()?;
+    if is_path_stop(first) || first == ':' {
+        return None;
+    }
+
+    let needs_rebuild = match path_run {
+        Some(run) => start < run.start || start >= run.raw_end,
+        None => true,
+    };
+    if needs_rebuild {
+        *path_run = Some(build_path_run(input, start));
+    }
+    let run = path_run.as_mut().unwrap();
+    let last_slash = run.last_slash?;
+    if start > last_slash || start >= run.end {
+        return None;
+    }
+
     // Form B: Home / relative-dot paths (`~/...`, `./...`, `../...`)
     if !prev_char.is_some_and(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '/' | '_'))
         && (rest.starts_with("~/") || rest.starts_with("./") || rest.starts_with("../"))
     {
         let prefix_len = if rest.starts_with("../") { 3 } else { 2 };
-        let end = scan_path_end(input, start, false);
-        if end >= start + prefix_len {
-            return Some(end);
+        if run.end >= start + prefix_len {
+            return Some(run.end);
         }
     }
 
-    // Form C: Unix absolute paths (`/Users/...`, `/tmp/foo/bar`)
+    // Form C: Unix absolute paths (`/Users/...`, `/tmp/foo/bar`, `/项目/文件1`)
     if bytes[0] == b'/' && !prev_char.is_some_and(|c| c.is_ascii_alphanumeric()) {
         let next = rest[1..].chars().next()?;
-        if !(next.is_ascii_alphanumeric() || matches!(next, '.' | '_' | '-')) {
+        let valid_first = next.is_ascii_alphanumeric()
+            || matches!(next, '.' | '_' | '-')
+            || (is_cjk_ideograph(next) && !prev_char.is_some_and(is_cjk_ideograph));
+        if !valid_first {
             return None;
         }
-        let end = scan_path_end(input, start, false);
-        let slice = &input[start..end];
-        let slashes = slice.bytes().filter(|&b| b == b'/').count();
-        if slashes >= 2 || has_file_extension(slice) {
-            return Some(end);
+        if last_slash > start || run.has_ext {
+            return Some(run.end);
         }
         return None;
     }
 
     // Form D: Relative slash paths (`apps/macos/src/main.rs`, `docs/mac-v1-spec.md`)
+    if start < run.min_relative_start {
+        return None;
+    }
     if prev_char.is_some_and(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '.' | '_' | '-')) {
         return None;
     }
-    let first = rest.chars().next()?;
     if !(first.is_ascii_alphanumeric() || matches!(first, '_' | '-')) {
         return None;
     }
 
-    let end = scan_path_end(input, start, false);
-    let slice = &input[start..end];
-    if !slice.contains('/') || slice.contains("//") {
-        return None;
+    if run.has_ext {
+        return Some(run.end);
     }
-    let slashes = slice.bytes().filter(|&b| b == b'/').count();
+
+    let slice = &input[start..run.end];
+    let has_two_slashes = slice
+        .find('/')
+        .is_some_and(|first_rel| start + first_rel < last_slash);
     let has_ascii_alpha = slice.bytes().any(|b| b.is_ascii_alphabetic());
-    let has_cjk = slice.chars().any(is_cjk_ideograph);
-
-    if has_cjk {
-        if has_file_extension(slice) && !slice.split('/').any(has_ascii_cjk_ascii_run) {
-            return Some(end);
-        }
-        return None;
+    if (has_two_slashes || slice.ends_with('/')) && has_ascii_alpha {
+        return Some(run.end);
     }
 
-    if (slashes >= 2 && has_ascii_alpha)
-        || has_file_extension(slice)
-        || (slice.ends_with('/') && has_ascii_alpha)
-    {
-        return Some(end);
-    }
-
+    // No shorter suffix in this non-extension run can add slashes or ASCII letters.
+    run.min_relative_start = run.end;
     None
 }
 
@@ -592,6 +733,18 @@ mod tests {
             "见（https://example.com/文档2）",
         );
 
+        // Bare `www.` URLs stay intact
+        assert_spaced("www.example.com/测试1", "www.example.com/测试1");
+        assert_spaced(
+            "访问www.example.com/测试1/v2，再看PR #52",
+            "访问 www.example.com/测试1/v2，再看 PR #52",
+        );
+        assert_spaced("访问www.example.com看看", "访问 www.example.com 看看");
+        assert_spaced(
+            "打开 www.example.com:8080/测试1?q=中文2 详情",
+            "打开 www.example.com:8080/测试1?q=中文2 详情",
+        );
+
         // Emails stay intact
         assert_spaced(
             "发邮件给 alice@example.com 确认",
@@ -620,9 +773,14 @@ mod tests {
             "打开 ~/Library/项目1/config.json 确认",
             "打开 ~/Library/项目1/config.json 确认",
         );
+        assert_spaced("/项目/文件1", "/项目/文件1");
+        assert_spaced("打开 /项目/文件1 查看", "打开 /项目/文件1 查看");
+        assert_spaced("路径：/项目1/报告2026.pdf", "路径：/项目1/报告2026.pdf");
 
         // Slash-separated prose terms are NOT misclassified as file paths
         assert_spaced("做A/B测试和iOS/macOS开发", "做 A/B 测试和 iOS/macOS 开发");
+        assert_spaced("支持中/英/日3种语言", "支持中/英/日 3 种语言");
+        assert_spaced("实现增/删/改/查API权限", "实现增/删/改/查 API 权限");
         assert_spaced(
             "做A/B测试和修改apps/macos/src/main.rs文件",
             "做 A/B 测试和修改 apps/macos/src/main.rs 文件",
@@ -632,11 +790,37 @@ mod tests {
             "于 2026/01/01 上线 TCP/IP 协议",
         );
 
-        // Inline code and fenced code blocks stay intact
+        // Inline code and fenced code blocks (including longer closing fences) stay intact
         assert_spaced("调用 `foo测试1bar` 函数", "调用 `foo测试1bar` 函数");
+        assert_spaced(
+            "调用 ``带`反引号`的测试1`` 函数",
+            "调用 ``带`反引号`的测试1`` 函数",
+        );
         assert_spaced(
             "看代码：\n```rust\nlet x = \"测试123\";\n```\n然后升级v2版本",
             "看代码：\n```rust\nlet x = \"测试123\";\n```\n然后升级 v2 版本",
+        );
+        assert_spaced(
+            "看代码：\n```rust\nlet x = \"测试1\";\n````\n然后升级v2版本",
+            "看代码：\n```rust\nlet x = \"测试1\";\n````\n然后升级 v2 版本",
+        );
+    }
+
+    #[test]
+    fn linear_time_on_long_alternating_inputs() {
+        let start = std::time::Instant::now();
+        let alternating = "中a".repeat(20_000);
+        let expected_alt = format!("{}a", "中 a ".repeat(19_999) + "中 ");
+        assert_eq!(apply_cjk_spacing(&alternating), expected_alt);
+
+        let slashy = "做A/B测试和".repeat(5_000);
+        let expected_slashy = "做 A/B 测试和".repeat(5_000);
+        assert_eq!(apply_cjk_spacing(&slashy), expected_slashy);
+
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(1),
+            "spacing took too long: {:?}",
+            start.elapsed()
         );
     }
 
