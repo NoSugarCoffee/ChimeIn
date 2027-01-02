@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.17.1
+
 - fix(macos): rename dictation shortcut labels to Push to talk and Hands-free dictation
 
 ## 0.17.0
