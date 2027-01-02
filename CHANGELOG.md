@@ -3,7 +3,6 @@
 ## Unreleased
 
 - feat(release): add DMG installer packaging (`apps/macos/package-dmg.sh` wrapping `Install ChimeIn.pkg`, `Uninstall ChimeIn.command`, and `README.txt`), `preinstall`/`postinstall` upgrade service recovery and safe legacy `/Applications/ChimeIn.app` and shadow-copy cleanup, automatic Developer ID hardened-runtime signing in `package.sh`, and an automated Apple-notarized GitHub Release workflow (`.github/workflows/release-publish.yml`)
-
 - feat(macos): consolidate Settings into 4 Material 3 left-rail panes (Dictation, Text Processing, Dictionary, Speech Models), split Auto Polish and Voice Commands with single-switch explicit per-feature consent confirmation, move BYOK connection management and cloud revocation into Text Processing, fix `llm.rs` local-cleanup + cloud-proofread task planning, harden atomic consent/revocation persistence with fail-closed recovery, propagate Keychain delete errors, and safely migrate legacy preferences without increasing cloud sending
 - fix(edit-learning): eliminate unusable post-dictation and typing-habit dictionary suggestions with four-layer high-precision filtering — generic AX placeholder/clear/pre-insertion-reversion and IME-composing quiescence guards, trailing-punctuation continuation and CJK word-boundary expansion, bundled Apache-2.0 Pinyin phonetic and word-frequency gates, two-observation staging with automatic v1-to-v2 legacy cleanup, and full-commit/frequency guards for ChimeIn Inline typing habits
 

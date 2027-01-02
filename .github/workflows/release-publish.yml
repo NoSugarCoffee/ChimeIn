@@ -351,7 +351,7 @@ jobs:
             "${EXTRA_ARGS[@]}"
 
       - name: Notify NoSugarCoffee/homebrew-tap on stable release
-        if: steps.meta.outputs.is_prerelease == 'false' && secrets.HOMEBREW_TAP_TOKEN != ''
+        if: steps.meta.outputs.is_prerelease == 'false'
         env:
           HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
           TAG: ${{ steps.meta.outputs.tag }}
@@ -361,6 +361,7 @@ jobs:
           ZIP_SHA256: ${{ steps.release.outputs.zip_sha256 }}
         run: |
           if [[ -z "${HOMEBREW_TAP_TOKEN:-}" ]]; then
+            echo "HOMEBREW_TAP_TOKEN not configured; skipping NoSugarCoffee/homebrew-tap dispatch."
             exit 0
           fi
           PAYLOAD="$(python3 - "$TAG" "$VERSION" "$PKG_SHA256" "$DMG_SHA256" "$ZIP_SHA256" <<'PY'
