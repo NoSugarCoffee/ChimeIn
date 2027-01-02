@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- fix(macos): disable bundle relocation in the native Input Method pkg installer so PackageKit always installs into `/Library/Input Methods/ChimeIn.app`
+
 ## 0.19.0
 
 - feat(core): drop a trailing statement period for mid-sentence insertion, single-line fields, and the optional Omit trailing period switch
