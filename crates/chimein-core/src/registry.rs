@@ -112,11 +112,7 @@ impl ModelDescriptor {
     }
 
     pub fn formatted_size(&self) -> String {
-        if self.bytes >= 1_000_000_000 {
-            format!("{:.2} GB", self.bytes as f64 / 1_000_000_000.0)
-        } else {
-            format!("{} MB", self.decimal_mb())
-        }
+        format_disk_bytes(self.bytes)
     }
 
     pub fn benchmark_matches_revision(&self) -> bool {
@@ -292,6 +288,44 @@ pub const V1_CATALOG: &[ModelDescriptor] = &[
     },
 ];
 
+/// Formats a byte count using decimal SI units matching macOS Finder and catalog sizes.
+pub fn format_disk_bytes(bytes: u64) -> String {
+    if bytes >= 1_000_000_000 {
+        format!("{:.2} GB", bytes as f64 / 1_000_000_000.0)
+    } else if bytes >= 1_000_000 {
+        format!("{} MB", (bytes + 500_000) / 1_000_000)
+    } else if bytes >= 1_000 {
+        format!("{} KB", (bytes + 500) / 1_000)
+    } else {
+        format!("{bytes} B")
+    }
+}
+
+/// Picks the preferred installed fallback model after uninstalling `uninstalled_id`.
+/// Prefers the catalog default (`QWEN_MODEL_ID`) when installed, then catalog order.
+pub fn preferred_fallback_model<'a>(
+    catalog: &'a [ModelDescriptor],
+    uninstalled_id: &str,
+    is_installed: impl Fn(&str) -> bool,
+) -> Option<&'a ModelDescriptor> {
+    if uninstalled_id != QWEN_MODEL_ID {
+        if let Some(default_desc) = catalog.iter().find(|m| m.id == QWEN_MODEL_ID) {
+            if is_installed(default_desc.id) {
+                return Some(default_desc);
+            }
+        }
+    }
+    catalog
+        .iter()
+        .find(|m| m.id != uninstalled_id && is_installed(m.id))
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct UninstallResult {
+    pub removed: bool,
+    pub freed_bytes: u64,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ModelOrigin {
     Managed,
@@ -345,12 +379,20 @@ impl ModelRegistry {
         &self.catalog
     }
 
+    pub fn managed_root(&self) -> &Path {
+        &self.managed_root
+    }
+
     pub fn descriptor(&self, model_id: &str) -> Option<&ModelDescriptor> {
         self.catalog.iter().find(|m| m.id == model_id)
     }
 
+    pub fn managed_dir(&self, desc: &ModelDescriptor) -> PathBuf {
+        self.managed_root.join(desc.id)
+    }
+
     pub fn managed_path(&self, desc: &ModelDescriptor) -> PathBuf {
-        self.managed_root.join(desc.id).join(desc.filename)
+        self.managed_dir(desc).join(desc.filename)
     }
 
     pub fn shared_cache_path(&self, desc: &ModelDescriptor) -> PathBuf {
@@ -474,21 +516,159 @@ impl ModelRegistry {
         result
     }
 
+    /// Computes actual bytes on disk inside `<managed_root>/<model_id>` without
+    /// following symlinks or crossing outside `managed_root`.
+    pub fn managed_disk_bytes(&self, model_id: &str) -> Result<u64> {
+        let Some((_, canonical_model_dir)) = self.resolve_safe_managed_dir(model_id)? else {
+            return Ok(0);
+        };
+        let (_, _, total_bytes) = collect_safe_managed_tree(&canonical_model_dir)?;
+        Ok(total_bytes)
+    }
+
+    /// Selects the preferred fallback installed model after removing `uninstalled_id`.
+    pub fn select_fallback_installed_model(
+        &self,
+        uninstalled_id: &str,
+        verify_digest: bool,
+    ) -> Option<&'static str> {
+        preferred_fallback_model(&self.catalog, uninstalled_id, |id| {
+            matches!(
+                self.status(id, verify_digest),
+                Ok(ModelStatus::Ready { .. })
+            )
+        })
+        .map(|d| d.id)
+    }
+
+    /// Safely uninstalls ONLY ChimeIn-owned managed files and partial/temp download
+    /// artifacts strictly inside `<managed_root>/<model_id>/`, removing the model
+    /// directory once empty. Rejects symlinks and path traversal outside `managed_root`,
+    /// and never touches shared third-party caches or other user data.
+    pub fn uninstall_managed(&self, model_id: &str) -> Result<UninstallResult> {
+        let Some((_, canonical_model_dir)) = self.resolve_safe_managed_dir(model_id)? else {
+            return Ok(UninstallResult {
+                removed: false,
+                freed_bytes: 0,
+            });
+        };
+        let (files, dirs, total_bytes) = collect_safe_managed_tree(&canonical_model_dir)?;
+        let had_files = !files.is_empty();
+        for file in files {
+            fs::remove_file(&file)
+                .with_context(|| format!("Failed to remove managed file {}", file.display()))?;
+        }
+        for dir in dirs.into_iter().rev() {
+            fs::remove_dir(&dir)
+                .with_context(|| format!("Failed to remove managed dir {}", dir.display()))?;
+        }
+        fs::remove_dir(&canonical_model_dir).with_context(|| {
+            format!(
+                "Failed to remove managed model dir {}",
+                canonical_model_dir.display()
+            )
+        })?;
+        Ok(UninstallResult {
+            removed: had_files,
+            freed_bytes: total_bytes,
+        })
+    }
+
     /// Removes ONLY ChimeIn-owned managed files; never deletes shared third-party caches.
     pub fn remove_managed(&self, model_id: &str) -> Result<bool> {
+        self.uninstall_managed(model_id).map(|r| r.removed)
+    }
+
+    fn resolve_safe_managed_dir(&self, model_id: &str) -> Result<Option<(PathBuf, PathBuf)>> {
+        validate_single_normal_segment(model_id)?;
         let desc = self
             .descriptor(model_id)
             .with_context(|| format!("Unknown model id: {model_id}"))?;
-        let dest = self.managed_path(desc);
-        let part = dest.with_extension("gguf.part");
-        let _ = fs::remove_file(&part);
-        if dest.is_file() {
-            fs::remove_file(&dest)?;
-            Ok(true)
-        } else {
-            Ok(false)
+        validate_single_normal_segment(desc.id)?;
+        validate_single_normal_segment(desc.filename)?;
+
+        let root_meta = match fs::symlink_metadata(&self.managed_root) {
+            Ok(meta) => meta,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(err) => return Err(err.into()),
+        };
+        ensure!(
+            !root_meta.file_type().is_symlink() && root_meta.is_dir(),
+            "Refusing to access symlinked or non-directory managed models root"
+        );
+        let canonical_root = fs::canonicalize(&self.managed_root)?;
+
+        let model_dir = self.managed_dir(desc);
+        let dir_meta = match fs::symlink_metadata(&model_dir) {
+            Ok(meta) => meta,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(err) => return Err(err.into()),
+        };
+        ensure!(
+            !dir_meta.file_type().is_symlink(),
+            "Refusing to delete symlinked model directory outside managed storage"
+        );
+        ensure!(
+            dir_meta.is_dir(),
+            "Refusing to delete unexpected non-directory managed model entry"
+        );
+        let canonical_model_dir = fs::canonicalize(&model_dir)?;
+        ensure!(
+            canonical_model_dir.starts_with(&canonical_root)
+                && canonical_model_dir != canonical_root,
+            "Refusing to access path outside managed models directory"
+        );
+        Ok(Some((canonical_root, canonical_model_dir)))
+    }
+}
+
+fn validate_single_normal_segment(segment: &str) -> Result<()> {
+    ensure!(
+        !segment.is_empty() && !segment.contains('/') && !segment.contains('\\'),
+        "Invalid managed model path segment: {segment}"
+    );
+    let mut comps = Path::new(segment).components();
+    ensure!(
+        matches!(comps.next(), Some(std::path::Component::Normal(_))) && comps.next().is_none(),
+        "Unsafe managed model path segment: {segment}"
+    );
+    Ok(())
+}
+
+fn collect_safe_managed_tree(
+    canonical_model_dir: &Path,
+) -> Result<(Vec<PathBuf>, Vec<PathBuf>, u64)> {
+    let mut files = Vec::new();
+    let mut dirs = Vec::new();
+    let mut stack = vec![canonical_model_dir.to_path_buf()];
+    let mut total_bytes: u64 = 0;
+
+    while let Some(dir) = stack.pop() {
+        for entry in fs::read_dir(&dir)? {
+            let entry = entry?;
+            let path = entry.path();
+            let meta = fs::symlink_metadata(&path)?;
+            ensure!(
+                !meta.file_type().is_symlink(),
+                "Refusing to traverse or delete symlink inside managed model directory"
+            );
+            let canon = fs::canonicalize(&path)?;
+            ensure!(
+                canon.starts_with(canonical_model_dir) && canon != canonical_model_dir,
+                "Refusing to access path escaping managed model directory"
+            );
+            if meta.is_dir() {
+                dirs.push(canon.clone());
+                stack.push(canon);
+            } else if meta.is_file() {
+                total_bytes = total_bytes.saturating_add(meta.len());
+                files.push(canon);
+            } else {
+                bail!("Refusing to delete special file inside managed model directory");
+            }
         }
     }
+    Ok((files, dirs, total_bytes))
 }
 
 pub fn verify_file(
@@ -717,8 +897,172 @@ mod tests {
         assert!(!path.with_extension("gguf.part").exists());
         assert_eq!(fs::read(&path).unwrap(), payload);
 
-        // Removing managed file succeeds cleanly
-        assert!(reg.remove_managed("test-model").unwrap());
+        // Removing managed file succeeds cleanly and removes the model directory
+        let outcome = reg.uninstall_managed("test-model").unwrap();
+        assert!(outcome.removed);
+        assert_eq!(outcome.freed_bytes, payload.len() as u64);
         assert!(!path.exists());
+        assert!(!reg.managed_dir(&reg.list_catalog()[0]).exists());
+    }
+
+    #[test]
+    fn format_disk_bytes_handles_bytes_kb_mb_and_gb() {
+        assert_eq!(format_disk_bytes(0), "0 B");
+        assert_eq!(format_disk_bytes(512), "512 B");
+        assert_eq!(format_disk_bytes(12_400), "12 KB");
+        assert_eq!(format_disk_bytes(252_684_608), "253 MB");
+        assert_eq!(format_disk_bytes(850_423_456), "850 MB");
+        assert_eq!(format_disk_bytes(2_185_030_624), "2.19 GB");
+    }
+
+    #[test]
+    fn uninstall_managed_deletes_model_dir_and_partials_preserving_siblings_and_prefs() {
+        let tmp = tempfile::tempdir().unwrap();
+        let data_dir = tmp.path();
+        let managed = data_dir.join("models");
+        let shared = data_dir.join("hf");
+        let prefs_file = data_dir.join("preferences.json");
+        fs::write(&prefs_file, b"{\"schema_version\":2}").unwrap();
+
+        let (mut cat, payload) = test_catalog();
+        let mut second = cat[0].clone();
+        second.id = "second-model";
+        second.filename = "second-Q8_0.gguf";
+        cat.push(second);
+
+        let reg = ModelRegistry::with_catalog(managed.clone(), shared, cat);
+        let first_desc = reg.descriptor("test-model").unwrap().clone();
+        let second_desc = reg.descriptor("second-model").unwrap().clone();
+
+        let first_path = reg.managed_path(&first_desc);
+        let first_part = first_path.with_extension("gguf.part");
+        let first_tmp = reg.managed_dir(&first_desc).join("download.tmp");
+        fs::create_dir_all(first_path.parent().unwrap()).unwrap();
+        fs::write(&first_path, &payload).unwrap();
+        fs::write(&first_part, b"partial-bytes").unwrap();
+        fs::write(&first_tmp, b"temp").unwrap();
+
+        let second_path = reg.managed_path(&second_desc);
+        fs::create_dir_all(second_path.parent().unwrap()).unwrap();
+        fs::write(&second_path, &payload).unwrap();
+
+        let expected_bytes = payload.len() as u64 + 13 + 4;
+        assert_eq!(
+            reg.managed_disk_bytes("test-model").unwrap(),
+            expected_bytes
+        );
+
+        let res = reg.uninstall_managed("test-model").unwrap();
+        assert!(res.removed);
+        assert_eq!(res.freed_bytes, expected_bytes);
+        assert!(!reg.managed_dir(&first_desc).exists());
+        assert_eq!(reg.managed_disk_bytes("test-model").unwrap(), 0);
+        assert!(matches!(
+            reg.status("test-model", false).unwrap(),
+            ModelStatus::NotInstalled { .. }
+        ));
+
+        // Sibling model and user preferences remain completely intact
+        assert!(second_path.is_file());
+        assert_eq!(fs::read(&second_path).unwrap(), payload);
+        assert_eq!(fs::read(&prefs_file).unwrap(), b"{\"schema_version\":2}");
+    }
+
+    #[test]
+    fn uninstall_managed_rejects_traversal_unknown_ids_and_symlinks() {
+        let tmp = tempfile::tempdir().unwrap();
+        let managed = tmp.path().join("models");
+        let shared = tmp.path().join("hf");
+        let outside_dir = tmp.path().join("outside");
+        fs::create_dir_all(&managed).unwrap();
+        fs::create_dir_all(&outside_dir).unwrap();
+        let sentinel = outside_dir.join("keep.txt");
+        fs::write(&sentinel, b"do-not-delete").unwrap();
+
+        let (cat, payload) = test_catalog();
+        let reg = ModelRegistry::with_catalog(managed.clone(), shared, cat);
+
+        // Unknown / traversal IDs are rejected
+        assert!(reg.uninstall_managed("").is_err());
+        assert!(reg.uninstall_managed("..").is_err());
+        assert!(reg.uninstall_managed("../outside").is_err());
+        assert!(reg.uninstall_managed("test-model/../../outside").is_err());
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::symlink;
+
+            // 1. Symlinked model directory pointing outside managed_root
+            let model_dir = managed.join("test-model");
+            symlink(&outside_dir, &model_dir).unwrap();
+            assert!(reg.uninstall_managed("test-model").is_err());
+            assert!(sentinel.is_file());
+            fs::remove_file(&model_dir).unwrap();
+
+            // 2. Symlink inside model directory pointing to outside file
+            fs::create_dir_all(&model_dir).unwrap();
+            let real_weight = model_dir.join("test-Q8_0.gguf");
+            fs::write(&real_weight, &payload).unwrap();
+            let evil_link = model_dir.join("escape.link");
+            symlink(&sentinel, &evil_link).unwrap();
+            assert!(reg.uninstall_managed("test-model").is_err());
+            assert!(sentinel.is_file());
+            assert!(real_weight.is_file());
+            fs::remove_file(&evil_link).unwrap();
+            fs::remove_file(&real_weight).unwrap();
+            fs::remove_dir(&model_dir).unwrap();
+
+            // 3. Symlinked managed_root itself
+            let symlinked_root = tmp.path().join("models-link");
+            symlink(&outside_dir, &symlinked_root).unwrap();
+            let (cat2, _) = test_catalog();
+            let reg2 = ModelRegistry::with_catalog(symlinked_root, tmp.path().join("hf2"), cat2);
+            assert!(reg2.uninstall_managed("test-model").is_err());
+            assert!(sentinel.is_file());
+        }
+    }
+
+    #[test]
+    fn select_fallback_installed_model_prefers_default_then_catalog_order() {
+        let tmp = tempfile::tempdir().unwrap();
+        let reg = ModelRegistry::new(tmp.path().join("models"), tmp.path().join("hf"));
+
+        let stage_sized = |id: &str| {
+            let desc = reg.descriptor(id).unwrap();
+            let path = reg.managed_path(desc);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            let f = File::create(&path).unwrap();
+            f.set_len(desc.bytes).unwrap();
+        };
+
+        // No models installed
+        assert_eq!(
+            reg.select_fallback_installed_model(QWEN_MODEL_ID, false),
+            None
+        );
+
+        // Install SenseVoice + Nemotron + Qwen 0.6B
+        stage_sized(SENSEVOICE_SMALL_MODEL_ID);
+        stage_sized(NEMOTRON_MODEL_ID);
+        stage_sized(QWEN_MODEL_ID);
+
+        // Uninstalling Nemotron prefers default Qwen 0.6B
+        assert_eq!(
+            reg.select_fallback_installed_model(NEMOTRON_MODEL_ID, false),
+            Some(QWEN_MODEL_ID)
+        );
+        // Uninstalling default Qwen 0.6B falls back to next installed in catalog order (SenseVoice)
+        assert_eq!(
+            reg.select_fallback_installed_model(QWEN_MODEL_ID, false),
+            Some(SENSEVOICE_SMALL_MODEL_ID)
+        );
+
+        // Remove Qwen & SenseVoice -> Nemotron is last remaining; uninstalling Nemotron yields None
+        reg.uninstall_managed(QWEN_MODEL_ID).unwrap();
+        reg.uninstall_managed(SENSEVOICE_SMALL_MODEL_ID).unwrap();
+        assert_eq!(
+            reg.select_fallback_installed_model(NEMOTRON_MODEL_ID, false),
+            None
+        );
     }
 }

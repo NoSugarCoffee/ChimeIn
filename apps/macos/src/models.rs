@@ -2,7 +2,9 @@
 //! outside the reactive view, which reads only snapshots from the event loop.
 use crate::{dictation, settings::*};
 use crate::{send, Availability, Message, NavTab, Palette, Strings};
-use chimein_core::registry::{LanguageScope, ModelDescriptor, V1_CATALOG};
+use chimein_core::registry::{
+    format_disk_bytes, preferred_fallback_model, LanguageScope, ModelDescriptor, V1_CATALOG,
+};
 use nsh_base::SelectItem;
 use nsh_core::prelude::*;
 use std::collections::HashMap;
@@ -20,6 +22,7 @@ pub enum Failure {
     Download,
     Load,
     Save,
+    Uninstall,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -171,7 +174,12 @@ fn metric_bar(pal: Palette, ratio: f32) -> View {
         )
 }
 
-fn metrics_chart(model: &'static ModelDescriptor, s: Strings, pal: Palette) -> View {
+fn metrics_chart(
+    model: &'static ModelDescriptor,
+    size_label: impl IntoReactive<SharedString>,
+    s: Strings,
+    pal: Palette,
+) -> View {
     let mut strip = view().flex_row().flex_wrap().items_center().gap_3();
     if model.benchmark_matches_revision() {
         let label_w = if s.is_zh() { 26.0 } else { 42.0 };
@@ -207,7 +215,7 @@ fn metrics_chart(model: &'static ModelDescriptor, s: Strings, pal: Palette) -> V
             .items_center()
             .gap(px(4.))
             .child(mini_icon(pal.text_secondary, ICON_SIZE, 14.0))
-            .child(note(pal, model.formatted_size())),
+            .child(note(pal, size_label)),
     )
 }
 
@@ -255,12 +263,15 @@ fn options(s: Strings, available: &HashMap<String, Availability>) -> Vec<SelectI
 #[derive(Clone, Copy)]
 pub struct Panel {
     pub availability: Signal<HashMap<String, Availability>>,
+    pub disk_bytes: Signal<HashMap<String, u64>>,
     pub selected: Signal<String>,
     pub ready: Signal<bool>,
     pub loading: Signal<bool>,
     pub active: Signal<bool>,
     pub transfer: Signal<Option<Transfer>>,
     pub failures: Signal<HashMap<String, Failure>>,
+    pub confirm_uninstall: Signal<Option<String>>,
+    pub uninstalling: Signal<Option<String>>,
 }
 
 impl Panel {
@@ -292,7 +303,9 @@ impl Panel {
                 }
             })
             .items(move || self.availability.with(|a| options(s, a)))
-            .disabled(move || self.active.get() || self.loading.get()),
+            .disabled(move || {
+                self.active.get() || self.loading.get() || self.uninstalling.get().is_some()
+            }),
         )
     }
 
@@ -401,6 +414,95 @@ impl Panel {
         header
     }
 
+    fn formatted_managed_size(self, model: &'static ModelDescriptor) -> String {
+        let on_disk = self
+            .disk_bytes
+            .with(|m| m.get(model.id).copied().unwrap_or(0));
+        if on_disk > 0 {
+            format_disk_bytes(on_disk)
+        } else {
+            model.formatted_size()
+        }
+    }
+
+    fn uninstall_confirm_card(
+        self,
+        model: &'static ModelDescriptor,
+        in_use: impl Fn() -> bool + Copy + 'static,
+        s: Strings,
+        pal: Palette,
+    ) -> impl IntoElement {
+        let id = model.id;
+        let model_title = s.pick(model.display_name_zh, model.display_name_en);
+        let transfer = move || self.transfer.get().filter(|t| t.id == id);
+        let busy = move || {
+            self.active.get()
+                || self.loading.get()
+                || transfer().is_some()
+                || self.uninstalling.get().is_some()
+        };
+
+        when(
+            move || self.confirm_uninstall.with(|c| c.as_deref() == Some(id)),
+            move || {
+                let freed = self.formatted_managed_size(model);
+                let active_note = move || {
+                    if !in_use() {
+                        return None;
+                    }
+                    let fallback = self.availability.with(|avail| {
+                        preferred_fallback_model(V1_CATALOG, id, |candidate| {
+                            avail.get(candidate).is_some_and(|a| a.installed())
+                        })
+                    });
+                    Some(match fallback {
+                        Some(next) => {
+                            let name = s.pick(next.display_name_zh, next.display_name_en);
+                            s.uninstall_active_switch_note(name)
+                        }
+                        None => s.uninstall_active_none_note().to_owned(),
+                    })
+                };
+
+                view()
+                    .mt(px(4.))
+                    .p(px(10.))
+                    .gap(px(6.))
+                    .rounded(px(8.))
+                    .border_1()
+                    .border_color(rgb(pal.border_card))
+                    .bg(rgb(pal.surface_card_elevated))
+                    .child(
+                        text(s.uninstall_confirm_title(model_title))
+                            .text_size(px(13.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(rgb(pal.text_primary)),
+                    )
+                    .child(note(pal, s.uninstall_confirm_body(&freed)))
+                    .child(dynamic(move || {
+                        active_note().map(|msg| note(pal, msg).text_color(rgb(pal.status_recovery)))
+                    }))
+                    .child(
+                        actions()
+                            .justify_end()
+                            .pt(px(2.))
+                            .child(
+                                action(pal, Secondary, s.cancel_btn(), move || {
+                                    send(Message::CancelUninstallModel)
+                                })
+                                .disabled(move || self.uninstalling.get().is_some()),
+                            )
+                            .child(
+                                action(pal, DangerAction, s.confirm_uninstall_btn(), move || {
+                                    send(Message::ConfirmUninstallModel(id.into()))
+                                })
+                                .disabled(busy),
+                            ),
+                    )
+            },
+        )
+    }
+
     fn installed_row(
         self,
         model: &'static ModelDescriptor,
@@ -409,6 +511,7 @@ impl Panel {
     ) -> impl IntoElement {
         let id = model.id;
         let license = model.license;
+        let model_title = s.pick(model.display_name_zh, model.display_name_en);
         let availability = move || {
             self.availability
                 .with(|m| m.get(id).copied().unwrap_or_default())
@@ -416,8 +519,12 @@ impl Panel {
         let in_use = move || self.ready.get() && self.selected.get() == id;
         let transfer = move || self.transfer.get().filter(|t| t.id == id);
         let failure = move || self.failures.with(|m| m.get(id).copied());
+        let is_uninstalling = move || self.uninstalling.with(|u| u.as_deref() == Some(id));
 
         let status = move || {
+            if is_uninstalling() {
+                return s.uninstalling_model().to_owned();
+            }
             if let Some(progress) = transfer() {
                 return progress.label(s);
             }
@@ -427,6 +534,7 @@ impl Panel {
                 Some(Failure::Save) => s
                     .pick("无法保存选择", "Could not save selection")
                     .to_owned(),
+                Some(Failure::Uninstall) => s.uninstall_failed(model_title),
                 None => format!("{license} · {}", availability().label(s)),
             }
         };
@@ -449,7 +557,10 @@ impl Panel {
                         move || send(Message::SwitchModel(id.into())),
                     )
                     .disabled(move || {
-                        self.active.get() || self.loading.get() || transfer().is_some()
+                        self.active.get()
+                            || self.loading.get()
+                            || transfer().is_some()
+                            || self.uninstalling.get().is_some()
                     })
                 },
             ));
@@ -458,14 +569,15 @@ impl Panel {
             .child(when(
                 move || availability() == Availability::Managed,
                 move || {
-                    action(
-                        pal,
-                        Danger,
-                        s.pick("删除本地副本", "Remove"),
-                        move || send(Message::DeleteManagedModel(id.into())),
-                    )
+                    action(pal, Danger, s.uninstall_model_btn(), move || {
+                        send(Message::RequestUninstallModel(id.into()))
+                    })
+                    .accessibility_label(s.uninstall_model_ax_label(model_title))
                     .disabled(move || {
-                        self.active.get() || self.loading.get() || transfer().is_some()
+                        self.active.get()
+                            || self.loading.get()
+                            || transfer().is_some()
+                            || self.uninstalling.get().is_some()
                     })
                 },
             ))
@@ -491,9 +603,11 @@ impl Panel {
                     },
                 )
                 .disabled(move || {
-                    self.transfer
-                        .get()
-                        .is_some_and(|t| t.id != id || t.cancelling)
+                    self.uninstalling.get().is_some()
+                        || self
+                            .transfer
+                            .get()
+                            .is_some_and(|t| t.id != id || t.cancelling)
                 }),
             );
 
@@ -514,7 +628,12 @@ impl Panel {
                     )
                     .child(activation),
             )
-            .child(metrics_chart(model, s, pal))
+            .child(metrics_chart(
+                model,
+                move || SharedString::from(self.formatted_managed_size(model)),
+                s,
+                pal,
+            ))
             .child(
                 view()
                     .flex_row()
@@ -540,6 +659,7 @@ impl Panel {
                     )
                     .child(file_controls),
             )
+            .child(self.uninstall_confirm_card(model, in_use, s, pal))
     }
 
     fn available_row(
@@ -549,57 +669,88 @@ impl Panel {
         pal: Palette,
     ) -> impl IntoElement {
         let id = model.id;
+        let model_title = s.pick(model.display_name_zh, model.display_name_en);
         let availability = move || {
             self.availability
                 .with(|m| m.get(id).copied().unwrap_or_default())
         };
+        let managed_bytes = move || self.disk_bytes.with(|m| m.get(id).copied().unwrap_or(0));
         let transfer = move || self.transfer.get().filter(|t| t.id == id);
         let failure = move || self.failures.with(|m| m.get(id).copied());
+        let is_uninstalling = move || self.uninstalling.with(|u| u.as_deref() == Some(id));
 
         let has_notice = move || {
-            transfer().is_some() || failure().is_some() || availability() == Availability::Corrupt
+            is_uninstalling()
+                || transfer().is_some()
+                || failure().is_some()
+                || availability() == Availability::Corrupt
         };
 
         let status = move || {
+            if is_uninstalling() {
+                return s.uninstalling_model().to_owned();
+            }
             if let Some(progress) = transfer() {
                 return progress.label(s);
             }
             match failure() {
-                Some(Failure::Download) => s.pick("下载失败", "Download failed"),
-                Some(Failure::Load) => s.pick("载入失败", "Load failed"),
-                Some(Failure::Save) => s.pick("无法保存选择", "Could not save selection"),
-                None => availability().label(s),
+                Some(Failure::Download) => s.pick("下载失败", "Download failed").to_owned(),
+                Some(Failure::Load) => s.pick("载入失败", "Load failed").to_owned(),
+                Some(Failure::Save) => s
+                    .pick("无法保存选择", "Could not save selection")
+                    .to_owned(),
+                Some(Failure::Uninstall) => s.uninstall_failed(model_title),
+                None => availability().label(s).to_owned(),
             }
-            .to_owned()
         };
 
-        let download_control = action(
-            pal,
-            Secondary,
-            move || {
-                if transfer().is_some() {
-                    s.pick("取消下载", "Cancel")
-                } else if failure() == Some(Failure::Download) {
-                    s.pick("重试下载", "Retry Download")
-                } else if availability() == Availability::Corrupt {
-                    s.pick("重新下载", "Redownload")
-                } else {
-                    s.pick("下载", "Download")
-                }
-            },
-            move || {
-                if self.transfer.get_untracked().is_some_and(|t| t.id == id) {
-                    send(Message::CancelDownload)
-                } else {
-                    send(Message::StartDownload(id.into()))
-                }
-            },
-        )
-        .disabled(move || {
-            self.transfer
-                .get()
-                .is_some_and(|t| t.id != id || t.cancelling)
-        });
+        let row_controls = actions()
+            .child(when(
+                move || availability() == Availability::Corrupt && managed_bytes() > 0,
+                move || {
+                    action(pal, Danger, s.uninstall_model_btn(), move || {
+                        send(Message::RequestUninstallModel(id.into()))
+                    })
+                    .accessibility_label(s.uninstall_model_ax_label(model_title))
+                    .disabled(move || {
+                        self.active.get()
+                            || self.loading.get()
+                            || transfer().is_some()
+                            || self.uninstalling.get().is_some()
+                    })
+                },
+            ))
+            .child(
+                action(
+                    pal,
+                    Secondary,
+                    move || {
+                        if transfer().is_some() {
+                            s.pick("取消下载", "Cancel")
+                        } else if failure() == Some(Failure::Download) {
+                            s.pick("重试下载", "Retry Download")
+                        } else if availability() == Availability::Corrupt {
+                            s.pick("重新下载", "Redownload")
+                        } else {
+                            s.pick("下载", "Download")
+                        }
+                    },
+                    move || {
+                        if self.transfer.get_untracked().is_some_and(|t| t.id == id) {
+                            send(Message::CancelDownload)
+                        } else {
+                            send(Message::StartDownload(id.into()))
+                        }
+                    },
+                )
+                .disabled(move || {
+                    self.uninstalling.get().is_some()
+                        || self
+                            .transfer
+                            .get()
+                            .is_some_and(|t| t.id != id || t.cancelling)
+                }),
+            );
 
         view()
             .gap(px(6.))
@@ -615,9 +766,14 @@ impl Panel {
                             .flex_1()
                             .child(self.header_badges(model, s, pal, true)),
                     )
-                    .child(download_control),
+                    .child(row_controls),
             )
-            .child(metrics_chart(model, s, pal))
+            .child(metrics_chart(
+                model,
+                move || SharedString::from(self.formatted_managed_size(model)),
+                s,
+                pal,
+            ))
             .child(when(has_notice, move || {
                 view()
                     .gap_1()
@@ -632,6 +788,7 @@ impl Panel {
                     }))
                     .child(progress_bar(pal, transfer))
             }))
+            .child(self.uninstall_confirm_card(model, || false, s, pal))
     }
 }
 
@@ -750,5 +907,48 @@ mod tests {
         assert!(pk.speed_bar_ratio() > nem.speed_bar_ratio());
         assert!(nem.speed_bar_ratio() > qwen06.speed_bar_ratio());
         assert!(qwen06.speed_bar_ratio() > qwen17.speed_bar_ratio());
+    }
+
+    #[test]
+    fn uninstalling_model_moves_row_back_to_downloadable_and_removes_from_picker() {
+        let s = Strings::new(Locale::En);
+        let mut available = HashMap::from([
+            (QWEN_MODEL_ID.to_owned(), Availability::Managed),
+            (QWEN_1_7B_MODEL_ID.to_owned(), Availability::Missing),
+            (SENSEVOICE_SMALL_MODEL_ID.to_owned(), Availability::Managed),
+            (PARAKEET_EN_MODEL_ID.to_owned(), Availability::Missing),
+            (NEMOTRON_MODEL_ID.to_owned(), Availability::Missing),
+        ]);
+        let (inst, dl) = partition_catalog(&available);
+        assert_eq!(
+            inst.iter().map(|m| m.id).collect::<Vec<_>>(),
+            [QWEN_MODEL_ID, SENSEVOICE_SMALL_MODEL_ID]
+        );
+        assert_eq!(dl.len(), 3);
+
+        // Uninstall inactive SenseVoice Small -> moves back to downloadable & leaves picker
+        available.insert(SENSEVOICE_SMALL_MODEL_ID.into(), Availability::Missing);
+        let (inst, dl) = partition_catalog(&available);
+        assert_eq!(
+            inst.iter().map(|m| m.id).collect::<Vec<_>>(),
+            [QWEN_MODEL_ID]
+        );
+        assert!(dl.iter().any(|m| m.id == SENSEVOICE_SMALL_MODEL_ID));
+        let picker_vals: Vec<String> = options(s, &available)
+            .into_iter()
+            .map(|i| i.value.to_string())
+            .collect();
+        assert_eq!(picker_vals, [QWEN_MODEL_ID, BROWSE]);
+
+        // Uninstall last active Qwen -> empty installed section & browse-only picker
+        available.insert(QWEN_MODEL_ID.into(), Availability::Missing);
+        let (inst, dl) = partition_catalog(&available);
+        assert!(inst.is_empty());
+        assert_eq!(dl.len(), 5);
+        let picker_vals: Vec<String> = options(s, &available)
+            .into_iter()
+            .map(|i| i.value.to_string())
+            .collect();
+        assert_eq!(picker_vals, [BROWSE]);
     }
 }

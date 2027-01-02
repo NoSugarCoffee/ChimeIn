@@ -44,7 +44,10 @@ use chimein_core::{
     edit_learning::EditLearningStore,
     i18n::{Locale, Strings},
     recovery::{DraftReason, RecoverySlotKind, RecoveryStore},
-    registry::{ModelRegistry, ModelStatus, NEMOTRON_MODEL_ID, QWEN_MODEL_ID, V1_CATALOG},
+    registry::{
+        format_disk_bytes, ModelRegistry, ModelStatus, UninstallResult, NEMOTRON_MODEL_ID,
+        QWEN_MODEL_ID, V1_CATALOG,
+    },
     session::{SessionEngine, StopReason, LLM_WRITE_PERMIT_LIMIT, WRITE_PERMIT_LIMIT},
     settings::Preferences,
 };
@@ -237,7 +240,14 @@ enum Message {
     CancelDownload,
     DownloadProgress(String, u64),
     DownloadFinished(String, Result<(), String>),
-    DeleteManagedModel(String),
+    RequestUninstallModel(String),
+    CancelUninstallModel,
+    ConfirmUninstallModel(String),
+    UninstallFinished {
+        model_id: String,
+        was_active: bool,
+        result: Result<UninstallResult, String>,
+    },
     RecheckPermissions,
     ExpirePermissionCheck(u64),
     SelectTab(NavTab),
@@ -465,16 +475,21 @@ fn compute_keychain_set(conns: &ConnectionsStore) -> HashSet<String> {
         .collect()
 }
 
-fn compute_model_statuses() -> HashMap<String, Availability> {
+fn compute_model_inventory() -> (HashMap<String, Availability>, HashMap<String, u64>) {
     let registry = ModelRegistry::default_macos().ok();
-    V1_CATALOG
-        .iter()
-        .map(|desc| {
-            let id = desc.id;
-            let status = registry.as_ref().and_then(|r| r.status(id, false).ok());
-            (id.to_owned(), Availability::from_status(status))
-        })
-        .collect()
+    let mut statuses = HashMap::with_capacity(V1_CATALOG.len());
+    let mut disk_bytes = HashMap::with_capacity(V1_CATALOG.len());
+    for desc in V1_CATALOG {
+        let id = desc.id;
+        let status = registry.as_ref().and_then(|r| r.status(id, false).ok());
+        let bytes = registry
+            .as_ref()
+            .and_then(|r| r.managed_disk_bytes(id).ok())
+            .unwrap_or(0);
+        statuses.insert(id.to_owned(), Availability::from_status(status));
+        disk_bytes.insert(id.to_owned(), bytes);
+    }
+    (statuses, disk_bytes)
 }
 
 #[derive(Clone, Default, PartialEq)]
@@ -584,10 +599,17 @@ fn surface() -> impl IntoElement {
     let omit_trailing_period = signal(initial_prefs.omit_trailing_period);
     let shortcuts = shortcut_ui::Panel::new(&initial_prefs);
     let connection_editor = connection_ui::Panel::new();
+    let confirm_uninstall = signal(None::<String>);
+    let uninstalling = signal(None::<String>);
     let select_tab = move |target: NavTab| {
         shortcuts.cancel();
-        if target != NavTab::Models && connection_editor.is_open() {
-            connection_editor.close();
+        if target != NavTab::Models {
+            if connection_editor.is_open() {
+                connection_editor.close();
+            }
+            if confirm_uninstall.get_untracked().is_some() {
+                confirm_uninstall.set(None);
+            }
         }
         if help.get_untracked() {
             help.set(false);
@@ -599,6 +621,7 @@ fn surface() -> impl IntoElement {
     settings.on_close_press(move |_| {
         shortcuts.cancel();
         connection_editor.close();
+        confirm_uninstall.set(None);
         help.set(false);
         window.hide();
     });
@@ -614,7 +637,9 @@ fn surface() -> impl IntoElement {
     let trial_area = element_ref();
     let fallback = signal(false);
     let keychain_present_sig = signal(compute_keychain_set(&initial_conns));
-    let model_status_sig = signal(compute_model_statuses());
+    let (initial_model_statuses, initial_model_disk_bytes) = compute_model_inventory();
+    let model_status_sig = signal(initial_model_statuses);
+    let model_disk_bytes_sig = signal(initial_model_disk_bytes);
     let connections_sig = signal(initial_conns.clone());
     let initial_learn = learn_path
         .as_ref()
@@ -662,9 +687,21 @@ fn surface() -> impl IntoElement {
         });
     });
 
-    let startup_model = initial_prefs.selected_model_id.clone();
-    let startup_preview = dictation::preview_request_for_model(&initial_prefs, &startup_model);
-    spawn_model_load(1, startup_model, startup_preview);
+    let startup_model = if initial_prefs.selected_model_id.is_empty() {
+        ModelRegistry::default_macos()
+            .ok()
+            .and_then(|reg| reg.select_fallback_installed_model("", false))
+            .map(str::to_owned)
+    } else {
+        Some(initial_prefs.selected_model_id.clone())
+    };
+    if let Some(startup_model) = startup_model {
+        let startup_preview = dictation::preview_request_for_model(&initial_prefs, &startup_model);
+        spawn_model_load(1, startup_model, startup_preview);
+    } else {
+        model_loading.set(false);
+        status.set(UiText::label(Strings::model_missing));
+    }
 
     let showcase_mode = std::env::args().any(|a| a == "--showcase");
 
@@ -749,6 +786,20 @@ fn surface() -> impl IntoElement {
                     | Message::Key(Key::Purge | Key::Cancel)
             ) {
                 shortcuts.cancel();
+            }
+            if matches!(
+                msg,
+                Message::Demo
+                    | Message::PracticeSample
+                    | Message::Toggle
+                    | Message::HoldPress(_)
+                    | Message::HandsFreeToggle(_)
+                    | Message::StartDownload(_)
+                    | Message::SwitchModel(_)
+                    | Message::Key(Key::Purge | Key::Cancel)
+            ) && confirm_uninstall.get_untracked().is_some()
+            {
+                confirm_uninstall.set(None);
             }
             match msg {
                 Message::SetLanguage(next) => {
@@ -1024,7 +1075,9 @@ fn surface() -> impl IntoElement {
                         continue;
                     }
                     model_loading.set(false);
-                    model_status_sig.set(compute_model_statuses());
+                    let (next_statuses, next_disk_bytes) = compute_model_inventory();
+                    model_status_sig.set(next_statuses);
+                    model_disk_bytes_sig.set(next_disk_bytes);
                     let res = res
                         .map_err(|err| {
                             eprintln!("chimein: load error: {err}");
@@ -1121,7 +1174,11 @@ fn surface() -> impl IntoElement {
                         }
                     }
                 }
-                Message::SwitchModel(next_id) if !running && !model_loading.get_untracked() => {
+                Message::SwitchModel(next_id)
+                    if !running
+                        && !model_loading.get_untracked()
+                        && uninstalling.get_untracked().is_none() =>
+                {
                     if let Ok(reg) = ModelRegistry::default_macos() {
                         match reg.status(&next_id, false) {
                             Ok(ModelStatus::Ready { .. }) => {
@@ -1147,7 +1204,11 @@ fn surface() -> impl IntoElement {
                         }
                     }
                 }
-                Message::ToggleLivePreview if !running && !model_loading.get_untracked() => {
+                Message::ToggleLivePreview
+                    if !running
+                        && !model_loading.get_untracked()
+                        && uninstalling.get_untracked().is_none() =>
+                {
                     let (qwen_ready, nemotron_ready) = ModelRegistry::default_macos()
                         .map(|reg| {
                             (
@@ -1252,7 +1313,9 @@ fn surface() -> impl IntoElement {
                 {
                     shortcuts.handle(action, &mut prefs, prefs_path.as_deref());
                 }
-                Message::StartDownload(model_id) if dl_cancel.is_none() => {
+                Message::StartDownload(model_id)
+                    if dl_cancel.is_none() && uninstalling.get_untracked().is_none() =>
+                {
                     let Some(desc) = V1_CATALOG.iter().find(|d| d.id == model_id) else {
                         continue;
                     };
@@ -1285,7 +1348,9 @@ fn surface() -> impl IntoElement {
                 Message::DownloadFinished(model_id, res) => {
                     let cancelled = dl_cancel.take().is_some_and(|f| f.load(Ordering::Relaxed));
                     download_state.set(None);
-                    model_status_sig.set(compute_model_statuses());
+                    let (next_statuses, next_disk_bytes) = compute_model_inventory();
+                    model_status_sig.set(next_statuses);
+                    model_disk_bytes_sig.set(next_disk_bytes);
                     match res {
                         Ok(())
                             if !cancelled
@@ -1310,22 +1375,204 @@ fn surface() -> impl IntoElement {
                         _ => {}
                     }
                 }
-                Message::DeleteManagedModel(model_id)
-                    if !running && !model_loading.get_untracked() =>
-                {
-                    if download_state
-                        .get_untracked()
-                        .is_some_and(|t| t.id == model_id)
-                    {
+                Message::RequestUninstallModel(model_id) => {
+                    let downloading = download_state.get_untracked().map(|t| t.id);
+                    let current_uninstalling = uninstalling.get_untracked();
+                    match dictation::check_uninstall_guard(
+                        running,
+                        model_loading.get_untracked(),
+                        downloading,
+                        current_uninstalling.as_deref(),
+                        &model_id,
+                    ) {
+                        Ok(()) => confirm_uninstall.set(Some(model_id)),
+                        Err(reason) => {
+                            confirm_uninstall.set(None);
+                            status.set(UiText::new(move |s| reason.label(s).to_owned()));
+                        }
+                    }
+                }
+                Message::CancelUninstallModel => {
+                    confirm_uninstall.set(None);
+                }
+                Message::ConfirmUninstallModel(model_id) => {
+                    let downloading = download_state.get_untracked().map(|t| t.id);
+                    let current_uninstalling = uninstalling.get_untracked();
+                    if let Err(reason) = dictation::check_uninstall_guard(
+                        running,
+                        model_loading.get_untracked(),
+                        downloading,
+                        current_uninstalling.as_deref(),
+                        &model_id,
+                    ) {
+                        confirm_uninstall.set(None);
+                        status.set(UiText::new(move |s| reason.label(s).to_owned()));
                         continue;
                     }
-                    if let Ok(reg) = ModelRegistry::default_macos() {
-                        if reg.remove_managed(&model_id).is_ok() {
+                    confirm_uninstall.set(None);
+                    uninstalling.set(Some(model_id.clone()));
+
+                    let active_engine = current
+                        .as_ref()
+                        .is_some_and(|e| e.capabilities.id == model_id);
+                    let was_active =
+                        active_engine || (current.is_none() && prefs.selected_model_id == model_id);
+                    let unloading_engine = if active_engine { current.take() } else { None };
+                    if was_active {
+                        load_gen += 1;
+                        model_loading.set(true);
+                        ready.set(false);
+                        live_preview.set(false);
+                        status.set(UiText::label(Strings::uninstalling_model));
+                        update_menu(s.uninstalling_model(), false, &recovery);
+                    }
+
+                    thread::spawn(move || {
+                        if let Some(engine) = unloading_engine {
+                            engine.supervisor.unload().wait();
+                            drop(engine);
+                        }
+                        let result = ModelRegistry::default_macos()
+                            .and_then(|reg| reg.uninstall_managed(&model_id))
+                            .map_err(|e| e.to_string());
+                        send(Message::UninstallFinished {
+                            model_id,
+                            was_active,
+                            result,
+                        });
+                    });
+                }
+                Message::UninstallFinished {
+                    model_id,
+                    was_active,
+                    result,
+                } => {
+                    uninstalling.set(None);
+                    let (next_statuses, next_disk_bytes) = compute_model_inventory();
+                    model_status_sig.set(next_statuses);
+                    model_disk_bytes_sig.set(next_disk_bytes);
+
+                    let model_label = dictation::model_name(&model_id).to_owned();
+                    match result {
+                        Err(err) => {
+                            eprintln!("chimein: uninstall error for {model_id}: {err}");
+                            failures.update(|errors| {
+                                errors.insert(model_id.clone(), models::Failure::Uninstall);
+                            });
+                            if was_active {
+                                let still_ready = ModelRegistry::default_macos().is_ok_and(|reg| {
+                                    matches!(
+                                        reg.status(&model_id, false),
+                                        Ok(ModelStatus::Ready { .. })
+                                    )
+                                });
+                                if still_ready {
+                                    load_gen += 1;
+                                    model_loading.set(true);
+                                    let preview_req =
+                                        dictation::preview_request_for_model(&prefs, &model_id);
+                                    spawn_model_load(load_gen, model_id, preview_req);
+                                } else {
+                                    model_loading.set(false);
+                                }
+                            }
+                            status.set(UiText::new(move |s| s.uninstall_failed(&model_label)));
+                            update_menu(status.get_untracked().render(s), false, &recovery);
+                        }
+                        Ok(outcome) => {
                             failures.update(|errors| {
                                 errors.remove(&model_id);
                             });
+                            let freed_size = if outcome.freed_bytes > 0 {
+                                format_disk_bytes(outcome.freed_bytes)
+                            } else {
+                                V1_CATALOG
+                                    .iter()
+                                    .find(|m| m.id == model_id)
+                                    .map(|m| m.formatted_size())
+                                    .unwrap_or_else(|| format_disk_bytes(0))
+                            };
+
+                            let (still_ready_in_shared, fallback_id) =
+                                ModelRegistry::default_macos()
+                                    .map(|reg| {
+                                        let shared_ready = matches!(
+                                            reg.status(&model_id, false),
+                                            Ok(ModelStatus::Ready { .. })
+                                        );
+                                        let fallback = reg
+                                            .select_fallback_installed_model(&model_id, false)
+                                            .map(str::to_owned);
+                                        (shared_ready, fallback)
+                                    })
+                                    .unwrap_or((false, None));
+
+                            let action = dictation::plan_post_uninstall(
+                                &model_id,
+                                was_active,
+                                still_ready_in_shared,
+                                fallback_id,
+                            );
+                            if let Some(path) = prefs_path.as_deref() {
+                                if let Err(err) =
+                                    dictation::apply_post_uninstall_prefs(&mut prefs, &action, path)
+                                {
+                                    eprintln!(
+                                        "chimein: failed to save post-uninstall preferences: {err}"
+                                    );
+                                }
+                            }
+
+                            match action {
+                                dictation::PostUninstallAction::KeepCurrent => {
+                                    status.set(UiText::new(move |s| {
+                                        s.uninstall_succeeded(&model_label, &freed_size)
+                                    }));
+                                    update_menu(status.get_untracked().render(s), false, &recovery);
+                                }
+                                dictation::PostUninstallAction::ReloadSharedCache(reload_id) => {
+                                    load_gen += 1;
+                                    model_loading.set(true);
+                                    ready.set(false);
+                                    let preview_req =
+                                        dictation::preview_request_for_model(&prefs, &reload_id);
+                                    spawn_model_load(load_gen, reload_id, preview_req);
+                                    status.set(UiText::new(move |s| {
+                                        s.uninstall_succeeded(&model_label, &freed_size)
+                                    }));
+                                    update_menu(s.loading_model(), false, &recovery);
+                                }
+                                dictation::PostUninstallAction::SwitchToFallback(fallback_id) => {
+                                    selected_model.set(fallback_id.clone());
+                                    load_gen += 1;
+                                    model_loading.set(true);
+                                    ready.set(false);
+                                    let preview_req =
+                                        dictation::preview_request_for_model(&prefs, &fallback_id);
+                                    spawn_model_load(load_gen, fallback_id.clone(), preview_req);
+                                    let fallback_label =
+                                        dictation::model_name(&fallback_id).to_owned();
+                                    status.set(UiText::new(move |s| {
+                                        s.uninstall_switching(
+                                            &model_label,
+                                            &freed_size,
+                                            &fallback_label,
+                                        )
+                                    }));
+                                    update_menu(s.switching_model(), false, &recovery);
+                                }
+                                dictation::PostUninstallAction::EnterNoModelState => {
+                                    selected_model.set(String::new());
+                                    ready.set(false);
+                                    live_preview.set(false);
+                                    model_loading.set(false);
+                                    status.set(UiText::new(move |s| {
+                                        s.uninstall_no_model_left(&model_label, &freed_size)
+                                    }));
+                                    update_menu(s.model_missing(), false, &recovery);
+                                }
+                            }
                         }
-                        model_status_sig.set(compute_model_statuses());
                     }
                 }
                 Message::Key(Key::Purge) => {
@@ -1929,12 +2176,15 @@ fn surface() -> impl IntoElement {
     });
     let catalog = models::Panel {
         availability: model_status_sig,
+        disk_bytes: model_disk_bytes_sig,
         selected: selected_model,
         ready,
         loading: model_loading,
         active,
         transfer: download_state,
         failures,
+        confirm_uninstall,
+        uninstalling,
     };
     let make_dictation_view = move || {
         use settings::*;
