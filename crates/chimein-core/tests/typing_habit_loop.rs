@@ -19,9 +19,11 @@ fn run_child_proof() {
     let dict_path = dir.join("dictionary.json");
     let learn_path = dir.join("edit_suggestions.json");
 
-    // Forward path: dictation edit becomes a suggestion, then one accept.
+    // Forward path: two post-dictation edits promote a suggestion, then one accept.
     let mut dict = PersonalDictionary::default();
     let mut learn = EditLearningStore::default();
+    assert!(learn.observe("科瑟", "Cursor", &dict));
+    assert!(learn.pending.is_empty());
     assert!(learn.observe("科瑟", "Cursor", &dict));
     learn
         .accept_suggestion("科瑟", "Cursor", &mut dict)
@@ -156,6 +158,19 @@ fn negative_habit_guards_in_isolated_data_dir() {
         assert_eq!(habits.habits[0].count, 1);
         assert!(!dir.join("edit_suggestions.json").exists());
         assert!(!dir.join("dictionary.json").exists());
+
+        // Single-char CJK and high-frequency everyday homophones must never count or queue.
+        for (displaced, spelling) in [("是", "事"), ("时间", "事件"), ("已经", "意境")] {
+            for _ in 0..HABIT_THRESHOLD {
+                assert!(!record_inline_commit(&InlineCommit {
+                    spelling: spelling.into(),
+                    displaced: displaced.into(),
+                    secure: false,
+                })
+                .unwrap());
+            }
+        }
+        assert!(!dir.join("edit_suggestions.json").exists());
 
         let mut learn = EditLearningStore::default();
         let dict = PersonalDictionary::default();
