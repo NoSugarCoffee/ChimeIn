@@ -166,7 +166,7 @@ impl Panel {
         self.preserve_legacy_kind
             .set(existing.kind == ProviderKind::LocalOllama);
         self.preset.set(detected);
-        self.kind.set(existing.kind);
+        self.kind.set(existing.kind.editable_cloud_kind());
         self.name.set(existing.name);
         self.base_url.set(existing.base_url);
         self.model.set(existing.model);
@@ -310,7 +310,7 @@ impl Panel {
             move || Some(kind_id(self.kind.get()).into()),
             move |id| {
                 let next = parse_kind(id);
-                if self.kind.get_untracked() != next {
+                if self.kind.get_untracked() != next || self.preserve_legacy_kind.get_untracked() {
                     self.api_key.set(String::new());
                     self.preserve_legacy_kind.set(false);
                 }
@@ -652,7 +652,7 @@ mod tests {
     #[test]
     fn unchanged_legacy_ollama_save_keeps_local_ollama_kind() {
         assert_eq!(
-            saved_kind(true, ProviderKind::LocalOllama),
+            saved_kind(true, ProviderKind::LocalOllama.editable_cloud_kind()),
             ProviderKind::LocalOllama
         );
         assert_eq!(
