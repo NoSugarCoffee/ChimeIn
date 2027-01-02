@@ -4,7 +4,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../../../.." && pwd)"
 APP_BIN="$REPO_ROOT/apps/macos/out/ChimeIn.app/Contents/MacOS/chimein"
-INLINE_BIN="$REPO_ROOT/apps/macos/out/ChimeIn.app/Contents/Resources/ChimeIn Inline.app/Contents/MacOS/ChimeInInline"
+INLINE_BIN="$REPO_ROOT/apps/macos/out/ChimeIn.app/Contents/MacOS/ChimeInIME"
 CUA_BIN="${CUA_DRIVER_BIN:-/Applications/CuaDriver.app/Contents/MacOS/cua-driver}"
 
 usage() {

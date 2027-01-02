@@ -5,7 +5,7 @@ Dictation lets a user capture Chinese-English mixed speech locally on Apple Sili
 ## Sub-features
 
 - `dictation-sample-wave` runs the bundled mixed Chinese-English sample through Qwen3-ASR 0.6B and renders the 7-bar floating Wave HUD capsule.
-- `dictation-sample-live` uses Live Preview (in-place incremental streaming on Qwen3-ASR 0.6B, on by default for a clean profile with `qwen_live_preview: true`, remaining off when `preferences.json` omits `qwen_live_preview`, or native streaming on Nemotron 3.5 Streaming 0.6B) and renders live streaming captions in the floating `ChimeIn HUD` capsule or throttled inline `setMarkedText` when `ChimeIn Inline` is active.
+- `dictation-sample-live` uses Live Preview (in-place incremental streaming on Qwen3-ASR 0.6B, on by default for a clean profile with `qwen_live_preview: true`, remaining off when `preferences.json` omits `qwen_live_preview`, or native streaming on Nemotron 3.5 Streaming 0.6B) and renders live streaming captions in the floating `ChimeIn HUD` capsule or throttled inline `setMarkedText` when `ChimeIn` is active.
 - `dictation-cross-app` inserts once in the original editor or copies once with confirmed non-text focus. Failed and uncertain deliveries retain a draft.
 - `dictation-recovery-slot` populates the 60-second Sample transcript or Most Recent Result slot with `Copy` and `Dismiss` actions while leaving next dictation unblocked.
 - `dictation-model-switch` switches between Qwen3-ASR 0.6B (Batch) and Nemotron 3.5 Streaming from the `Speech model` menu when both are installed. The final item `Compare and Download Models…` opens Models without switching or downloading.

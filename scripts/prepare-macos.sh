@@ -42,19 +42,17 @@ archive="ChimeIn-$tag-macos-arm64-adhoc.zip"
 ditto -c -k --keepParent apps/macos/out/ChimeIn.app "$work/$archive"
 ditto -x -k "$work/$archive" "$work/unpacked"
 app="$work/unpacked/ChimeIn.app"
-helper="$app/Contents/Resources/ChimeIn Inline.app"
 release bundle "$app"
 verify_vad "$app/Contents/Resources/silero.gguf"
 cmp apps/macos/out/ChimeIn.app/Contents/Resources/Notices.txt "$app/Contents/Resources/Notices.txt"
 python3 scripts/bundle-notices.py aarch64-apple-darwin "$app/Contents/Resources/Notices.txt" --check
-for item in "$helper" "$app"/Contents/Frameworks/*.dylib "$app"; do
+test ! -e "$app/Contents/Resources/ChimeIn Inline.app"
+for item in "$app"/Contents/Frameworks/*.dylib "$app"; do
   [[ -e "$item" ]] || continue
   codesign --verify --strict --deep "$item"
   codesign -dv --verbose=4 "$item" 2>&1 | grep -Fx 'Signature=adhoc'
 done
-for bundle in "$app" "$helper"; do
-  executable=$(plutil -extract CFBundleExecutable raw "$bundle/Contents/Info.plist")
-  binary="$bundle/Contents/MacOS/$executable"
+for binary in "$app/Contents/MacOS/chimein" "$app/Contents/MacOS/ChimeInIME"; do
   lipo "$binary" -verify_arch arm64
   commands=$(otool -l "$binary")
   if grep -E '^[[:space:]]*path /Users/' <<< "$commands"; then
@@ -62,6 +60,7 @@ for bundle in "$app" "$helper"; do
     exit 1
   fi
 done
+"$app/Contents/MacOS/ChimeInIME" --verify-server | grep -Fx "ChimeIn IMKServer initialized; ChimeInInputController loaded"
 check_source
 printf '%s\n' "$notes" > "$work/ReleaseNotes.md"
 (cd "$work" && shasum -a 256 "$archive" ReleaseNotes.md > SHA256SUMS && shasum -a 256 -c SHA256SUMS)

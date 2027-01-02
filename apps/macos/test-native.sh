@@ -14,5 +14,5 @@ DYLD_LIBRARY_PATH="$RIME_LIB_DIR${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}" \
 DYLD_LIBRARY_PATH="$RIME_LIB_DIR${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}" \
   cargo test --locked --release --test native
 DYLD_LIBRARY_PATH="$RIME_LIB_DIR${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}" \
-  cargo test --locked --release --bin ChimeInInline
-cargo build --locked --release --bin ChimeInInline
+  cargo test --locked --release --bin ChimeInIME
+cargo build --locked --release --bin ChimeInIME

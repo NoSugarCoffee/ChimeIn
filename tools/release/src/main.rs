@@ -6,8 +6,7 @@ use toml_edit::{value, DocumentMut, Table};
 const MANIFEST: &str = "apps/macos/Cargo.toml";
 const LOCK: &str = "apps/macos/Cargo.lock";
 const LOG: &str = "CHANGELOG.md";
-const APP: &str = "com.chimein.macos";
-const INLINE: &str = "com.chimein.inputmethod.Inline";
+const APP: &str = "com.chimein.inputmethod.chimein";
 
 #[derive(Debug, PartialEq)]
 struct Release {
@@ -210,10 +209,7 @@ fn run(root: &Path, args: &[String]) -> Result<()> {
         app.get("version").and_then(|item| item.as_str()) == Some(&release.version.to_string()),
         "stale {LOCK}"
     );
-    let plists = [
-        (root.join("apps/macos/Info.plist"), APP),
-        (root.join("apps/macos/InlineInfo.plist"), INLINE),
-    ];
+    let plists = [(root.join("apps/macos/Info.plist"), APP)];
     for (path, id) in &plists {
         release.check_plist(path, id)?;
     }
@@ -230,10 +226,8 @@ fn run(root: &Path, args: &[String]) -> Result<()> {
         [cmd, path] if cmd == "bundle" => {
             let contents = Path::new(path).join("Contents");
             release.check_plist(&contents.join("Info.plist"), APP)?;
-            release.check_plist(
-                &contents.join("Resources/ChimeIn Inline.app/Contents/Info.plist"),
-                INLINE,
-            )?;
+            let ime = contents.join("MacOS/ChimeInIME");
+            ensure!(ime.is_file(), "missing {}", ime.display());
         }
         [cmd, tag, sha] if cmd == "notes" => {
             check_sha(sha)?;

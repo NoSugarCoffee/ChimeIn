@@ -4,7 +4,6 @@ use tempfile::TempDir;
 const MANIFEST: &str = "apps/macos/Cargo.toml";
 const LOCK: &str = "apps/macos/Cargo.lock";
 const APP: &str = "apps/macos/Info.plist";
-const HELPER: &str = "apps/macos/InlineInfo.plist";
 const LOG: &str = "CHANGELOG.md";
 
 fn fixture() -> TempDir {
@@ -38,22 +37,15 @@ fn fixture() -> TempDir {
     fs::create_dir_all(root.join("apps/macos")).unwrap();
     fs::write(root.join(MANIFEST), "[package]\nname = \"chimein-macos\"\nversion = \"1.0.0\"\n[package.metadata.chimein]\nbuild = 7\nthrough = \"1111111111111111111111111111111111111111\"\n").unwrap();
     fs::write(root.join(LOCK), "[[package]]\nname = \"unrelated\"\nversion = \"1.0.0\"\n[[package]]\nname = \"chimein-macos\"\nversion = \"1.0.0\"\n").unwrap();
-    for (path, id) in [
-        (APP, "com.chimein.macos"),
-        (HELPER, "com.chimein.inputmethod.Inline"),
-    ] {
-        fs::write(
-            root.join(path),
-            format!(
-                r#"<plist version="1.0"><dict>
-<key>CFBundleIdentifier</key><string>{id}</string>
+    fs::write(
+        root.join(APP),
+        r#"<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>com.chimein.inputmethod.chimein</string>
 <key>CFBundleShortVersionString</key><string>1.0.0</string>
 <key>CFBundleVersion</key><string>7</string>
-</dict></plist>"#
-            ),
-        )
-        .unwrap();
-    }
+</dict></plist>"#,
+    )
+    .unwrap();
     fs::write(
         root.join(LOG),
         "# Test\n\n## Unreleased\n\n- Fix\n\n## 1.0.0\n\n- Initial\n",
@@ -110,8 +102,8 @@ fn reject_drift_before_editing() {
     for (file, old, new) in [
         (LOCK, "1.0.0", "1.0.1"),
         (APP, "1.0.0", "1.0.1"),
-        (HELPER, ">7<", ">8<"),
-        (HELPER, "Inline", "Wrong"),
+        (APP, ">7<", ">8<"),
+        (APP, "com.chimein.inputmethod.chimein", "com.example.wrong"),
         (MANIFEST, "build = 7", "build = 0"),
         (LOG, "## 1.0.0", "## 1.0.1"),
     ] {
@@ -186,8 +178,6 @@ fn validate_proposed_tag_and_commit_without_credentials_or_tags() {
     run(root, &["notes", tag, &"0".repeat(40)], false);
     run(root, &["notes", tag, "HEAD"], false);
     replace(&root.join(MANIFEST), "build = 8", "build = 7");
-    for path in [APP, HELPER] {
-        replace(&root.join(path), ">8<", ">7<");
-    }
+    replace(&root.join(APP), ">8<", ">7<");
     run(root, &["check", sha], false);
 }

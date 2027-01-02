@@ -51,21 +51,9 @@ pub struct OpenedTypingEngine {
     pub fallback: Option<DictionaryMessage>,
 }
 
-/// Resolves bundled Rime data for the settings app, including the nested IMK helper.
+/// Resolves bundled Rime data from the Input Method app Resources directory.
 pub fn resolve_shared_data_dir_for_app(bundle_resources_dir: Option<&Path>) -> Result<PathBuf> {
-    if let Ok(dir) = resolve_shared_data_dir(bundle_resources_dir) {
-        return Ok(dir);
-    }
-    if let Some(resources) = bundle_resources_dir {
-        let nested = resources
-            .join("ChimeIn Inline.app")
-            .join("Contents")
-            .join("Resources");
-        if let Ok(dir) = resolve_shared_data_dir(Some(&nested)) {
-            return Ok(dir);
-        }
-    }
-    resolve_shared_data_dir(None)
+    resolve_shared_data_dir(bundle_resources_dir)
 }
 
 /// Generation stamp used by `ChimeIn Inline` to detect import or restore changes.
