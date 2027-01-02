@@ -178,7 +178,6 @@ fn web(field: &AXUIElement) -> bool {
 struct Identity {
     source: String,
     role: String,
-    title: Option<String>,
     document: Option<String>,
     identifier: Option<String>,
 }
@@ -194,7 +193,6 @@ impl Identity {
         Some(Self {
             source: source()?,
             role,
-            title: string(w, "AXTitle").ok()?,
             document: string(w, "AXDocument").ok()?,
             identifier: string(f, "AXIdentifier").ok()?,
         })
@@ -259,42 +257,45 @@ impl Focus {
     }
 
     pub fn non_text(&self) -> Option<Surface> {
-        let role = match &self.field {
-            None => None,
-            Some(field) => {
-                let role = string(field, "AXRole").ok()??;
-                if !ordinary_role(&role)
-                    || protected(field) != Ok(false)
-                    || flag(field, "AXFocused").ok()? == Some(false)
-                    || flag(field, "AXEditable").ok()? == Some(true)
-                    || writable(field, "AXSelectedText").ok()?
-                    || writable(field, "AXValue").ok()?
-                    || attr(field, "AXNumberOfCharacters").ok()?.is_some()
-                    || selection(field).ok()?.is_some()
-                    || attr(field, "AXSelectedText").ok()?.is_some()
-                    || attr(field, "AXMarkedTextRange").ok()?.is_some()
-                    || attr(field, "AXTextInputMarkedRange").ok()?.is_some()
-                {
-                    return None;
-                }
-                Some(role)
+        let facts = self.facts().ok()?;
+        if classify_focus(&facts) != FocusKind::Clipboard {
+            return None;
+        }
+        if let Some(field) = &self.field {
+            if flag(field, "AXFocused").ok()? == Some(false) {
+                return None;
             }
-        };
-        let (title, document) = match &self.window {
-            Some(w)
-                if protected(w) == Ok(false)
-                    && string(w, "AXRole").ok()?.as_deref() == Some("AXWindow") =>
-            {
-                (string(w, "AXTitle").ok()?, string(w, "AXDocument").ok()?)
-            }
+        }
+        let document = match &self.window {
+            Some(w) if protected(w) == Ok(false) => string(w, "AXDocument").ok()?,
             Some(_) => return None,
-            None => (None, None),
+            None => None,
         };
         Some(Surface {
             source: source()?,
-            role,
-            title,
+            role: facts.role,
             document,
+        })
+    }
+
+    fn facts(&self) -> Result<FocusFacts> {
+        let Some(field) = &self.field else {
+            return Ok(FocusFacts {
+                role: None,
+                subrole: None,
+                editable: None,
+                selected_writable: false,
+                value_writable: false,
+                protected: false,
+            });
+        };
+        Ok(FocusFacts {
+            role: Some(string(field, "AXRole")?.ok_or(())?),
+            subrole: string(field, "AXSubrole")?,
+            editable: flag(field, "AXEditable")?,
+            selected_writable: writable(field, "AXSelectedText")?,
+            value_writable: writable(field, "AXValue")?,
+            protected: protected(field)?,
         })
     }
 
@@ -302,7 +303,9 @@ impl Focus {
         let Some(current) = front().and_then(Self::capture) else {
             return false;
         };
-        current == *self
+        current.process.processIdentifier() == self.process.processIdentifier()
+            && same_optional_element(current.window.as_deref(), self.window.as_deref())
+            && same_optional_element(current.field.as_deref(), self.field.as_deref())
             && current.non_text().as_ref() == Some(surface)
             && front().as_ref() == Some(&self.process)
             && trusted()
@@ -310,27 +313,66 @@ impl Focus {
     }
 }
 
-fn ordinary_role(role: &str) -> bool {
+fn same_optional_element(left: Option<&AXUIElement>, right: Option<&AXUIElement>) -> bool {
+    match (left, right) {
+        (None, None) => true,
+        (Some(left), Some(right)) => same_element(left, right),
+        _ => false,
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct FocusFacts {
+    pub role: Option<String>,
+    pub subrole: Option<String>,
+    pub editable: Option<bool>,
+    pub selected_writable: bool,
+    pub value_writable: bool,
+    pub protected: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum FocusKind {
+    Clipboard,
+    Editor,
+    Protected,
+}
+
+fn text_role(role: &str) -> bool {
     matches!(
         role,
-        "AXButton"
-            | "AXStaticText"
-            | "AXImage"
-            | "AXList"
-            | "AXOutline"
-            | "AXTable"
-            | "AXBrowser"
-            | "AXScrollArea"
-            | "AXWindow"
-            | "AXDesktop"
+        "AXTextField" | "AXTextArea" | "AXComboBox" | "AXSearchField"
     )
+}
+
+/// Clipboard is allowed only when Accessibility shows there is no editor.
+/// Standard text roles stay editors even when a host reports them as not
+/// writable, so a failed insertion cannot become a clipboard write. Read-only
+/// character counts and Chromium's settable flags on groups and buttons are
+/// not editor evidence.
+pub(crate) fn classify_focus(facts: &FocusFacts) -> FocusKind {
+    if facts.protected
+        || facts.role.as_deref() == Some("AXSecureTextField")
+        || facts.subrole.as_deref() == Some("AXSecureTextField")
+    {
+        return FocusKind::Protected;
+    }
+    let Some(role) = facts.role.as_deref() else {
+        return FocusKind::Clipboard;
+    };
+    if facts.editable == Some(true) || text_role(role) {
+        return FocusKind::Editor;
+    }
+    if role == "AXWebArea" && (facts.selected_writable || facts.value_writable) {
+        return FocusKind::Editor;
+    }
+    FocusKind::Clipboard
 }
 
 #[derive(PartialEq, Eq)]
 pub struct Surface {
     source: String,
     role: Option<String>,
-    title: Option<String>,
     document: Option<String>,
 }
 
@@ -617,22 +659,116 @@ mod tests {
         }
     }
 
-    #[test]
-    fn only_recognized_non_text_roles_can_be_clipboard_destinations() {
-        for role in ["AXDesktop", "AXButton", "AXStaticText", "AXList"] {
-            assert!(ordinary_role(role));
+    fn facts(
+        role: Option<&str>,
+        subrole: Option<&str>,
+        editable: Option<bool>,
+        selected_writable: bool,
+        value_writable: bool,
+        protected: bool,
+    ) -> FocusFacts {
+        FocusFacts {
+            role: role.map(str::to_owned),
+            subrole: subrole.map(str::to_owned),
+            editable,
+            selected_writable,
+            value_writable,
+            protected,
         }
+    }
+
+    #[test]
+    fn desktop_web_area_and_readonly_text_are_clipboard_destinations() {
+        // Live Finder desktop focuses AXGroup under AXScrollArea, and Chrome
+        // plus Feishu focus a read-only AXWebArea that still exposes a
+        // character count and collapsed selection.
         for role in [
-            "AXSecureTextField",
-            "AXTextField",
-            "AXTextArea",
-            "AXComboBox",
             "AXGroup",
             "AXWebArea",
-            "AXUnknown",
-            "",
+            "AXStaticText",
+            "AXHeading",
+            "AXButton",
+            "AXLink",
+            "AXCell",
+            "AXRow",
+            "AXWindow",
+            "AXScrollArea",
         ] {
-            assert!(!ordinary_role(role));
+            assert_eq!(
+                classify_focus(&facts(Some(role), None, None, false, false, false)),
+                FocusKind::Clipboard,
+                "{role} with no writable editor must copy"
+            );
         }
+        assert_eq!(
+            classify_focus(&facts(None, None, None, false, false, false)),
+            FocusKind::Clipboard
+        );
+        assert_eq!(
+            classify_focus(&facts(Some("AXButton"), None, None, true, true, false)),
+            FocusKind::Clipboard,
+            "Chromium reports settable text on toolbar buttons"
+        );
+        assert_eq!(
+            classify_focus(&facts(Some("AXGroup"), None, None, true, true, false)),
+            FocusKind::Clipboard,
+            "Chromium and Electron report settable text on layout groups"
+        );
+    }
+
+    #[test]
+    fn writable_editors_and_secure_fields_are_never_clipboard_destinations() {
+        for role in ["AXTextField", "AXTextArea", "AXComboBox"] {
+            assert_eq!(
+                classify_focus(&facts(Some(role), None, None, true, true, false)),
+                FocusKind::Editor,
+                "{role} writable editor"
+            );
+        }
+        assert_eq!(
+            classify_focus(&facts(Some("AXTextArea"), None, None, false, true, false)),
+            FocusKind::Editor,
+            "terminal views can expose a writable value without selected-text writes"
+        );
+        assert_eq!(
+            classify_focus(&facts(Some("AXTextArea"), None, None, false, false, false)),
+            FocusKind::Editor,
+            "a text role stays an editor even when the host reports it as not writable"
+        );
+        assert_eq!(
+            classify_focus(&facts(
+                Some("AXSearchField"),
+                None,
+                None,
+                false,
+                false,
+                false
+            )),
+            FocusKind::Editor
+        );
+        assert_eq!(
+            classify_focus(&facts(Some("AXGroup"), None, Some(true), true, true, false)),
+            FocusKind::Editor,
+            "contenteditable hosts that advertise AXEditable stay editors"
+        );
+        assert_eq!(
+            classify_focus(&facts(Some("AXWebArea"), None, None, true, false, false)),
+            FocusKind::Editor
+        );
+        assert_eq!(
+            classify_focus(&facts(
+                Some("AXTextField"),
+                Some("AXSecureTextField"),
+                None,
+                true,
+                true,
+                false
+            )),
+            FocusKind::Protected
+        );
+        assert_eq!(
+            classify_focus(&facts(Some("AXTextArea"), None, None, true, true, true)),
+            FocusKind::Protected
+        );
     }
 }
