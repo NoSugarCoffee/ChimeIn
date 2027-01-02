@@ -3,13 +3,13 @@ U001,window-close-hide-reopen,M114,Ready,Click the red close control on Settings
 U002,window-navigation,M88,Ready,Open Permissions & Privacy then press the left Voice Input button,Voice Input selected with title alone and Start under Test & Cross-App beside Try dictation
 U003,window-navigation,M88,Ready,Press Smart Organization on the left rail,"Show Text Engine with Add Text Model link, Formatting & Translation toggles and unboxed privacy footnote"
 U004,dict-empty-state,M117,Ready,Press Dictionary on the left rail,"Show Personal terms, Add Term and UTF-8 guidance"
-U005,models-catalog-display,M55,Ready,Press Models on the left rail,"Speech Models On this Mac and Available to download list all five curated models with Quality Speed Size metrics, Qwen 0.6B 850 MB Apache-2.0 with Live Preview badge, Qwen 1.7B 2.19 GB Apache-2.0, SenseVoice Small 253 MB FunASR License v1.1, Parakeet TDT 0.6B v2 730 MB CC-BY-4.0, Nemotron 3.5 751 MB OpenMDW-1.1 with Live Preview badge, plus Text Models BYOK Ollama and Add Connection"
+U005,models-catalog-display,M55,Ready,Press Models on the left rail,"Speech Models On this Mac and Available to download list all five curated models with Quality Speed Size metrics, Qwen 0.6B 850 MB Apache-2.0 with Live Preview badge, Qwen 1.7B 2.19 GB Apache-2.0, SenseVoice Small 253 MB FunASR License v1.1, Parakeet TDT 0.6B v2 730 MB CC-BY-4.0, Nemotron 3.5 751 MB OpenMDW-1.1 with Live Preview badge, plus Text Models Cloud BYOK and Add Connection"
 U006,window-navigation,M88,Ready,Press Permissions & Privacy on the left rail,"System permissions with Recheck Permissions, Audio stays on this Mac, Cloud text authorization overview and Revoke All Cloud Authorizations appear, with no Temporary content group or Clear Drafts button"
 U007,privacy-audio-local-banner,M88,Ready,From each other page use the Permissions & Privacy rail button,Permissions & Privacy becomes selected with microphone and Accessibility rows and no duplicate footer link
 U008,dictation-model-switch,M88,Ready,With Qwen active choose Nemotron from Speech model,"Wait for new Nemotron loaded line and Ready, verify selected_model_id and Live remains off"
 U009,dictation-model-switch,M88,Ready,"Choose Nemotron from Speech model, wait for Ready, then choose Qwen","New Qwen load, Qwen ID on disk, Live Preview on, and live_preview false"
 U010,dictation-model-switch,M109,Batch,With only Qwen installed verify Nemotron is absent from Speech model then choose Compare and Download Models…,"Models opens, missing status, Qwen still selected and zero downloads"
-U011,window-navigation,M88,Ready,Click Add Text Model or Switch Model in Smart Organization without using rail,Models becomes selected with Speech Models and Text Models BYOK Ollama
+U011,window-navigation,M88,Ready,Click Add Text Model or Switch Model in Smart Organization without using rail,Models becomes selected with Speech Models and Text Models Cloud BYOK
 U012,dictation-sample-live,M57,Ready,Confirm Live Preview is on by default on Qwen3-ASR 0.6B then Play Sample after Ready,"On, Qwen3-ASR 0.6B stays active with persisted qwen_live_preview true and live_preview false and at least one real partial before final"
 U013,dictation-sample-live,M57,Ready,Select Nemotron via Models then enable Live Preview in Dictation,On persists and no second load for the same engine
 U014,dictation-sample-live,M109,BatchOnly,With only a batch-only model installed turn on Live Preview,"Models opens with download prompt, no transfer or preference change"
@@ -132,7 +132,7 @@ U130,writing-toggles,M116,Writing,Enable Translate on request then turn it off,O
 U131,writing-translate-target,M116,Writing,Choose Simplified Chinese from Target language,Simplified Chinese in menu and writing.translation_target
 U132,writing-translate-target,M116,Writing,Choose Japanese from Target language,Japanese in menu and writing.translation_target
 U133,writing-translate-target,M116,Writing,Choose English from Target language,English restored in menu and JSON after relaunch
-U134,writing-add-connection,M118,Writing,Click Add Connection in Models,"Native window has Name, Provider, Base URL, Model, masked API Key, Save and Cancel"
+U134,writing-add-connection,M118,Writing,Click Add Connection in Models,"Inline NSH editor has OpenRouter preset selected, OpenAI/DeepSeek/Gemini/Custom presets, Name, Protocol, Base URL, Model ID with recommended chips, masked API Key, Save and Cancel (no Ollama)"
 U135,writing-select-test-delete,M118,Local,Choose Stop Using from Manage… on the first row,"Use shown, null active_connection_id"
 U136,writing-select-test-delete,M118,Local,Deselect A then choose Use from Manage…,"Active checkmark shown, active_connection_id equals A"
 U137,writing-select-test-delete,M118,Remote,With A authorized add B then choose Use from Manage… on B,"B active, previous grants and binding cleared, no text sent"
@@ -150,17 +150,17 @@ U148,writing-add-connection,M118,Writing,In Add replace Base URL with fixture lo
 U149,writing-add-connection,M118,Writing,In Add set Model to cedar-2 then Save,"Matching model on row, in JSON and Edit"
 U150,writing-add-connection,M118,Writing,Select OpenAI-Compatible and save fixture A,open_ai_compatible persisted with no requests
 U151,writing-add-connection,M118,Writing,Select Anthropic Claude and save fixture A,anthropic persisted with no requests
-U152,writing-add-connection,M118,Writing,Select Local Ollama and save local fixture values,local_ollama persisted and Loopback shown
+U152,writing-add-connection,M118,Writing,"Switch presets between OpenRouter OpenAI DeepSeek Gemini and Custom, then reselect OpenRouter and click its recommended model chips","Name, Base URL, Model ID and Key placeholder update immediately with no Ollama option"
 U153,writing-add-connection,M118,Guest,Fill A with synthetic key in secure field and Save,"Masked, account exists in guest Keychain, no key field or value in JSON or logs"
 U154,writing-add-connection,M118,Guest,"Test keyed A, edit it leaving Key blank, Save and Test again",Stub reports key_present and no key change for the single A account
 U155,writing-add-connection,M118,Guest,"Test keyed A, change to second synthetic key via Edit then Save and Test again","Stub reports key_present and key_changed, one account for A"
 U156,writing-add-connection,M118,Writing,Start the local stub then save the first local fixture connection,"One selected profile, five public fields, no consent or key, zero requests"
-U157,writing-add-connection,M118,Writing,"Explicitly choose Local Ollama and loopback address, save and inspect Smart Organization","Local model Offline shown without redundant cloud consent switches, no remote egress"
+U157,writing-add-connection,M118,Writing,"Type, Cmd+A, Cmd+V, Backspace, and Tab across Connection name, Base URL, Model ID, and masked API Key in the inline editor","All four inputs accept live keyboard typing, clipboard paste, select-all, deletion, and focus traversal without overwrite"
 U158,writing-add-connection,M118,Writing,"Try blank name, blank model and malformed URL separately on Save","Validation error each time, no new row or orphan account"
-U159,writing-add-connection,M118,Writing,Choose Local Ollama with https://invalid.example then Save,Rejected as non-loopback with no row
-U160,writing-add-connection,M118,Fault,"Reject guest Keychain writes, submit a valid keyed profile then click OK","Save Failed and Cannot save to Keychain, no profile added"
-U161,privacy-consent-grant-revoke,M118,Remote,Enable organizer then change authorized A provider to Anthropic via Edit and Save,"All three grants and binding gone, next dictation sends nothing"
-U162,privacy-consent-grant-revoke,M118,Remote,Enable organizer then change only base URL path from /v1 to /v2 on authorized A and Save,"All grants and binding gone, no inference until reauthorized"
+U159,writing-add-connection,M118,Writing,"Load legacy connections.json containing local_ollama, inspect Models and Edit, then Save unchanged","App loads cleanly without crash, legacy row remains visible and manageable, editor exposes only cloud protocols, and saving unchanged keeps kind local_ollama"
+U160,writing-add-connection,M118,Fault,"Reject guest Keychain writes and submit a valid keyed profile","Inline Keychain error shown without closing editor or adding profile"
+U161,privacy-consent-grant-revoke,M118,Remote,"Enable organizer then change authorized A provider to Anthropic via Edit, enter a replacement key and Save","All three grants and binding gone, next dictation sends nothing"
+U162,privacy-consent-grant-revoke,M118,Remote,"Enable organizer then change only base URL path from /v1 to /v2 on authorized A, enter a replacement key and Save","All grants and binding gone, no inference until reauthorized"
 U163,privacy-consent-grant-revoke,M118,Remote,Enable organizer then change only model to cedar-2 via Edit and Save,No inherited grants or request after restart
 U164,privacy-consent-grant-revoke,M118,Remote,"Rename authorized A without changing endpoint, provider or model","Same ID and fingerprint, prior authorization unchanged"
 U165,writing-add-connection,M118,Writing,Fill Add with local fixture values then Cancel,"No card, account or file change"
@@ -193,15 +193,15 @@ U191,models-acquisition,M84,Ready,Inspect both cards with shared cache only,"Rem
 U192,models-acquisition,M85,Managed,Click Remove on active model and relaunch,"No false Ready without valid bytes, shared files untouched"
 U193,models-acquisition,M85,Managed,During a sample inspect Remove on managed cards,"Remove disabled, no files removed"
 U194,privacy-consent-fail-closed,M118,Ready,In Smart Organization inspect Smart Organization runtime status without a connection,"No authorization, no bound ID or fingerprint, Local rules only shown with no cloud switch"
-U195,privacy-consent-fail-closed,M118,Local,In Smart Organization inspect Smart Organization runtime status with loopback Ollama,"Local model Offline shown without cloud switch, all cloud flags remain false"
+U195,privacy-consent-fail-closed,M118,Local,In Smart Organization inspect Smart Organization runtime status with loopback test endpoint,"Local loopback Offline shown without cloud switch, all cloud flags remain false"
 U196,privacy-consent-grant-revoke,M118,Remote,Revoke All Cloud Authorizations then turn on Cloud consent Smart Organization,"Only allow_organize true, exact A ID and fingerprint, switch value 1"
 U197,privacy-consent-grant-revoke,M118,Remote,With all three on turn off Cloud consent Smart Organization,"Only this flag turns off after restart, two others stay authorized"
-U198,privacy-consent-fail-closed,M118,Ready,In Smart Organization inspect English Proofreading runtime status without a connection,"No authorization, no bound ID or fingerprint, Requires a text model with inline Configure link"
-U199,privacy-consent-fail-closed,M118,Local,In Smart Organization inspect English Proofreading runtime status with loopback Ollama,"Local model Offline shown without cloud switch, all cloud flags remain false"
+U198,privacy-consent-fail-closed,M118,Ready,In Smart Organization inspect English Proofreading runtime status without a connection,"No authorization, no bound ID or fingerprint, Requires a cloud text model with inline Configure link"
+U199,privacy-consent-fail-closed,M118,Local,In Smart Organization inspect English Proofreading runtime status with loopback test endpoint,"Local loopback Offline shown without cloud switch, all cloud flags remain false"
 U200,privacy-consent-grant-revoke,M118,Remote,Revoke All Cloud Authorizations then turn on Cloud consent English Proofreading,"Only allow_proofread_en true, exact A ID and fingerprint, switch value 1"
 U201,privacy-consent-grant-revoke,M118,Remote,With all three on turn off Cloud consent English Proofreading,"Only this flag turns off after restart, two others stay authorized"
-U202,privacy-consent-fail-closed,M118,Ready,In Smart Organization inspect Translate on request runtime status without a connection,"No authorization, no bound ID or fingerprint, Requires a text model with inline Configure link"
-U203,privacy-consent-fail-closed,M118,Local,In Smart Organization inspect Translate on request runtime status with loopback Ollama,"Local model Offline shown without cloud switch, all cloud flags remain false"
+U202,privacy-consent-fail-closed,M118,Ready,In Smart Organization inspect Translate on request runtime status without a connection,"No authorization, no bound ID or fingerprint, Requires a cloud text model with inline Configure link"
+U203,privacy-consent-fail-closed,M118,Local,In Smart Organization inspect Translate on request runtime status with loopback test endpoint,"Local loopback Offline shown without cloud switch, all cloud flags remain false"
 U204,privacy-consent-grant-revoke,M118,Remote,Revoke All Cloud Authorizations then turn on Cloud consent Translate on request,"Only allow_translate true, exact A ID and fingerprint, switch value 1"
 U205,privacy-consent-grant-revoke,M118,Remote,With all three on turn off Cloud consent Translate on request,"Only this flag turns off after restart, two others stay authorized"
 U206,privacy-consent-grant-revoke,M118,Remote,Click Revoke All Cloud Authorizations with three active grants then relaunch,"All flags false, binding null, no new request on dictation"
@@ -312,7 +312,7 @@ R051,window-cross-app-and-inline,M78,Inline,Change active input client during ma
 R052,window-cross-app-and-inline,M78,Inline,Press Esc on active marked range,"Own mark cancelled, Esc consumed and neighbors intact"
 R053,window-cross-app-and-inline,M78,Inline,Type X over active composition then repeat committing input source,"Lease invalidated, X handled by editor, no delayed replacement"
 R054,window-cross-app-and-inline,M78,Inline,Disconnect ChimeInIME mid-composition then repeat with mismatched peer fixture,No duplicate or cross-process delivery and no stale lease accepted
-R055,writing-toggles,M115,Remote,"Inspect Smart Organization Text Engine and inline feature sub-rows with no model, local Ollama, unauthorized cloud and granted cloud fixtures, then revoke","Local rules only, Local model Offline, Cloud BYOK URL and per-feature consent hints match enabled tools"
+R055,writing-toggles,M115,Remote,"Inspect Smart Organization Text Engine and inline feature sub-rows with no model, loopback stub, unauthorized cloud and granted cloud fixtures, then revoke","Local rules only, Local loopback Offline, Cloud BYOK URL and per-feature consent hints match enabled tools"
 R056,writing-toggles,M115,Voice,Disable all writing and clear dictionary then dictate the reference,"Output exactly equals raw transcript, no request"
 R057,writing-local-fallback,M115,Voice,"Enable Smart Organization with no connection and dictate correction, list, names and negation fixtures","Corrected time and numbered tasks, names remain prose, negation retained, no network"
 R058,writing-toggles,M115,Remote,Authorize only proofreading and dictate the English fixture,"Only English corrected, names and numbers unchanged, original recoverable"
@@ -349,7 +349,7 @@ N031,dictation-sample-wave,M91,Remote,Enable all tools and authorize A. Use Play
 N032,models-acquisition,M84,Managed,Inspect managed row then Redownload and inspect Remove during transfer,"Installed · Managed locally before transfer, Cancel replaces Redownload, Remove disabled until settled"
 N033,dictation-sample-wave,M54,Fault,Play a guest sample from a disposable test bundle missing sample.wav,"Sample failed and retry guidance, no false microphone warning"
 N034,privacy-permissions-recheck,M112,Grants,"With and without a binding, inspect Dictation before and after granting guest Accessibility","Guidance distinguishes missing shortcut, missing AX, both and ready, no capture"
-N035,writing-toggles,M118,Ready,Enable proofread and translation without connection in Smart Organization,"Requires a text model highlights inline under both features with Configure links opening Models"
+N035,writing-toggles,M118,Ready,Enable proofread and translation without connection in Smart Organization,"Requires a cloud text model highlights inline under both features with Configure links opening Models"
 D001,dict-developer,M117,Dictionary,Inspect Developer terms on clean and existing guest profiles,"Developer terms switch off by default, absent file or developer_enabled false, no preset in entries"
 D002,dict-developer,M117,Dictionary,"Add Cedar, turn on Developer terms and relaunch","Switch on, developer_enabled true with only Cedar in entries"
 D003,dict-developer,M117,Dictionary,With Cedar saved turn Developer terms on then off and relaunch,"Switch off, false on disk and Cedar unchanged"

@@ -100,7 +100,8 @@ def main():
         press("Add Text Model →)")
         models_tree = wait_for("Speech Models · On this Mac")["tree_markdown"]
         assert "Speech Models · Available to download" in models_tree
-        assert "Text Models · BYOK / Ollama" in models_tree
+        assert "Text Models · Cloud BYOK" in models_tree
+        assert "Ollama" not in models_tree
         assert "AXButton (Add Connection)" in models_tree
         for needle in (
             "Qwen3-ASR 0.6B",

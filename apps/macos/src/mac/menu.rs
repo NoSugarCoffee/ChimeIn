@@ -119,7 +119,10 @@ pub fn update(s: MenuState) {
             pick(zh, "打开 ChimeIn 设置…", "Open ChimeIn Settings…"),
             ",",
             Rc::new(|m| {
-                NSApplication::sharedApplication(m).activate();
+                // Cooperative `activate()` is ignored on macOS 14+ after a status item click,
+                // leaving keyboard focus in the previous app while Settings comes front.
+                #[allow(deprecated)]
+                NSApplication::sharedApplication(m).activateIgnoringOtherApps(true);
                 send(Message::ShowMainWindow)
             }),
         );

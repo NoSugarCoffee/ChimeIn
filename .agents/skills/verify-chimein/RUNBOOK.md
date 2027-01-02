@@ -20,7 +20,7 @@ Start from the repository root. Set `VERIFY=.agents/skills/verify-chimein` and `
 | Playing | agent | Ready, click Play Sample and act while the sample is playing | Cancel remaining playback |
 | Recent | agent | Ready, finish Play Sample and act within 60 seconds | Dismiss recent result |
 | Pad | agent | Ready, enable Live Preview and open Practice from setup or Dictation Help. Enter AABB with caret after AA. For interruptions click its Try Sample and wait for marked text | Cancel playback and close Practice |
-| Writing | agent | Ready, open Smart Organization (and Models for connections) with no profiles. For Add use the Local URL, name A, model cedar-1, Local Ollama and blank Key unless overridden | Delete guest test rows |
+| Writing | agent | Ready, open Smart Organization (and Models for connections) with no profiles. For Add use the Local loopback URL with OpenAI-Compatible protocol, name A, model cedar-1, and blank Key unless overridden | Delete guest test rows |
 | Dictionary | agent | Ready, open empty Dictionary. Unless cancelled confirm each new pair with Add | Remove only added entries |
 | Changed | agent | Ready, record baseline sample. Add preferred Cedar alias Lisa and replay. Require Cedar instead of Lisa and visible original before proceeding | Remove Cedar and dismiss test results |
 | Recorder | human | Ready on an idle guest. Select the keycap beside Push to talk or Hands-free dictation for each attempt. For a saved pair use Left Shift and Option+D respectively. Verify key presses and releases without starting dictation | Cancel editing, clear both in guest |
@@ -34,7 +34,7 @@ Start from the repository root. Set `VERIFY=.agents/skills/verify-chimein` and `
 | BatchOnly | human | Guest with only one verified batch-only model such as Qwen3-ASR 1.7B, SenseVoice Small, or Parakeet, and neither Qwen3-ASR 0.6B nor Nemotron installed | Discard isolated guest cache |
 | Missing | human | Empty guest model directories, use window-only startup below | Cancel transfers and discard guest volume |
 | Managed | human | Missing, acquire managed copies using Download. For interruptions use a limited disposable volume or guest network simulator | Cancel transfers, discard guest volume |
-| Local | agent | Writing, start local stub below, save profile A with Local Ollama on the exact printed URL | Delete fixture profiles and stop stub |
+| Local | agent | Writing, start local stub below, save profile A with OpenAI-Compatible on the exact printed loopback URL | Delete fixture profiles and stop stub |
 | Remote | human | Voice with guest-only mock destination A, authorize all three for A unless overridden. Use test key only for keyed cases | Delete profiles, verify account removal, stop mock and revert guest |
 | Delayed | human | Voice with controllable test editor. Pause before submit, after dispatch or during readback as specified below | Resume suspended fixture, close editor, discard guest |
 | Fault | human | Guest with debugger and matching symbols. Enable only the named failure injection below | Resume, remove injected failure and discard guest |
