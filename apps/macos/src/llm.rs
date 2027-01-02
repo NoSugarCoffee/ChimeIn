@@ -321,6 +321,187 @@ fn strip_wrapping_tags(s: &str) -> String {
         .unwrap_or_else(|| trimmed.to_owned())
 }
 
+fn build_endpoint_url(conn: &ConnectionProfile) -> String {
+    let base = conn.normalized_base_url();
+    match conn.kind {
+        ProviderKind::OpenAiCompatible | ProviderKind::LocalOllama => {
+            if base.ends_with("/chat/completions") {
+                base
+            } else {
+                format!("{base}/chat/completions")
+            }
+        }
+        ProviderKind::Anthropic => {
+            if base.ends_with("/messages") {
+                base
+            } else if base.ends_with("/v1") {
+                format!("{base}/messages")
+            } else {
+                format!("{base}/v1/messages")
+            }
+        }
+    }
+}
+
+const MAX_ERROR_DETAIL_CHARS: usize = 160;
+
+fn extract_provider_error_message(resp_body: &str) -> Option<String> {
+    let parsed: Value = serde_json::from_str(resp_body).ok()?;
+    let raw = parsed
+        .pointer("/error/message")
+        .and_then(Value::as_str)
+        .or_else(|| parsed.pointer("/0/error/message").and_then(Value::as_str))
+        .or_else(|| parsed.get("error").and_then(Value::as_str))
+        .or_else(|| parsed.get("message").and_then(Value::as_str))
+        .or_else(|| parsed.get("detail").and_then(Value::as_str))?;
+    Some(raw.to_owned())
+}
+
+fn split_edge_punct(token: &str) -> (&str, &str, &str) {
+    let leading_len = token
+        .bytes()
+        .take_while(|b| matches!(b, b'"' | b'\'' | b'(' | b'[' | b'{' | b'`'))
+        .count();
+    let rest = &token[leading_len..];
+    let trailing_len = rest
+        .bytes()
+        .rev()
+        .take_while(|b| {
+            matches!(
+                b,
+                b'"' | b'\'' | b')' | b']' | b'}' | b',' | b';' | b'.' | b'`'
+            )
+        })
+        .count();
+    let core_end = rest.len().saturating_sub(trailing_len);
+    (&token[..leading_len], &rest[..core_end], &rest[core_end..])
+}
+
+fn looks_like_api_key(token: &str) -> bool {
+    if token.len() < 6 {
+        return false;
+    }
+    let lower = token.to_ascii_lowercase();
+    lower.starts_with("sk-")
+        || token.starts_with("AIza")
+        || lower.starts_with("rk-")
+        || lower.starts_with("pk-")
+}
+
+fn redact_inline_secret(core: &str) -> Option<String> {
+    let idx = core.find(['=', ':'])?;
+    let sep = &core[idx..idx + 1];
+    let lhs = &core[..idx];
+    let rhs = &core[idx + 1..];
+    if rhs.is_empty() {
+        return None;
+    }
+    let lhs_lower = lhs.to_ascii_lowercase();
+    let sensitive_lhs = matches!(
+        lhs_lower.as_str(),
+        "authorization"
+            | "x-api-key"
+            | "api_key"
+            | "apikey"
+            | "api-key"
+            | "token"
+            | "access_token"
+            | "secret"
+            | "key"
+    );
+    if sensitive_lhs || looks_like_api_key(rhs) {
+        Some(format!("{lhs}{sep}[redacted]"))
+    } else {
+        None
+    }
+}
+
+fn sanitize_error_detail(raw: &str, api_key: Option<&str>) -> Option<String> {
+    let scrubbed = match api_key.map(str::trim).filter(|k| !k.is_empty()) {
+        Some(key) => raw.replace(key, "[redacted]"),
+        None => raw.to_owned(),
+    };
+
+    let mut collapsed = String::with_capacity(scrubbed.len());
+    let mut prev_space = true;
+    for ch in scrubbed.chars() {
+        if ch.is_whitespace() || ch.is_control() {
+            if !prev_space {
+                collapsed.push(' ');
+                prev_space = true;
+            }
+        } else {
+            collapsed.push(ch);
+            prev_space = false;
+        }
+    }
+    let collapsed = collapsed.trim();
+    if collapsed.is_empty() {
+        return None;
+    }
+
+    let mut out = Vec::new();
+    let mut redact_next = false;
+    for token in collapsed.split(' ') {
+        if token.is_empty() {
+            continue;
+        }
+        let (prefix, core, suffix) = split_edge_punct(token);
+        let lower = core.to_ascii_lowercase();
+        let lower_no_colon = lower.trim_end_matches(':');
+        if redact_next {
+            if lower_no_colon == "bearer" {
+                out.push(token.to_owned());
+                continue;
+            }
+            if !core.is_empty() {
+                out.push(format!("{prefix}[redacted]{suffix}"));
+            } else {
+                out.push(token.to_owned());
+            }
+            redact_next = false;
+            continue;
+        }
+        if matches!(lower_no_colon, "bearer" | "authorization" | "x-api-key") {
+            out.push(token.to_owned());
+            redact_next = true;
+            continue;
+        }
+        if let Some(redacted) = redact_inline_secret(core) {
+            out.push(format!("{prefix}{redacted}{suffix}"));
+            continue;
+        }
+        if looks_like_api_key(core) {
+            out.push(format!("{prefix}[redacted]{suffix}"));
+            continue;
+        }
+        out.push(token.to_owned());
+    }
+
+    let mut cleaned = out.join(" ");
+    if cleaned.is_empty() {
+        return None;
+    }
+    if cleaned.chars().count() > MAX_ERROR_DETAIL_CHARS {
+        let mut truncated: String = cleaned.chars().take(MAX_ERROR_DETAIL_CHARS - 1).collect();
+        while truncated.ends_with(' ') {
+            truncated.pop();
+        }
+        truncated.push('…');
+        cleaned = truncated;
+    }
+    Some(cleaned)
+}
+
+fn format_http_error(status: u16, resp_body: &str, api_key: Option<&str>) -> String {
+    match extract_provider_error_message(resp_body)
+        .and_then(|msg| sanitize_error_detail(&msg, api_key))
+    {
+        Some(detail) => format!("Provider returned HTTP {status}: {detail}"),
+        None => format!("Provider returned HTTP {status}"),
+    }
+}
+
 fn invoke_raw_chat(
     conn: &ConnectionProfile,
     api_key: Option<&str>,
@@ -328,14 +509,9 @@ fn invoke_raw_chat(
     user: &str,
 ) -> Result<String> {
     conn.validate()?;
-    let base = conn.normalized_base_url();
-    let (endpoint, body, headers) = match conn.kind {
+    let endpoint = build_endpoint_url(conn);
+    let (body, headers) = match conn.kind {
         ProviderKind::OpenAiCompatible | ProviderKind::LocalOllama => {
-            let endpoint = if base.ends_with("/chat/completions") {
-                base
-            } else {
-                format!("{base}/chat/completions")
-            };
             let payload = json!({
                 "model": conn.model.trim(),
                 "temperature": 0.0,
@@ -348,16 +524,9 @@ fn invoke_raw_chat(
             if let Some(k) = api_key.filter(|k| !k.trim().is_empty()) {
                 hdrs.push(format!("Authorization: Bearer {}", k.trim()));
             }
-            (endpoint, payload.to_string(), hdrs)
+            (payload.to_string(), hdrs)
         }
         ProviderKind::Anthropic => {
-            let endpoint = if base.ends_with("/messages") {
-                base
-            } else if base.ends_with("/v1") {
-                format!("{base}/messages")
-            } else {
-                format!("{base}/v1/messages")
-            };
             let key = api_key
                 .filter(|k| !k.trim().is_empty())
                 .context("Anthropic API key missing in Keychain")?;
@@ -375,7 +544,7 @@ fn invoke_raw_chat(
                 format!("x-api-key: {}", key.trim()),
                 "anthropic-version: 2023-06-01".to_owned(),
             ];
-            (endpoint, payload.to_string(), hdrs)
+            (payload.to_string(), hdrs)
         }
     };
 
@@ -420,7 +589,7 @@ fn invoke_raw_chat(
         .context("Malformed curl response")?;
     let status: u16 = status_line.trim().parse().unwrap_or(0);
     if !(200..300).contains(&status) {
-        bail!("Provider returned HTTP {status}");
+        bail!("{}", format_http_error(status, resp_body, api_key));
     }
 
     let parsed: Value = serde_json::from_str(resp_body).context("Invalid provider JSON")?;
@@ -809,6 +978,159 @@ mod tests {
             true,
         );
         assert_eq!(llm_unspaced.final_text, "明天3点核对API");
+    }
+
+    #[test]
+    fn endpoint_url_preserves_version_path_with_and_without_trailing_slash() {
+        let cases = [
+            (
+                ProviderKind::OpenAiCompatible,
+                "https://openrouter.ai/api/v1",
+                "https://openrouter.ai/api/v1/chat/completions",
+            ),
+            (
+                ProviderKind::OpenAiCompatible,
+                "https://openrouter.ai/api/v1/",
+                "https://openrouter.ai/api/v1/chat/completions",
+            ),
+            (
+                ProviderKind::OpenAiCompatible,
+                "https://openrouter.ai/api/v1/chat/completions",
+                "https://openrouter.ai/api/v1/chat/completions",
+            ),
+            (
+                ProviderKind::OpenAiCompatible,
+                "https://api.openai.com/v1",
+                "https://api.openai.com/v1/chat/completions",
+            ),
+            (
+                ProviderKind::OpenAiCompatible,
+                "https://api.openai.com/v1/",
+                "https://api.openai.com/v1/chat/completions",
+            ),
+            (
+                ProviderKind::OpenAiCompatible,
+                "https://generativelanguage.googleapis.com/v1beta/openai",
+                "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+            ),
+            (
+                ProviderKind::OpenAiCompatible,
+                "https://generativelanguage.googleapis.com/v1beta/openai/",
+                "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+            ),
+            (
+                ProviderKind::Anthropic,
+                "https://api.anthropic.com",
+                "https://api.anthropic.com/v1/messages",
+            ),
+            (
+                ProviderKind::Anthropic,
+                "https://api.anthropic.com/v1/",
+                "https://api.anthropic.com/v1/messages",
+            ),
+            (
+                ProviderKind::Anthropic,
+                "https://api.anthropic.com/v1/messages",
+                "https://api.anthropic.com/v1/messages",
+            ),
+        ];
+
+        for (kind, base_url, expected) in cases {
+            let conn = ConnectionProfile {
+                id: "url-test".into(),
+                name: "Test".into(),
+                kind,
+                base_url: base_url.into(),
+                model: "google/gemini-3.8-flash".into(),
+            };
+            assert_eq!(build_endpoint_url(&conn), expected, "{base_url}");
+        }
+    }
+
+    #[test]
+    fn curl_request_preserves_api_v1_path_with_and_without_trailing_slash() {
+        let resp = json!({
+            "choices": [{
+                "message": { "content": "OK" }
+            }]
+        })
+        .to_string();
+        let (v1_url, _, bodies) = start_mock_server(200, resp);
+        let origin = v1_url.trim_end_matches("/v1");
+        for suffix in ["/api/v1", "/api/v1/"] {
+            let conn = ConnectionProfile {
+                id: "path-check".into(),
+                name: "OpenRouter Mock".into(),
+                kind: ProviderKind::OpenAiCompatible,
+                base_url: format!("{origin}{suffix}"),
+                model: "google/gemini-3.8-flash".into(),
+            };
+            let res = test_connection(&conn, Some("sk-or-v1-test")).unwrap();
+            assert_eq!(res.preview, "OK");
+        }
+        let captured = bodies.lock().unwrap();
+        assert_eq!(captured.len(), 2);
+        for req in captured.iter() {
+            assert!(
+                req.starts_with("POST /api/v1/chat/completions HTTP/"),
+                "unexpected request line: {req}"
+            );
+        }
+    }
+
+    #[test]
+    fn http_error_surfaces_sanitized_json_message_and_redacts_secrets() {
+        let openrouter_404 = json!({
+            "error": {
+                "message": "No endpoints found for google/gemini-2.5-flash.",
+                "code": 404
+            }
+        })
+        .to_string();
+        let (err_url, _, _) = start_mock_server(404, openrouter_404);
+        let conn = ConnectionProfile {
+            id: "or-404".into(),
+            name: "OpenRouter".into(),
+            kind: ProviderKind::OpenAiCompatible,
+            base_url: err_url,
+            model: "google/gemini-2.5-flash".into(),
+        };
+        let err = test_connection(&conn, Some("sk-or-v1-live-secret"))
+            .unwrap_err()
+            .to_string();
+        assert_eq!(
+            err,
+            "Provider returned HTTP 404: No endpoints found for google/gemini-2.5-flash."
+        );
+
+        let leaked_key_body = json!({
+            "error": {
+                "message": "Incorrect API key provided: sk-or-v1-secret123456\nAuthorization: Bearer topsecret999 x-api-key: sk-ant-999999 custom=my-custom-secret"
+            }
+        })
+        .to_string();
+        let redacted = format_http_error(401, &leaked_key_body, Some("my-custom-secret"));
+        assert!(redacted.starts_with("Provider returned HTTP 401: "));
+        assert!(!redacted.contains("sk-or-v1-secret123456"));
+        assert!(!redacted.contains("topsecret999"));
+        assert!(!redacted.contains("sk-ant-999999"));
+        assert!(!redacted.contains("my-custom-secret"));
+        assert!(redacted.contains("[redacted]"));
+        assert!(!redacted.contains('\n'));
+
+        let long_msg = "模型不可用：".repeat(60);
+        let long_body = json!({ "error": { "message": long_msg } }).to_string();
+        let truncated = format_http_error(400, &long_body, None);
+        let detail = truncated
+            .strip_prefix("Provider returned HTTP 400: ")
+            .unwrap();
+        assert!(detail.chars().count() <= MAX_ERROR_DETAIL_CHARS);
+        assert!(detail.ends_with('…'));
+
+        assert_eq!(
+            format_http_error(502, "<html>Bad Gateway</html>", None),
+            "Provider returned HTTP 502"
+        );
     }
 }
 

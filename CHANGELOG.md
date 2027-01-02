@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- fix(macos): update OpenRouter and Gemini default model presets to live Gemini 3.8 Flash and surface sanitized HTTP error messages on connection failures
+
 ## 0.20.0
 
 - feat(macos): add confirmed Uninstall (`卸载`) for downloaded local speech models with on-disk size reporting, strict managed-directory path safety, graceful worker unload, and automatic fallback or unselected state recovery
