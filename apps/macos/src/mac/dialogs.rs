@@ -1,5 +1,5 @@
 use super::*;
-use crate::{dictionary_ui, ConnectionProfile, ProviderKind};
+use crate::dictionary_ui;
 use chimein_macos::wire;
 use objc2_core_foundation::CFURL;
 
@@ -16,13 +16,6 @@ pub(super) fn alert(
         a.addButtonWithTitle(&ns(b));
     }
     a
-}
-pub(super) fn popup(m: MainThreadMarker, r: NSRect, items: &[&str]) -> Retained<NSPopUpButton> {
-    let popup = NSPopUpButton::initWithFrame_pullsDown(NSPopUpButton::alloc(m), r, false);
-    for item in items {
-        popup.addItemWithTitle(&ns(item))
-    }
-    popup
 }
 
 struct Form {
@@ -49,6 +42,9 @@ impl Form {
     }
     fn field(&self, title: &str, y: f64, value: &str) -> Retained<NSTextField> {
         let field = NSTextField::initWithFrame(NSTextField::alloc(self.m), self.row(title, y));
+        field.setEditable(true);
+        field.setSelectable(true);
+        field.setUsesSingleLineMode(true);
         field.setStringValue(&ns(value));
         self.view.addSubview(&field);
         field
@@ -56,88 +52,6 @@ impl Form {
 }
 fn value(f: &NSTextField) -> String {
     f.stringValue().to_string().trim().to_owned()
-}
-
-pub fn connection(zh: bool, existing: Option<ConnectionProfile>) {
-    on_main(move |m| {
-        let p = |cn, en| pick(zh, cn, en);
-        let edit = existing.is_some();
-        let title = if edit {
-            p("编辑模型连接", "Edit Model Connection")
-        } else {
-            p(
-                "添加模型连接 (BYOK / 本地 LLM)",
-                "Add Connection (BYOK / Local LLM)",
-            )
-        };
-        let a=alert(m,title,p("API Key 仅保存在本机 macOS 钥匙串中。保存或测试连接不会自动开启云端授权，需前往「智能整理」按功能单独开启。","API keys are stored exclusively in macOS Keychain. Saving or testing a connection never enables cloud transmission—authorize features separately in Smart Organization."),&[p("保存","Save"),p("取消","Cancel")]);
-        let profile = existing.unwrap_or_else(|| ConnectionProfile {
-            id: NSUUID::UUID().UUIDString().to_string().to_lowercase(),
-            name: "OpenAI / Custom".into(),
-            kind: ProviderKind::OpenAiCompatible,
-            base_url: "https://api.openai.com/v1".into(),
-            model: "gpt-4o-mini".into(),
-        });
-        let form = Form::new(m, 356., 176., 96., 256.);
-        let name = form.field(p("名称", "Name"), 144., &profile.name);
-        let providers = [
-            ProviderKind::OpenAiCompatible,
-            ProviderKind::Anthropic,
-            ProviderKind::LocalOllama,
-        ];
-        let kind = popup(
-            m,
-            form.row(p("服务商协议", "Provider"), 110.),
-            &providers.map(|k| k.display_name(zh)),
-        );
-        kind.selectItemAtIndex(
-            providers
-                .iter()
-                .position(|k| *k == profile.kind)
-                .unwrap_or(0) as _,
-        );
-        form.view.addSubview(&kind);
-        let url = form.field("Base URL", 76., &profile.base_url);
-        let model = form.field(p("模型名", "Model"), 42., &profile.model);
-        let key =
-            NSSecureTextField::initWithFrame(NSSecureTextField::alloc(m), form.row("API Key", 8.));
-        key.setPlaceholderString(Some(&ns(if edit {
-            p(
-                "留空保持钥匙串中已有 Key",
-                "Leave blank to keep Keychain key",
-            )
-        } else {
-            p("本地 Ollama 可留空", "Optional for local Ollama")
-        })));
-        form.view.addSubview(&key);
-        a.setAccessoryView(Some(&form.view));
-        if a.runModal() != NSAlertFirstButtonReturn {
-            return;
-        }
-        let Some(&kind) = providers.get(kind.indexOfSelectedItem() as usize) else {
-            return;
-        };
-        let profile = ConnectionProfile {
-            id: profile.id,
-            name: value(&name),
-            kind,
-            base_url: value(&url),
-            model: value(&model),
-        };
-        let secret = value(&key);
-        if !secret.is_empty() && profile.validate().is_ok() && !keychain::set(&profile.id, &secret)
-        {
-            alert(
-                m,
-                p("保存失败", "Save Failed"),
-                p("无法写入钥匙串", "Cannot save to Keychain"),
-                &["OK"],
-            )
-            .runModal();
-            return;
-        }
-        send(Message::ConnectionSaved(profile))
-    })
 }
 
 pub fn dictionary(zh: bool) {
@@ -149,7 +63,12 @@ pub fn dictionary(zh: bool) {
         term.setPlaceholderString(Some(&ns("ChimeIn")));
         let aliases = form.field(p("别名（可选）", "Aliases"), 8., "");
         aliases.setPlaceholderString(Some(&ns(p("菜明, chime in", "chime in, chime-in"))));
+        unsafe { term.setNextKeyView(Some(&aliases)) };
         a.setAccessoryView(Some(&form.view));
+        a.layout();
+        a.window().setInitialFirstResponder(Some(&term));
+        #[allow(deprecated)]
+        NSApplication::sharedApplication(m).activateIgnoringOtherApps(true);
         if a.runModal() != NSAlertFirstButtonReturn {
             return;
         }
