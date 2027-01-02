@@ -1279,17 +1279,20 @@ impl Controller {
         // document() already refused secure, password, and phone fields, so this
         // read never runs for those proxies.
         if self.document().is_none() {
-            return voice_punct::finish_voice_text(text, false, None, 0, 0);
+            return voice_punct::finish_voice_text(text, false, None, None, 0);
         }
         let proxy = self.textDocumentProxy();
+        let before = proxy
+            .documentContextBeforeInput()
+            .map(|value| value.to_string());
         let after = proxy
             .documentContextAfterInput()
             .map(|value| value.to_string());
         voice_punct::finish_voice_text(
             text,
             true,
+            before.as_deref(),
             after.as_deref(),
-            proxy.returnKeyType().0,
             proxy.keyboardType().0,
         )
     }

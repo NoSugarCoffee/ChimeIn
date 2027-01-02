@@ -348,8 +348,9 @@ fn text_role(role: &str) -> bool {
 /// Single-line classification uses generic roles only. Text areas and web
 /// documents stay multiline even when a host also exposes a text field role
 /// on a nested control.
-pub(crate) fn single_line_field(role: &str, subrole: Option<&str>) -> bool {
-    if matches!(role, "AXTextArea" | "AXWebArea" | "AXSecureTextField")
+pub(crate) fn single_line_field(role: &str, subrole: Option<&str>, web: bool) -> bool {
+    if web
+        || matches!(role, "AXTextArea" | "AXWebArea" | "AXSecureTextField")
         || subrole == Some("AXSecureTextField")
     {
         return false;
@@ -415,7 +416,7 @@ impl Editor {
         let subrole = string(&self.field, "AXSubrole").ok().flatten();
         CaretContext {
             after_caret: self.after_caret().map(|text| clip_after_caret(&text)),
-            single_line_field: single_line_field(&self.id.role, subrole.as_deref()),
+            single_line_field: single_line_field(&self.id.role, subrole.as_deref(), self.web),
         }
     }
 
@@ -836,13 +837,34 @@ mod tests {
 
     #[test]
     fn single_line_roles_exclude_text_areas_and_web_documents() {
-        assert!(single_line_field("AXSearchField", None));
-        assert!(single_line_field("AXComboBox", None));
-        assert!(single_line_field("AXTextField", None));
-        assert!(single_line_field("AXTextField", Some("AXSearchField")));
-        assert!(!single_line_field("AXTextArea", None));
-        assert!(!single_line_field("AXWebArea", None));
-        assert!(!single_line_field("AXTextField", Some("AXSecureTextField")));
-        assert!(!single_line_field("AXTextArea", Some("AXSearchField")));
+        assert!(single_line_field("AXSearchField", None, false));
+        assert!(single_line_field("AXComboBox", None, false));
+        assert!(single_line_field("AXTextField", None, false));
+        assert!(single_line_field(
+            "AXTextField",
+            Some("AXSearchField"),
+            false
+        ));
+        assert!(!single_line_field("AXTextArea", None, false));
+        assert!(!single_line_field("AXWebArea", None, false));
+        assert!(!single_line_field(
+            "AXTextField",
+            Some("AXSecureTextField"),
+            false
+        ));
+        assert!(!single_line_field(
+            "AXTextArea",
+            Some("AXSearchField"),
+            false
+        ));
+        // Nested controls inside an AXWebArea stay multiline so web composers do not drop periods.
+        assert!(!single_line_field("AXTextField", None, true));
+        assert!(!single_line_field("AXSearchField", None, true));
+        assert!(!single_line_field("AXComboBox", None, true));
+        assert!(!single_line_field(
+            "AXTextField",
+            Some("AXSearchField"),
+            true
+        ));
     }
 }

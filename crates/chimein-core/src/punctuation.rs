@@ -54,7 +54,7 @@ fn insertion_before_existing(caret: &CaretContext) -> bool {
         .after_caret
         .as_deref()
         .and_then(first_same_line_significant)
-        .is_some_and(|ch| is_body_char(ch) || is_boundary_punct(ch))
+        .is_some()
 }
 
 fn first_same_line_significant(text: &str) -> Option<char> {
@@ -67,15 +67,6 @@ fn first_same_line_significant(text: &str) -> Option<char> {
         }
     }
     None
-}
-
-fn is_body_char(ch: char) -> bool {
-    ch.is_alphanumeric()
-        || is_cjk(ch)
-        || matches!(
-            ch,
-            '(' | '（' | '[' | '【' | '{' | '「' | '『' | '《' | '"' | '“' | '\'' | '‘' | '<'
-        )
 }
 
 fn is_cjk(ch: char) -> bool {
@@ -226,12 +217,18 @@ mod tests {
     }
 
     #[test]
-    fn existing_punctuation_after_the_caret_drops_the_period() {
+    fn existing_punctuation_or_symbols_after_the_caret_drop_the_period() {
         assert_eq!(apply("核对一下。", Some("。"), false, false), "核对一下");
         assert_eq!(
             apply("check this.", Some(", please"), false, false),
             "check this"
         );
+        assert_eq!(apply("Done.", Some(" 🎉"), false, false), "Done");
+        assert_eq!(apply("Done.", Some(" @alice"), false, false), "Done");
+        assert_eq!(apply("Done.", Some(" — thanks"), false, false), "Done");
+        assert_eq!(apply("完成了。", Some("🎉"), false, false), "完成了");
+        assert_eq!(apply("通知一下。", Some("@王五"), false, false), "通知一下");
+        assert_eq!(apply("等等。", Some("——马上"), false, false), "等等");
     }
 
     #[test]
@@ -250,6 +247,10 @@ mod tests {
         assert_eq!(
             apply("今天开会。", Some("\n辛苦大家了。"), false, false),
             "今天开会。"
+        );
+        assert_eq!(
+            apply("Done.", Some("\r\n🎉 next line"), false, false),
+            "Done."
         );
         assert_eq!(
             apply("今天开会。", Some("  \n下一段"), false, false),

@@ -219,9 +219,9 @@ U217,privacy-permissions-recheck,M112,Grants,Deny Accessibility then attempt ext
 U218,privacy-permissions-recheck,M112,Grants,"Grant Accessibility in guest, Recheck Permissions then dictate at scratch caret",Trusted and single verified insertion after fresh trigger
 U219,dictation-device,M88,Devices,Disconnect the selected named microphone while Voice Input is idle,"Row shows Fell back to system default with the current device, preferred microphone_id stays saved, capture stays closed"
 U220,dictation-record,M64,Ready,Open Voice Input and leave Try dictation idle,"No level meter, no microphone capture, Start remains available"
-U221,dictation-trailing-period,M122,Voice,Place the TextEdit caret before existing text and dictate one sentence,"Inserted text has no trailing statement period, surrounding text and clipboard stay intact"
+U221,dictation-trailing-period,M122,Voice,Place the TextEdit caret before existing text on the same line and dictate one sentence,"Inserted text has no trailing statement period, surrounding text and clipboard stay intact"
 U222,dictation-trailing-period,M122,Voice,Dictate one sentence into a single-line search or address field,"Inserted text has no trailing statement period"
-U223,dictation-trailing-period,M122,Ready,Open Voice Input and toggle Omit trailing period,"Switch is visible and off by default, preferences.json stores the new value, empty multiline dictation keeps ? and !"
+U223,dictation-trailing-period,M122,Ready,"Open Voice Input, verify Omit trailing period is off by default, toggle on and relaunch, then test empty multiline dictation with the switch off and on plus a password field","Switch defaults off and persists on in preferences.json across relaunch; empty multiline dictation keeps . and 。 when off, omits . and 。 when on while keeping ? and !; password fields stay unread with no write"
 N001,window-language,M88,Ready,Open status item then Language submenu,Three enabled choices and only Follow System checked
 N002,window-language,M88,Ready,In Privacy with Practice containing selected scratch text choose Simplified Chinese,"Chinese labels in both windows and menu, selection and page retained, zh-Hans saved"
 N003,window-language,M88,Ready,From Chinese choose English then relaunch with Chinese fallback,"English selected and persisted, unrelated preferences unchanged"
