@@ -1,12 +1,12 @@
 [package]
 name = "chimein-macos"
-version = "0.19.1"
+version = "0.20.0"
 edition = "2021"
 publish = false
 
 [package.metadata.chimein]
-build = 24
-through = "1c1ee2d1e926b2621736f147c7a61ad9cbaad3d8"
+build = 25
+through = "ce33e30048e13d64a32eb3f8dc7b4214eaf57af5"
 
 [[bin]]
 name = "chimein"
@@ -20,6 +20,7 @@ nsh-platform-macos = { path = "vendor/nsh/crates/nsh-platform-macos", default-fe
 nsh-core = { path = "vendor/nsh/crates/nsh-core" }
 nsh-base = { path = "vendor/nsh/crates/nsh-base", default-features = false }
 handy-recorder = "=0.1.2"
+rtrb = "0.4.1"
 earshot = "1.2.2"
 hound = "3.5"
 rustfft = "6.4"

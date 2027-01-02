@@ -482,3 +482,129 @@ fn vad_pool_reuses_detector_across_sessions_and_reclaims_on_early_cancel() {
     let _third = acquire_vad(&pool, make).unwrap();
     assert_eq!(created.load(Ordering::SeqCst), 1);
 }
+
+#[test]
+fn hal_fallback_and_start_error_preserve_sink_and_use_handy_recorder() {
+    let (_controller, actions) = mpsc::channel();
+    let (event_tx, events) = mpsc::channel();
+    let notify: Notify = Arc::new(move |ev| {
+        let _ = event_tx.send(ev);
+    });
+    let pool = Mutex::new(None);
+    let mic = FakeMic::new(48_000, 1);
+    let mut handy_opened = 0usize;
+
+    // 1. Unsupported format from HAL transparently falls back to handy-recorder.
+    let rec = start_microphone_with_hal(
+        N,
+        test_sink(VadPolicy::Offline, Arc::new(|_| {})),
+        &actions,
+        &notify,
+        Some("fake:mic".into()),
+        Some(&pool),
+        |_| Err::<(), _>(HalOpenError::Fallback("44.1 kHz sample rate".into())),
+        |_, _, sink| {
+            Err(Box::new(HalStartError {
+                sink,
+                reason: "unreachable".into(),
+            }))
+        },
+        |d| d.map(str::to_owned),
+        |config| {
+            handy_opened += 1;
+            mic.open(config, None, Duration::from_secs(2))
+        },
+    )
+    .unwrap();
+    assert!(matches!(rec, Some(ActiveRecorder::Handy(_))));
+    assert_eq!(handy_opened, 1);
+    assert!(matches!(events.try_recv(), Ok(Event::Opened(id)) if id == "fake:mic"));
+    drop(rec);
+
+    // 2. HAL start failure recovers the exact CaptureSink and falls back cleanly.
+    let mic2 = FakeMic::new(48_000, 1);
+    let mut handy_opened2 = 0usize;
+    let rec2 = start_microphone_with_hal(
+        N,
+        test_sink(VadPolicy::Offline, Arc::new(|_| {})),
+        &actions,
+        &notify,
+        None,
+        Some(&pool),
+        |_| Ok(()),
+        |_, _, sink| {
+            Err(Box::new(HalStartError {
+                sink,
+                reason: "AudioDeviceStart failed (-50)".into(),
+            }))
+        },
+        |d| d.map(str::to_owned),
+        |config| {
+            handy_opened2 += 1;
+            mic2.open(config, None, Duration::from_secs(2))
+        },
+    )
+    .unwrap();
+    assert!(matches!(rec2, Some(ActiveRecorder::Handy(_))));
+    assert_eq!(handy_opened2, 1);
+    drop(rec2);
+
+    // 3. HAL PermissionDenied fails closed without falling back to handy-recorder and reclaims VAD.
+    let result = start_microphone_with_hal(
+        N,
+        test_sink(VadPolicy::Offline, Arc::new(|_| {})),
+        &actions,
+        &notify,
+        Some("BuiltInMicrophoneDevice".into()),
+        Some(&pool),
+        |_| Err::<(), _>(HalOpenError::PermissionDenied),
+        |_, _, sink| {
+            Err(Box::new(HalStartError {
+                sink,
+                reason: "unreachable".into(),
+            }))
+        },
+        |_| panic!("permission denied must never resolve handy device"),
+        |_| panic!("permission denied must never fall back to handy-recorder"),
+    );
+    assert!(result.is_err());
+    assert!(
+        pool.lock().unwrap().is_some(),
+        "VAD detector must be reclaimed on HAL permission denial"
+    );
+
+    // 4. Stale preferred device on HAL retries system default (None) on HAL before handy fallback.
+    let mut hal_targets = Vec::new();
+    let mic4 = FakeMic::new(48_000, 1);
+    let rec4 = start_microphone_with_hal(
+        N,
+        test_sink(VadPolicy::Offline, Arc::new(|_| {})),
+        &actions,
+        &notify,
+        Some("missing-usb-uid".into()),
+        Some(&pool),
+        |target| {
+            hal_targets.push(target.map(str::to_owned));
+            if target.is_some() {
+                Err::<(), _>(HalOpenError::DeviceUnavailable)
+            } else {
+                Err(HalOpenError::Fallback("default fallback".into()))
+            }
+        },
+        |_, _, sink| {
+            Err(Box::new(HalStartError {
+                sink,
+                reason: "unreachable".into(),
+            }))
+        },
+        |d| {
+            assert_eq!(d, None, "fallback after stale UID must open system default");
+            None
+        },
+        |config| mic4.open(config, None, Duration::from_secs(2)),
+    )
+    .unwrap();
+    assert_eq!(hal_targets, vec![Some("missing-usb-uid".into()), None]);
+    assert!(matches!(rec4, Some(ActiveRecorder::Handy(_))));
+    drop(rec4);
+}
