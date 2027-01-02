@@ -2190,14 +2190,17 @@ fn surface() -> impl IntoElement {
                 Message::Key(Key::Purge) => {
                     mac::edit_learn::finish_on_main();
                     if running {
+                        let transcribing = !session.recording();
                         session.purge();
                         route = PreviewRoute::Off;
                         delivery::cancel(id);
                         if let Some(tx) = controller.take() {
                             let _ = tx.send(Action::Cancel);
                         }
-                        if let Some(eng) = &current {
-                            eng.supervisor.cancel();
+                        if transcribing {
+                            if let Some(eng) = &current {
+                                eng.supervisor.cancel();
+                            }
                         }
                         active.set(false);
                         held = false;
@@ -2330,14 +2333,17 @@ fn surface() -> impl IntoElement {
                             result,
                             Receipt::Denied | Receipt::Interrupted | Receipt::Cancelled
                         ) {
+                            let transcribing = !session.recording();
                             session.cancel();
                             route = PreviewRoute::Off;
                             delivery::cancel(id);
                             if let Some(tx) = controller.take() {
                                 let _ = tx.send(Action::Cancel);
                             }
-                            if let Some(eng) = &current {
-                                eng.supervisor.cancel();
+                            if transcribing {
+                                if let Some(eng) = &current {
+                                    eng.supervisor.cancel();
+                                }
                             }
                             held = false;
                             active.set(false);
@@ -2501,7 +2507,7 @@ fn surface() -> impl IntoElement {
                     let practice_sample = matches!(msg, Message::PracticeSample);
                     demo = practice_sample || matches!(msg, Message::Demo);
                     if !demo {
-                        let access = mac::mic_permission(true);
+                        let access = mac::mic_permission_cached(true);
                         check.update(|state| state.set_mic(access));
                         match access {
                             MicAccess::NotAsked => {
@@ -2553,7 +2559,7 @@ fn surface() -> impl IntoElement {
                     status.set(UiText::label(Strings::preparing));
                     update_menu(s.preparing(), true, &recovery);
 
-                    mac::edit_learn::finish_on_main();
+                    mac::edit_learn::finish_async();
                     delivery::start(
                         new_id,
                         overlay_mode == Overlay::Live,
@@ -2563,23 +2569,27 @@ fn surface() -> impl IntoElement {
                     timing!("accepted session={new_id}");
                     let streaming = overlay_mode == Overlay::Live;
                     let source = if demo { Input::Demo } else { Input::Microphone };
-                    let capture_device = if demo {
+                    let preferred_capture_target = if demo {
                         mic_session = false;
                         recording_device = None;
                         None
                     } else {
-                        mic_list_gen = mic_list_gen.saturating_add(1);
-                        let mics = list_microphones();
-                        let listed = mic_devices(&mics);
+                        // Reuse the event-driven cached microphone list (kept fresh by
+                        // CoreAudio + AVCaptureDevice listeners) so hotkey start never
+                        // blocks on synchronous AVCaptureDeviceDiscoverySession or
+                        // handy_recorder::list_input_devices().
+                        let cached_mics = devices.get_untracked();
+                        let listed = mic_devices(&cached_mics);
                         recording_device =
                             microphone::active_device_id(prefs.microphone_id.as_deref(), &listed);
                         mic_session = true;
-                        devices.set(mics);
-                        capture_recorder_id(prefs.microphone_id.as_deref(), &listed)
+                        microphone::reconcile(prefs.microphone_id.as_deref(), &listed).capture_id
                     };
                     let notify = Arc::new(move |ev| send(Message::Audio(new_id, ev)));
                     let capture = capture::Capture::prepare(loaded, streaming, notify);
                     thread::spawn(move || {
+                        let capture_device =
+                            capture_recorder_id_for_target(preferred_capture_target.as_deref());
                         if let Err(e) =
                             capture.and_then(|job| job.run(source, control, capture_device))
                         {
@@ -2746,8 +2756,17 @@ fn surface() -> impl IntoElement {
                         mic_session = false;
                         recording_device = None;
                         if !demo {
+                            // Fail-closed: invalidate cached mic permission on capture failure
+                            // so a revoked TCC grant is re-checked on the next trigger.
+                            mac::invalidate_mic_permission();
                             mic_list_gen = mic_list_gen.saturating_add(1);
-                            devices.set(list_microphones());
+                            let generation = mic_list_gen;
+                            thread::spawn(move || {
+                                send(Message::MicsUpdated {
+                                    generation,
+                                    mics: list_microphones(),
+                                });
+                            });
                         }
                         eprintln!("chimein: capture failed: {reason}");
                         active.set(false);
@@ -4029,15 +4048,21 @@ fn mic_devices(mics: &[MicInfo]) -> Vec<microphone::MicDevice> {
         .collect()
 }
 
-fn capture_recorder_id(
-    preferred: Option<&str>,
-    devices: &[microphone::MicDevice],
+fn resolve_capture_recorder_id_for_target(
+    target: Option<&str>,
+    list_ids: impl FnOnce() -> Vec<String>,
 ) -> Option<String> {
-    let route = microphone::reconcile(preferred, devices);
-    let ids = handy_recorder::list_input_devices()
-        .map(|list| list.into_iter().map(|device| device.id).collect::<Vec<_>>())
-        .unwrap_or_default();
-    microphone::recorder_id(route.capture_id.as_deref(), &ids)
+    let target = target?;
+    let ids = list_ids();
+    microphone::recorder_id(Some(target), &ids)
+}
+
+fn capture_recorder_id_for_target(target: Option<&str>) -> Option<String> {
+    resolve_capture_recorder_id_for_target(target, || {
+        handy_recorder::list_input_devices()
+            .map(|list| list.into_iter().map(|device| device.id).collect::<Vec<_>>())
+            .unwrap_or_default()
+    })
 }
 
 fn microphone_options(s: Strings, devices: &[MicInfo]) -> Vec<SelectItem> {
@@ -4189,5 +4214,39 @@ mod settings_tests {
         assert_eq!(options[0].value.as_str(), "");
         assert_eq!(options[0].title.as_str(), s.system_default_mic());
         assert_eq!(options[1].value.as_str(), "internal");
+    }
+
+    #[test]
+    fn capture_recorder_id_short_circuits_without_enumerating_for_system_default() {
+        let devices = [microphone::MicDevice {
+            id: "BuiltInMicrophoneDevice".into(),
+            name: "Built-in".into(),
+            is_default: true,
+        }];
+        let route_default = microphone::reconcile(None, &devices);
+        // System default (`None`) must never enumerate CoreAudio devices.
+        assert_eq!(
+            resolve_capture_recorder_id_for_target(route_default.capture_id.as_deref(), || {
+                panic!("system default must not enumerate handy_recorder devices");
+            }),
+            None
+        );
+        let route_missing = microphone::reconcile(Some("unplugged-usb"), &devices);
+        // Missing preferred device falls back to system default without enumerating.
+        assert_eq!(
+            resolve_capture_recorder_id_for_target(route_missing.capture_id.as_deref(), || {
+                panic!("fallback to system default must not enumerate devices");
+            }),
+            None
+        );
+        let route_present = microphone::reconcile(Some("BuiltInMicrophoneDevice"), &devices);
+        // Present preferred device maps to the handy-recorder id.
+        assert_eq!(
+            resolve_capture_recorder_id_for_target(route_present.capture_id.as_deref(), || {
+                vec!["coreaudio:BuiltInMicrophoneDevice".into()]
+            })
+            .as_deref(),
+            Some("coreaudio:BuiltInMicrophoneDevice")
+        );
     }
 }

@@ -143,8 +143,9 @@ impl CaptureSink {
     }
 
     /// Hands back the recording and the detector. Logs what VAD still held
-    /// back when the recording stopped.
-    pub fn finish(self) -> CapturedAudio {
+    /// back when the recording stopped, and rescues a crisp single-syllable
+    /// utterance whose voiced frames were shorter than `onset_frames`.
+    pub fn finish(mut self) -> CapturedAudio {
         // Diagnostic for audio still withheld when capture stopped; it is not
         // conclusive in either direction.
         if self.policy != VadPolicy::Disabled {
@@ -159,6 +160,14 @@ impl CaptureSink {
                     report.onset_counter,
                     report.hangover_counter
                 );
+            }
+            if self.samples.is_empty() {
+                if let Some(rescued) = self.vad.detector.rescue_short_utterance() {
+                    if !rescued.is_empty() {
+                        timing!("vad_short_utterance_rescued samples={}", rescued.len());
+                        Self::emit(&mut self.samples, &self.on_audio, &rescued);
+                    }
+                }
             }
         }
         CapturedAudio {

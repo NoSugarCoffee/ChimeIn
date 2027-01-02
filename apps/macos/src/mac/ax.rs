@@ -289,6 +289,117 @@ pub struct Focus {
     field: Option<CFRetained<AXUIElement>>,
 }
 
+/// Single-pass focus resolution result used by `delivery::complete_snapshot` to
+/// avoid redundant `ax::blocked()`, `Focus::capture()`, `facts()`, and
+/// `Identity::read()` IPC roundtrips.
+pub enum FocusResolution {
+    Protected,
+    Clipboard { focus: Focus, surface: Surface },
+    Editor { focus: Focus, facts: FocusFacts },
+}
+
+/// Minimal read-only field attribute interface so single-pass focus resolution
+/// can be unit-tested for exact IPC counts without live macOS windows.
+pub(crate) trait FieldAttrReader {
+    fn role(&mut self) -> Result<Option<String>>;
+    fn subrole(&mut self) -> Result<Option<String>>;
+    fn protected_content(&mut self) -> Result<Option<bool>>;
+    fn editable(&mut self) -> Result<Option<bool>>;
+    fn selected_writable(&mut self) -> Result<bool>;
+    fn value_writable(&mut self) -> Result<bool>;
+}
+
+struct LiveFieldReader<'a>(&'a AXUIElement);
+
+impl FieldAttrReader for LiveFieldReader<'_> {
+    fn role(&mut self) -> Result<Option<String>> {
+        string(self.0, "AXRole")
+    }
+    fn subrole(&mut self) -> Result<Option<String>> {
+        string(self.0, "AXSubrole")
+    }
+    fn protected_content(&mut self) -> Result<Option<bool>> {
+        flag(self.0, "AXProtectedContent")
+    }
+    fn editable(&mut self) -> Result<Option<bool>> {
+        flag(self.0, "AXEditable")
+    }
+    fn selected_writable(&mut self) -> Result<bool> {
+        writable(self.0, "AXSelectedText")
+    }
+    fn value_writable(&mut self) -> Result<bool> {
+        writable(self.0, "AXValue")
+    }
+}
+
+/// Reads each field attribute at most once, short-circuiting immediately on
+/// secure/protected fields and skipping writability probes for non-text roles.
+pub(crate) fn read_focus_facts_once(
+    reader: &mut impl FieldAttrReader,
+) -> Result<(FocusFacts, FocusKind)> {
+    let role = reader.role()?.ok_or(())?;
+    if role == "AXSecureTextField" {
+        return Ok((
+            FocusFacts {
+                role: Some(role),
+                subrole: None,
+                editable: None,
+                selected_writable: false,
+                value_writable: false,
+                protected: true,
+            },
+            FocusKind::Protected,
+        ));
+    }
+    let subrole = reader.subrole()?;
+    if subrole.as_deref() == Some("AXSecureTextField") {
+        return Ok((
+            FocusFacts {
+                role: Some(role),
+                subrole,
+                editable: None,
+                selected_writable: false,
+                value_writable: false,
+                protected: true,
+            },
+            FocusKind::Protected,
+        ));
+    }
+    let protected = reader.protected_content()? == Some(true);
+    if protected {
+        return Ok((
+            FocusFacts {
+                role: Some(role),
+                subrole,
+                editable: None,
+                selected_writable: false,
+                value_writable: false,
+                protected: true,
+            },
+            FocusKind::Protected,
+        ));
+    }
+    let editable = reader.editable()?;
+    let needs_writability = text_role(&role) || editable == Some(true) || role == "AXWebArea";
+    let (selected_writable, value_writable) = if needs_writability {
+        let sel = reader.selected_writable()?;
+        let val = if sel { false } else { reader.value_writable()? };
+        (sel, val)
+    } else {
+        (false, false)
+    };
+    let facts = FocusFacts {
+        role: Some(role),
+        subrole,
+        editable,
+        selected_writable,
+        value_writable,
+        protected: false,
+    };
+    let kind = classify_focus(&facts);
+    Ok((facts, kind))
+}
+
 impl Focus {
     pub fn capture(process: Retained<NSRunningApplication>) -> Option<Self> {
         if !trusted() || secure_input() || process.isTerminated() {
@@ -305,20 +416,134 @@ impl Focus {
         })
     }
 
-    pub fn editor(self, mtm: MainThreadMarker) -> Option<Editor> {
+    /// Single-pass focus capture + protection/editor/clipboard classification.
+    /// Reads each core AX attribute at most once instead of repeating queries
+    /// across `ax::blocked()`, `Focus::capture()`, `focus.facts()`, and `Identity::read()`.
+    pub fn capture_resolved(process: Retained<NSRunningApplication>) -> Option<FocusResolution> {
+        let focus = Self::capture(process)?;
+        let Some(field) = &focus.field else {
+            let document = match &focus.window {
+                Some(w) if protected(w) == Ok(false) => string(w, "AXDocument").ok()?,
+                Some(w) if protected(w) == Ok(true) => return Some(FocusResolution::Protected),
+                Some(_) => return None,
+                None => None,
+            };
+            let surface = Surface {
+                source: source()?,
+                role: None,
+                document,
+            };
+            return Some(FocusResolution::Clipboard { focus, surface });
+        };
+
+        let mut reader = LiveFieldReader(field);
+        let (facts, kind) = read_focus_facts_once(&mut reader).ok()?;
+        match kind {
+            FocusKind::Protected => Some(FocusResolution::Protected),
+            FocusKind::Clipboard => {
+                if flag(field, "AXFocused").ok()? == Some(false) {
+                    return None;
+                }
+                let document = match &focus.window {
+                    Some(w) if protected(w) == Ok(false) => string(w, "AXDocument").ok()?,
+                    Some(w) if protected(w) == Ok(true) => {
+                        return Some(FocusResolution::Protected);
+                    }
+                    Some(_) => return None,
+                    None => None,
+                };
+                let surface = Surface {
+                    source: source()?,
+                    role: facts.role,
+                    document,
+                };
+                Some(FocusResolution::Clipboard { focus, surface })
+            }
+            FocusKind::Editor => Some(FocusResolution::Editor { focus, facts }),
+        }
+    }
+
+    /// Builds an `Editor` and its initial `Capabilities` from already-read
+    /// `FocusFacts`, avoiding duplicate `AXRole`, `AXSubrole`, `AXProtectedContent`,
+    /// `AXEditable`, `AXSelectedText` settable, and `AXValue` settable queries.
+    pub fn into_editor_and_capabilities(
+        self,
+        mtm: MainThreadMarker,
+        facts: &FocusFacts,
+    ) -> Option<(Editor, Capabilities)> {
         let window = self.window?;
         let field = self.field?;
-        let id = Identity::read(&window, &field)?;
-        let web = web(&field);
-        Some(Editor {
+        if facts.protected || flag(&field, "AXEnabled").ok()? == Some(false) {
+            return None;
+        }
+        let role = facts.role.clone()?;
+        if role == "AXSecureTextField" || facts.subrole.as_deref() == Some("AXSecureTextField") {
+            return None;
+        }
+        // Preserve Editor::valid()'s invariant that the focused field belongs to the focused window.
+        if element(&field, "AXWindow").as_ref() != Some(&window) {
+            return None;
+        }
+        let id = Identity {
+            source: source()?,
+            role: role.clone(),
+            document: string(&window, "AXDocument").ok()?,
+            identifier: string(&field, "AXIdentifier").ok()?,
+        };
+        let is_web = role == "AXWebArea" || web(&field);
+        let editor = Editor {
             process: self.process,
             app: self.app,
             window,
             field,
             id,
-            web,
+            web: is_web,
             _main: mtm,
-        })
+        };
+        let f = &editor.field;
+        let sel = match selection(f, Some(&editor.id.role)) {
+            Ok(sel) => sel,
+            Err(()) => {
+                diag::record(
+                    "capture_failed",
+                    &[
+                        ("stage", "capabilities_selection"),
+                        ("role", &editor.id.role),
+                    ],
+                );
+                return None;
+            }
+        };
+        let selected_empty = if sel.is_none() {
+            string(f, "AXSelectedText").ok()?.map(|s| s.is_empty())
+        } else {
+            None
+        };
+        let mut marked = false;
+        for key in ["AXMarkedTextRange", "AXTextInputMarkedRange"] {
+            if let Some(v) = attr(f, key).ok()? {
+                marked |= !range(&v).ok()?.is_empty()
+            }
+        }
+        let caps = Capabilities {
+            standard: matches!(
+                editor.id.role.as_str(),
+                "AXTextArea" | "AXTextField" | "AXComboBox"
+            ),
+            web: editor.web,
+            single_line: single_line_field(&editor.id.role, facts.subrole.as_deref(), editor.web),
+            inline: editor.id.source == chimein_macos::wire::IME_MODE
+                || editor.id.source == chimein_macos::wire::BUNDLE,
+            writable: facts.selected_writable,
+            value_writable: !facts.selected_writable && facts.value_writable,
+            editable: facts.editable,
+            focused: flag(f, "AXFocused").ok()?,
+            marked,
+            selection: sel,
+            selected_empty,
+            count: editor.count()?,
+        };
+        Some((editor, caps))
     }
 
     pub fn non_text(&self) -> Option<Surface> {
@@ -964,6 +1189,112 @@ mod tests {
             Some("AXSearchField"),
             true
         ));
+    }
+
+    #[test]
+    fn single_pass_focus_facts_never_reads_any_attribute_twice() {
+        struct CountingReader {
+            role: Option<&'static str>,
+            subrole: Option<&'static str>,
+            protected: Option<bool>,
+            editable: Option<bool>,
+            sel_writable: bool,
+            val_writable: bool,
+            reads: [usize; 6],
+        }
+        impl CountingReader {
+            fn total_reads(&self) -> usize {
+                self.reads.iter().sum()
+            }
+        }
+        impl FieldAttrReader for CountingReader {
+            fn role(&mut self) -> Result<Option<String>> {
+                self.reads[0] += 1;
+                Ok(self.role.map(str::to_owned))
+            }
+            fn subrole(&mut self) -> Result<Option<String>> {
+                self.reads[1] += 1;
+                Ok(self.subrole.map(str::to_owned))
+            }
+            fn protected_content(&mut self) -> Result<Option<bool>> {
+                self.reads[2] += 1;
+                Ok(self.protected)
+            }
+            fn editable(&mut self) -> Result<Option<bool>> {
+                self.reads[3] += 1;
+                Ok(self.editable)
+            }
+            fn selected_writable(&mut self) -> Result<bool> {
+                self.reads[4] += 1;
+                Ok(self.sel_writable)
+            }
+            fn value_writable(&mut self) -> Result<bool> {
+                self.reads[5] += 1;
+                Ok(self.val_writable)
+            }
+        }
+
+        // 1. Secure text field short-circuits after 1 read (AXRole).
+        let mut secure = CountingReader {
+            role: Some("AXSecureTextField"),
+            subrole: None,
+            protected: None,
+            editable: Some(true),
+            sel_writable: true,
+            val_writable: true,
+            reads: [0; 6],
+        };
+        assert_eq!(
+            read_focus_facts_once(&mut secure).unwrap().1,
+            FocusKind::Protected
+        );
+        assert_eq!(secure.total_reads(), 1);
+
+        // 2. Non-text clipboard surface (e.g. Finder AXGroup) skips writability checks (4 reads).
+        let mut desktop = CountingReader {
+            role: Some("AXGroup"),
+            subrole: None,
+            protected: Some(false),
+            editable: Some(false),
+            sel_writable: true,
+            val_writable: true,
+            reads: [0; 6],
+        };
+        assert_eq!(
+            read_focus_facts_once(&mut desktop).unwrap().1,
+            FocusKind::Clipboard
+        );
+        assert_eq!(desktop.reads, [1, 1, 1, 1, 0, 0]);
+
+        // 3. Writable standard editor skips redundant AXValue writability check (5 reads).
+        let mut editor = CountingReader {
+            role: Some("AXTextArea"),
+            subrole: None,
+            protected: Some(false),
+            editable: Some(true),
+            sel_writable: true,
+            val_writable: true,
+            reads: [0; 6],
+        };
+        let (facts, kind) = read_focus_facts_once(&mut editor).unwrap();
+        assert_eq!(kind, FocusKind::Editor);
+        assert!(facts.selected_writable);
+        assert_eq!(editor.reads, [1, 1, 1, 1, 1, 0]);
+
+        // 4. Terminal editor (writable value only) reads each attribute at most once (6 reads).
+        let mut terminal = CountingReader {
+            role: Some("AXTextArea"),
+            subrole: None,
+            protected: Some(false),
+            editable: Some(true),
+            sel_writable: false,
+            val_writable: true,
+            reads: [0; 6],
+        };
+        let (facts, kind) = read_focus_facts_once(&mut terminal).unwrap();
+        assert_eq!(kind, FocusKind::Editor);
+        assert!(!facts.selected_writable && facts.value_writable);
+        assert_eq!(terminal.reads, [1, 1, 1, 1, 1, 1]);
     }
 
     #[test]
