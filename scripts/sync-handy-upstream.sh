@@ -43,11 +43,11 @@ DEST="$ROOT/apps/macos/src"
 imports=(
   memory.rs engine_supervisor/{mod,protocol,worker}.rs
   audio_toolkit/{constants,cpu_engine}.rs
-  audio_toolkit/vad/{mod,earshot,smoothed}.rs
+  audio_toolkit/vad/earshot.rs
   audio_toolkit/audio/{utils,visualizer}.rs
 )
 adaptations=(
-  engine_supervisor/supervisor.rs audio_toolkit/vad/silero.rs
+  engine_supervisor/supervisor.rs audio_toolkit/vad/{mod,silero,smoothed}.rs
   audio_toolkit/audio/{sink.rs,sink/tests.rs}
 )
 header() {

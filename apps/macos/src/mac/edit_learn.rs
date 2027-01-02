@@ -91,13 +91,22 @@ pub fn arm_verified_insertion(inserted: &str, pid: i32, field: CFRetained<AXUIEl
     arm(inserted, LEARN_ENABLED.load(Ordering::Relaxed), pid, field);
 }
 
-/// Evaluate the watch on the main thread. Callers on the UI task must wait so a
-/// later insertion cannot arm before the previous watch is closed. Shutdown and
-/// the next dictation also wait for the background writer.
+/// Evaluate the watch on the main thread. Shutdown and purge wait so pending
+/// writes finish before teardown.
 pub fn finish_on_main() {
     chimein_macos::on_main_sync(|_| {
         finish();
         join_writer();
+    });
+}
+
+/// Evaluate any prior edit-learning watch asynchronously on the main thread
+/// without blocking dictation startup on AX reads or disk writer joins.
+/// GCD main-queue FIFO still guarantees the prior watch closes before the new
+/// dictation's `Delivery::finish` can arm a fresh watch.
+pub fn finish_async() {
+    chimein_macos::on_main(|_| {
+        finish();
     });
 }
 
@@ -138,8 +147,18 @@ pub fn finish() {
         return;
     }
     let inserted = snapshot.inserted;
-    join_writer();
-    let handle = std::thread::spawn(move || persist_edit(&inserted, &edited));
+    let prev = WRITER
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .take();
+    let handle = std::thread::spawn(move || {
+        // Serialize behind any previous writer off the main thread so hotkey
+        // startup and UI events never stall on disk I/O.
+        if let Some(prev) = prev {
+            let _ = prev.join();
+        }
+        persist_edit(&inserted, &edited);
+    });
     *WRITER
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(handle);

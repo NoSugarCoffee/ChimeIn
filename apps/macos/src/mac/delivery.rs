@@ -1,5 +1,5 @@
 use super::{
-    ax::{self, Changes, Editor, Focus, Surface, Watch},
+    ax::{self, Changes, Editor, Focus, FocusResolution, Surface, Watch},
     diag, practice, shortcuts,
     target::{Permit, Route, Target},
     *,
@@ -151,7 +151,7 @@ fn store_caret(id: u64, context: CaretContext) {
 }
 thread_local! {
     static SEQUENCE:Cell<u64>=const{Cell::new(0)};
-    static PENDING:RefCell<Option<Origin>>=const{RefCell::new(None)};
+    static PENDING:RefCell<Option<PendingSnapshot>>=const{RefCell::new(None)};
     static CURRENT:RefCell<Option<Delivery>>=const{RefCell::new(None)};
     static ENTERED: RefCell<Option<(i32, objc2_core_foundation::CFRetained<objc2_application_services::AXUIElement>)>> =
         const { RefCell::new(None) };
@@ -239,17 +239,18 @@ struct External {
     target: Destination,
     changes: Rc<Changes>,
     clicks: u32,
+    captured_at: Instant,
     _ax: Watch,
     _activation: Observer,
     _input: Distributed,
     _keys: shortcuts::Monitor,
 }
 impl External {
-    fn capture(
+    fn capture_resolved(
         m: MainThreadMarker,
         app: Retained<NSRunningApplication>,
         held: Option<HeldKey>,
-    ) -> Option<Self> {
+    ) -> Result<Option<Self>, Key> {
         let clicks = shortcuts::clicks();
         let changes = Rc::new(Changes::default());
         let flag = changes.invalid.clone();
@@ -265,47 +266,65 @@ impl External {
             let _ = flag.set("input-source");
         });
         let flag = changes.invalid.clone();
-        let keys = shortcuts::Monitor::global(NSEventMask::KeyDown, move |_, event| {
+        let Some(keys) = shortcuts::Monitor::global(NSEventMask::KeyDown, move |_, event| {
             shortcuts::guard_input(&flag, held, event);
-        })?;
-        let Some(focus) = Focus::capture(app) else {
-            diag::record("capture_failed", &[("stage", "focus_capture")]);
-            return None;
+        }) else {
+            return Ok(None);
         };
-        let surface = focus.non_text();
-        let observer = Watch::new(m, &focus, surface.is_none(), changes.clone())?;
-        // Decide once at activation whether the target is an editor or non-text surface.
-        let target = match surface {
-            Some(surface) => Destination::Clipboard {
-                focus,
-                surface,
-                generation: NSPasteboard::generalPasteboard().changeCount(),
-            },
-            None => {
-                let Some(editor) = focus.editor(m) else {
+        let Some(resolved) = Focus::capture_resolved(app) else {
+            diag::record("capture_failed", &[("stage", "focus_capture")]);
+            return Ok(None);
+        };
+        match resolved {
+            FocusResolution::Protected => Err(Key::Protected),
+            FocusResolution::Clipboard { focus, surface } => {
+                let Some(observer) = Watch::new(m, &focus, false, changes.clone()) else {
+                    return Ok(None);
+                };
+                let target = Destination::Clipboard {
+                    focus,
+                    surface,
+                    generation: NSPasteboard::generalPasteboard().changeCount(),
+                };
+                Ok(Some(Self {
+                    target,
+                    changes,
+                    clicks,
+                    captured_at: Instant::now(),
+                    _ax: observer,
+                    _activation: activation,
+                    _input: input,
+                    _keys: keys,
+                }))
+            }
+            FocusResolution::Editor { focus, facts } => {
+                let Some(observer) = Watch::new(m, &focus, true, changes.clone()) else {
+                    return Ok(None);
+                };
+                let Some((editor, caps)) = focus.into_editor_and_capabilities(m, &facts) else {
                     diag::record("capture_failed", &[("stage", "editor_identity")]);
-                    return None;
+                    return Ok(None);
                 };
                 let role = editor.role().to_owned();
-                let Some(target) = Target::capture(editor) else {
+                let Some(target) = Target::capture_from_capabilities(editor, caps) else {
                     diag::record(
                         "capture_failed",
                         &[("stage", "target_capture"), ("role", &role)],
                     );
-                    return None;
+                    return Ok(None);
                 };
-                Destination::Editor(target)
+                Ok(Some(Self {
+                    target: Destination::Editor(target),
+                    changes,
+                    clicks,
+                    captured_at: Instant::now(),
+                    _ax: observer,
+                    _activation: activation,
+                    _input: input,
+                    _keys: keys,
+                }))
             }
-        };
-        Some(Self {
-            target,
-            changes,
-            clicks,
-            _ax: observer,
-            _activation: activation,
-            _input: input,
-            _keys: keys,
-        })
+        }
     }
     fn unchanged(&self) -> bool {
         self.changes.invalid.get().is_none() && self.clicks == shortcuts::clicks()
@@ -314,6 +333,29 @@ impl External {
 enum Origin {
     Local,
     External(Option<Box<External>>),
+}
+
+enum PendingSnapshot {
+    Origin(Origin),
+    Denied,
+}
+
+pub struct SnapshotPreflight {
+    pub token: u64,
+    app: Retained<NSRunningApplication>,
+}
+
+/// How long an immediately-captured `External` snapshot may skip redundant
+/// re-verification IPCs in `Delivery::open` when `unchanged()` holds and
+/// `secure_input()` is false.
+const FRESH_SNAPSHOT_WINDOW: Duration = Duration::from_millis(50);
+
+fn should_skip_open_reverify(
+    unchanged: bool,
+    elapsed: Duration,
+    secure_input_enabled: bool,
+) -> bool {
+    unchanged && !secure_input_enabled && elapsed < FRESH_SNAPSHOT_WINDOW
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -337,40 +379,72 @@ fn own_app_route(pad_focused: bool, blocked: bool) -> OwnAppRoute {
     }
 }
 
-pub fn snapshot(m: MainThreadMarker, held: Option<HeldKey>) -> Result<u64, Key> {
+/// Fast, zero-AX-IPC preflight on the main thread so audio capture can spawn
+/// immediately while `complete_snapshot` performs the AX target snapshot in parallel.
+pub fn preflight_snapshot() -> Result<SnapshotPreflight, Key> {
     if chimein_macos::secure_input() {
         return Err(Key::Protected);
     }
     let app = ax::front().ok_or(Key::NeedsAccess)?;
-    let origin = if app.processIdentifier() == std::process::id() as i32 {
-        let pad_focused = practice::pad_focused();
-        // A focused practice pad is local. Do not query Accessibility for a
-        // protected field on that path; snapshot already rejected Secure Input.
-        match own_app_route(pad_focused, !pad_focused && ax::blocked()) {
-            OwnAppRoute::Local => Origin::Local,
-            OwnAppRoute::Protected => return Err(Key::Protected),
-            OwnAppRoute::External => {
-                Origin::External(External::capture(m, app, held).map(Box::new))
-            }
-        }
-    } else {
-        if !ax::trusted() {
-            return Err(Key::NeedsAccess);
-        }
-        if ax::blocked() {
-            return Err(Key::Protected);
-        }
-        Origin::External(External::capture(m, app, held).map(Box::new))
-    };
+    if app.processIdentifier() != std::process::id() as i32 && !ax::trusted() {
+        return Err(Key::NeedsAccess);
+    }
     let token = SEQUENCE.get().wrapping_add(1);
     SEQUENCE.set(token);
-    PENDING.set(Some(origin));
+    PENDING.set(None);
     later(Duration::from_secs(2), move |_| {
         if SEQUENCE.get() == token {
             PENDING.take();
         }
     });
-    Ok(token)
+    Ok(SnapshotPreflight { token, app })
+}
+
+/// Completes the single-pass AX snapshot on the main thread right after
+/// `HoldPress` / `HandsFreeToggle` has been dispatched to the UI task.
+/// If a password/protected field is detected, records `PendingSnapshot::Denied`
+/// so `delivery::start` cancels the in-flight capture fail-closed.
+pub fn complete_snapshot(
+    m: MainThreadMarker,
+    preflight: SnapshotPreflight,
+    held: Option<HeldKey>,
+) -> Result<(), Key> {
+    if SEQUENCE.get() != preflight.token {
+        return Ok(());
+    }
+    let SnapshotPreflight { token, app } = preflight;
+    if chimein_macos::secure_input() {
+        PENDING.set(Some(PendingSnapshot::Denied));
+        return Err(Key::Protected);
+    }
+    let result = if app.processIdentifier() == std::process::id() as i32 {
+        let pad_focused = practice::pad_focused();
+        // A focused practice pad is local. Do not query Accessibility for a
+        // protected field on that path; preflight already rejected Secure Input.
+        match own_app_route(pad_focused, false) {
+            OwnAppRoute::Local => Ok(Origin::Local),
+            OwnAppRoute::Protected => Err(Key::Protected),
+            OwnAppRoute::External => External::capture_resolved(m, app, held)
+                .map(|captured| Origin::External(captured.map(Box::new))),
+        }
+    } else {
+        External::capture_resolved(m, app, held)
+            .map(|captured| Origin::External(captured.map(Box::new)))
+    };
+    if SEQUENCE.get() != token {
+        return Ok(());
+    }
+    match result {
+        Ok(origin) => {
+            PENDING.set(Some(PendingSnapshot::Origin(origin)));
+            timing!("target_snapshot token={token}");
+            Ok(())
+        }
+        Err(err) => {
+            PENDING.set(Some(PendingSnapshot::Denied));
+            Err(err)
+        }
+    }
 }
 
 #[derive(Default)]
@@ -407,13 +481,23 @@ impl Delivery {
         let mut host = None;
         let mut changed = false;
         if let Some(Origin::External(captured)) = origin {
-            if ax::blocked() {
+            if chimein_macos::secure_input() {
+                return Err(Receipt::Denied);
+            }
+            let skip_reverify = captured.as_ref().is_some_and(|h| {
+                should_skip_open_reverify(h.unchanged(), h.captured_at.elapsed(), false)
+            });
+            if !skip_reverify && ax::blocked() {
                 return Err(Receipt::Denied);
             }
             host = captured;
-            changed = !host
-                .as_ref()
-                .is_some_and(|h| h.unchanged() && h.target.matches(true));
+            changed = if skip_reverify {
+                false
+            } else {
+                !host
+                    .as_ref()
+                    .is_some_and(|h| h.unchanged() && h.target.matches(true))
+            };
             if let Some(pid) = host
                 .as_ref()
                 .filter(|_| !changed)
@@ -918,17 +1002,25 @@ pub fn start(id: u64, live: bool, token: u64, sample: bool) {
         if let Some(mut old) = CURRENT.take() {
             old.abort()
         }
-        let origin = if token == 0 {
+        let pending = if token == 0 {
             None
         } else if token == SEQUENCE.get() {
             PENDING.take()
         } else {
             None
         };
-        if token != 0 && origin.is_none() {
-            inform(id, Receipt::Interrupted);
-            return;
-        }
+        let origin = match pending {
+            Some(PendingSnapshot::Denied) => {
+                inform(id, Receipt::Denied);
+                return;
+            }
+            Some(PendingSnapshot::Origin(origin)) => Some(origin),
+            None if token != 0 => {
+                inform(id, Receipt::Interrupted);
+                return;
+            }
+            None => None,
+        };
         match Delivery::open(m, id, origin, live, sample) {
             Ok(d) => {
                 if d.external {
@@ -1449,6 +1541,36 @@ mod tests {
         // Another session must not inherit stale caret context from session 41.
         assert_eq!(finish_text(42, "先核对接口。", false), "先核对接口。");
         assert_eq!(finish_text(42, "先核对接口。", true), "先核对接口");
+    }
+
+    #[test]
+    fn parallel_snapshot_denied_aborts_delivery_fail_closed() {
+        SEQUENCE.set(77);
+        PENDING.set(Some(PendingSnapshot::Denied));
+        let taken = PENDING.take();
+        assert!(matches!(taken, Some(PendingSnapshot::Denied)));
+        // Fresh unchanged snapshot skips duplicate open re-verify, but secure input
+        // or stale/changed state always forces full verification.
+        assert!(should_skip_open_reverify(
+            true,
+            Duration::from_millis(5),
+            false
+        ));
+        assert!(!should_skip_open_reverify(
+            true,
+            Duration::from_millis(5),
+            true
+        ));
+        assert!(!should_skip_open_reverify(
+            false,
+            Duration::from_millis(5),
+            false
+        ));
+        assert!(!should_skip_open_reverify(
+            true,
+            FRESH_SNAPSHOT_WINDOW,
+            false
+        ));
     }
 
     #[test]

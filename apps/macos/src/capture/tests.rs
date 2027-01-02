@@ -46,6 +46,7 @@ fn cancelled_before_open_never_touches_the_device() {
         &actions,
         &notify,
         None,
+        None,
         |config| {
             opened = true;
             FakeMic::new(48000, 1).open(config, None, Duration::from_secs(2))
@@ -72,6 +73,7 @@ fn missing_selected_device_opens_the_system_default() {
         &actions,
         &notify,
         Some("coreaudio:gone".into()),
+        None,
         |config| {
             opened.push(config.device.clone());
             if config.device.as_deref() == Some("coreaudio:gone") {
@@ -104,6 +106,7 @@ fn selected_device_permission_error_does_not_fall_back() {
         &actions,
         &notify,
         Some("fake:mic".into()),
+        None,
         |config| {
             opened.push(config.device.clone());
             mic.fail_next_open(FakeError::PermissionDenied);
@@ -129,6 +132,7 @@ fn release_during_open_closes_without_starting_or_recognizing() {
         ),
         &actions,
         &notify,
+        None,
         None,
         |config| {
             let recorder = mic.open(config, None, Duration::from_secs(2))?;
@@ -157,7 +161,7 @@ fn first_quiet_marker_survives_recorder_and_both_vad_policies() {
             );
             let (_controller, actions) = mpsc::channel();
             let notify: Notify = Arc::new(|_| {});
-            let recorder = start_microphone(N, sink, &actions, &notify, None, |config| {
+            let recorder = start_microphone(N, sink, &actions, &notify, None, None, |config| {
                 mic.open(config, None, Duration::from_secs(2))
             })
             .unwrap()
@@ -358,6 +362,7 @@ fn fake_device_startup_distinguishes_cancel_timeout_and_overrun() -> Result<()> 
             mark: engine.cancel_mark(),
             engine,
             vad: vad.clone(),
+            vad_pool: Arc::new(Mutex::new(None)),
             default_language: None,
             preview: ActivePreview::None,
             notify: Arc::new(move |ev| {
@@ -428,4 +433,52 @@ fn fake_device_startup_distinguishes_cancel_timeout_and_overrun() -> Result<()> 
         }
     }
     Ok(())
+}
+
+#[test]
+fn vad_pool_reuses_detector_across_sessions_and_reclaims_on_early_cancel() {
+    use std::sync::atomic::AtomicUsize;
+
+    let created = Arc::new(AtomicUsize::new(0));
+    let make = || {
+        created.fetch_add(1, Ordering::SeqCst);
+        let detector = SmoothedVad::new(
+            Box::new(Pulse),
+            frames_for_duration_ms(VAD_PREFILL_MS, N),
+            15,
+            frames_for_duration_ms(VAD_ONSET_MS, N),
+        );
+        Ok(CaptureVad::new(Box::new(detector), 15, 52))
+    };
+
+    let pool = Mutex::new(None);
+    // First session creates one detector and returns it to the pool.
+    let first = acquire_vad(&pool, make).unwrap();
+    assert_eq!(created.load(Ordering::SeqCst), 1);
+    release_vad(&pool, first);
+
+    // Second session reuses the pooled detector without creating a new one.
+    let second = acquire_vad(&pool, make).unwrap();
+    assert_eq!(created.load(Ordering::SeqCst), 1);
+
+    // Early cancel before microphone open reclaims the detector into the pool.
+    let (tx, actions) = mpsc::channel();
+    tx.send(Action::Cancel).unwrap();
+    let sink = CaptureSink::new(
+        second,
+        VadPolicy::Offline,
+        Arc::new(|_| {}),
+        Arc::new(|_| {}),
+        || {},
+    );
+    let notify: Notify = Arc::new(|_| {});
+    let rec = start_microphone(N, sink, &actions, &notify, None, Some(&pool), |config| {
+        FakeMic::new(48_000, 1).open(config, None, Duration::from_secs(2))
+    })
+    .unwrap();
+    assert!(rec.is_none());
+
+    // Third session still reuses the reclaimed detector.
+    let _third = acquire_vad(&pool, make).unwrap();
+    assert_eq!(created.load(Ordering::SeqCst), 1);
 }

@@ -14,14 +14,14 @@ ChimeIn is a clean independent repository ([ADR-0001](../adr/0001-native-macos-s
 |---|---|---|---|
 | `src-tauri/src/engine_supervisor/*.rs` | `apps/macos/src/engine_supervisor/` | Isolated child-process supervisor & worker for `transcribe.cpp` Metal inference | Queue stream initialization before dispatching microphone work. Preserve command order and skip cancelled starts. |
 | `src-tauri/src/audio_toolkit/{constants,cpu_engine}.rs` | `apps/macos/src/audio_toolkit/` | 16 kHz audio constants & CPU backend init | None (verbatim import) |
-| `src-tauri/src/audio_toolkit/vad/*.rs` | `apps/macos/src/audio_toolkit/vad/` | Silero VAD v6.2, Earshot, and Smoothed VAD | Share immutable Silero model weights and create a fresh session per utterance. |
-| `src-tauri/src/audio_toolkit/audio/{sink.rs,sink/*,visualizer.rs,utils.rs}` | `apps/macos/src/audio_toolkit/audio/` | Capture sink, speech-band FFT visualizer, WAV helpers | Signal readiness directly on the first valid chunk and trace onset offsets on request. |
+| `src-tauri/src/audio_toolkit/vad/*.rs` | `apps/macos/src/audio_toolkit/vad/` | Silero VAD v6.2, Earshot, and Smoothed VAD | Share immutable Silero model weights, reuse pooled `CaptureVad` across utterances, and rescue single-frame voiced short utterances on stop. |
+| `src-tauri/src/audio_toolkit/audio/{sink.rs,sink/*,visualizer.rs,utils.rs}` | `apps/macos/src/audio_toolkit/audio/` | Capture sink, speech-band FFT visualizer, WAV helpers | Signal readiness directly on the first valid chunk, trace onset offsets on request, and flush rescued short utterances in `finish()`. |
 | `src-tauri/src/memory.rs` | `apps/macos/src/memory.rs` | Worker allocator trim hooks (no-op on macOS) | None (verbatim import) |
 | `src-tauri/src/catalog/catalog.json` (selected entries) | `crates/chimein-core/src/registry.rs` | Pinned `Qwen3-ASR 0.6B`, `Qwen3-ASR 1.7B`, `SenseVoice Small`, `Parakeet TDT 0.6B v2`, & `Nemotron 3.5 Streaming 0.6B` revision/size/SHA-256 metadata | Extracted into typed `V1_CATALOG` |
 
 ### Sync Procedure
-1. Run `bash scripts/sync-handy-upstream.sh <handy-commit-or-local-path>`. The script checks the MIT text, then refreshes the 11 unmodified bodies with attribution headers.
-2. Port upstream changes manually for `engine_supervisor/supervisor.rs`, `audio_toolkit/vad/silero.rs`, `audio_toolkit/audio/sink.rs` and `audio_toolkit/audio/sink/tests.rs`. Review the diff and run `python3 -B scripts/test-notices.py`.
+1. Run `bash scripts/sync-handy-upstream.sh <handy-commit-or-local-path>`. The script checks the MIT text, then refreshes the 9 unmodified bodies with attribution headers.
+2. Port upstream changes manually for `engine_supervisor/supervisor.rs`, `audio_toolkit/vad/{mod,silero,smoothed}.rs`, `audio_toolkit/audio/sink.rs` and `audio_toolkit/audio/sink/tests.rs`. Review the diff and run `python3 -B scripts/test-notices.py`.
 3. Run `cargo test --workspace` and `./apps/macos/package.sh` + `--probe --batch` + `--probe` + `--cycles`.
 4. Update the **Pinned Upstream Commit**, notices and acknowledgments together.
 
