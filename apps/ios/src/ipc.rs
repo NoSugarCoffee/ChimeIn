@@ -594,7 +594,7 @@ pub fn keyboard_handshake(open_access: bool) -> Handshake {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chimein_core::dictionary::DictionaryEntry;
+    use chimein_core::dictionary::{DictionaryEntry, EntrySource};
 
     #[test]
     fn handshake_dictionary_and_voice_round_trip_without_network_payloads() {
@@ -614,6 +614,9 @@ mod tests {
                 id: "api".into(),
                 preferred: "API".into(),
                 aliases: vec!["api".into()],
+                source: EntrySource::Manual,
+                use_count: 0,
+                voice_aliases: Vec::new(),
             }],
             developer_enabled: false,
         };

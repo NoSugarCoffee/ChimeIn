@@ -11,6 +11,7 @@ use crate::{
     session::{load_dictionary, TypingSession},
     space::{SpaceEffect, SpaceGesture},
     voice::{VoiceEffect, VoiceLoop, VoicePhase},
+    voice_punct,
     warm::{self, VoiceCommand, VoiceSessionTicket},
 };
 use block2::RcBlock;
@@ -1216,6 +1217,7 @@ impl Controller {
             VoiceEffect::Insert { id, text } => {
                 *self.ivars().space_banner.borrow_mut() = None;
                 if self.document().is_some() {
+                    let text = self.finished_voice_text(&text);
                     self.textDocumentProxy()
                         .insertText(&NSString::from_str(&text));
                     self.ivars().voice_loop.borrow_mut().mark_inserted(id);
@@ -1267,9 +1269,29 @@ impl Controller {
             self.cancel_ready_voice();
         }
         if claimed && self.document().as_ref() == Some(&doc) && item.remaining() > 0 {
+            let text = self.finished_voice_text(&item.text);
             self.textDocumentProxy()
-                .insertText(&NSString::from_str(&item.text));
+                .insertText(&NSString::from_str(&text));
         }
+    }
+
+    fn finished_voice_text(&self, text: &str) -> String {
+        // document() already refused secure, password, and phone fields, so this
+        // read never runs for those proxies.
+        if self.document().is_none() {
+            return voice_punct::finish_voice_text(text, false, None, 0, 0);
+        }
+        let proxy = self.textDocumentProxy();
+        let after = proxy
+            .documentContextAfterInput()
+            .map(|value| value.to_string());
+        voice_punct::finish_voice_text(
+            text,
+            true,
+            after.as_deref(),
+            proxy.returnKeyType().0,
+            proxy.keyboardType().0,
+        )
     }
 
     fn cancel_ready_voice(&self) {

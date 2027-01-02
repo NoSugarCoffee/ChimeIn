@@ -596,6 +596,10 @@ pub struct Preferences {
     pub qwen_live_preview: bool,
     #[serde(default = "default_true")]
     pub auto_space_cjk: bool,
+    /// Drop a trailing statement period on finished dictation. Default off.
+    /// Missing keys in older preferences stay off.
+    #[serde(default)]
+    pub omit_trailing_period: bool,
     /// Learn correction suggestions from local post-dictation edits. Default on.
     #[serde(default = "default_true")]
     pub learn_from_post_dictation_edits: bool,
@@ -635,6 +639,7 @@ impl Default for Preferences {
             live_preview: false,
             qwen_live_preview: true,
             auto_space_cjk: true,
+            omit_trailing_period: false,
             learn_from_post_dictation_edits: true,
             hold_shortcut: None,
             hands_free_shortcut: None,
@@ -715,6 +720,14 @@ impl Preferences {
         Ok(())
     }
 
+    pub fn save_omit_trailing_period(&mut self, path: &Path, enabled: bool) -> Result<()> {
+        let mut next = self.clone();
+        next.omit_trailing_period = enabled;
+        next.save_atomic(path)?;
+        *self = next;
+        Ok(())
+    }
+
     pub fn save_learn_from_post_dictation_edits(
         &mut self,
         path: &Path,
@@ -780,6 +793,7 @@ mod tests {
         assert!(!p.live_preview);
         assert!(p.qwen_live_preview);
         assert!(p.auto_space_cjk);
+        assert!(!p.omit_trailing_period);
         assert!(p.learn_from_post_dictation_edits);
         assert!(p.hold_shortcut.is_none());
         assert!(p.hands_free_shortcut.is_none());
@@ -963,6 +977,17 @@ mod tests {
         legacy.as_object_mut().unwrap().remove("auto_space_cjk");
         let loaded: Preferences = serde_json::from_value(legacy).unwrap();
         assert!(loaded.auto_space_cjk);
+    }
+
+    #[test]
+    fn legacy_preferences_without_omit_trailing_period_default_to_false() {
+        let mut legacy = serde_json::to_value(Preferences::default()).unwrap();
+        legacy
+            .as_object_mut()
+            .unwrap()
+            .remove("omit_trailing_period");
+        let loaded: Preferences = serde_json::from_value(legacy).unwrap();
+        assert!(!loaded.omit_trailing_period);
     }
 
     #[test]

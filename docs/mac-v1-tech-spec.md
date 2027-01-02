@@ -112,6 +112,7 @@ Every subsystem owns a single concurrency domain; cross-thread state mutation is
 
 ### 3.5 `Preferences` & Shortcut Validation (`settings.rs`)
 - **Path:** `~/Library/Application Support/com.chimein.macos/preferences.json` (atomic `.tmp` + `rename`).
+- **Trailing period:** `crates/chimein-core/src/punctuation.rs` adjusts the finished string after spacing. `omit_trailing_period` defaults to false, and a preferences file that omits the key stays false. macOS reads at most 8 UTF-16 units after the caret through `AXStringForRange`, or through the IMK `stringFromRange` / `attributedSubstringFromRange` path, and classifies single-line controls only by `AXSearchField`, `AXComboBox`, and `AXTextField`. `AXTextArea`, `AXWebArea`, and secure fields are not single-line. A failed read leaves `after_caret` unset.
 - **Schema (`v2`):**
 ```json
 {
@@ -119,6 +120,7 @@ Every subsystem owns a single concurrency domain; cross-thread state mutation is
   "selected_model_id": "qwen3-asr-0.6b",
   "live_preview": false,
   "qwen_live_preview": true,
+  "omit_trailing_period": false,
   "hold_shortcut": {
     "kind": "solo_modifier",
     "key_code": 56,

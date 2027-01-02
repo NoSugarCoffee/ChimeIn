@@ -224,6 +224,7 @@ enum Message {
     SwitchModel(String),
     ToggleLivePreview,
     ToggleAutoSpaceCjk,
+    ToggleOmitTrailingPeriod,
     SelectMicrophone(Option<String>),
     RefreshMicrophones,
     Shortcut(shortcut_ui::Action),
@@ -555,6 +556,7 @@ fn surface() -> impl IntoElement {
     let selected_model = signal(initial_prefs.selected_model_id.clone());
     let live_preview = signal(initial_prefs.live_preview);
     let auto_space_cjk = signal(initial_prefs.auto_space_cjk);
+    let omit_trailing_period = signal(initial_prefs.omit_trailing_period);
     let shortcuts = shortcut_ui::Panel::new(&initial_prefs);
     let select_tab = move |target: NavTab| {
         shortcuts.cancel();
@@ -1176,6 +1178,17 @@ fn surface() -> impl IntoElement {
                         eprintln!("chimein: failed to save auto_space_cjk preference");
                     }
                 }
+                Message::ToggleOmitTrailingPeriod => {
+                    let next = !prefs.omit_trailing_period;
+                    let saved = prefs_path
+                        .as_deref()
+                        .is_some_and(|p| prefs.save_omit_trailing_period(p, next).is_ok());
+                    if saved {
+                        omit_trailing_period.set(prefs.omit_trailing_period);
+                    } else {
+                        eprintln!("chimein: failed to save omit_trailing_period preference");
+                    }
+                }
                 Message::RefreshMicrophones => {
                     // Window open and focus reuse this message. Inline may have
                     // fallen back while Settings stayed open, so reload status.
@@ -1658,12 +1671,13 @@ fn surface() -> impl IntoElement {
                     draft_only,
                 } if ticket == id && running && !session.awaiting_receipt() => {
                     fallback.set(matches!(output.route_used, RouteUsed::FallbackRaw(_)));
-                    if matches!(route, PreviewRoute::Caption) {
-                        hud.preview(&output.final_text, "");
-                    }
                     let deadline = now + session.remaining(now);
-                    let Some((submitted, session_draft_only)) = session.submit(output.final_text)
-                    else {
+                    let finished =
+                        delivery::finish_text(id, &output.final_text, prefs.omit_trailing_period);
+                    if matches!(route, PreviewRoute::Caption) {
+                        hud.preview(&finished, "");
+                    }
+                    let Some((submitted, session_draft_only)) = session.submit(finished) else {
                         continue;
                     };
                     pending_original = output.changed.then_some(output.original_raw);
@@ -1693,7 +1707,12 @@ fn surface() -> impl IntoElement {
                     } else {
                         status.set(UiText::label(Strings::verifying_write));
                         timing!("write_request session={id}");
-                        delivery::finish(id, submitted.to_owned(), deadline);
+                        delivery::finish(
+                            id,
+                            submitted.to_owned(),
+                            deadline,
+                            prefs.omit_trailing_period,
+                        );
                     }
                 }
                 Message::Audio(ticket, ev) if session.accepts_audio(ticket) => match ev {
@@ -1973,6 +1992,21 @@ fn surface() -> impl IntoElement {
                     move || auto_space_cjk.get(),
                     || false,
                     || send(Message::ToggleAutoSpaceCjk),
+                ),
+            ))
+            .child(divider(pal))
+            .child(row(
+                detail(
+                    pal,
+                    s.omit_trailing_period_row(),
+                    s.omit_trailing_period_hint(),
+                ),
+                toggle(
+                    pal,
+                    s.omit_trailing_period_row(),
+                    move || omit_trailing_period.get(),
+                    || false,
+                    || send(Message::ToggleOmitTrailingPeriod),
                 ),
             ));
         let original = move |generation| {

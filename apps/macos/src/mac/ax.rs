@@ -345,6 +345,19 @@ fn text_role(role: &str) -> bool {
     )
 }
 
+/// Single-line classification uses generic roles only. Text areas and web
+/// documents stay multiline even when a host also exposes a text field role
+/// on a nested control.
+pub(crate) fn single_line_field(role: &str, subrole: Option<&str>) -> bool {
+    if matches!(role, "AXTextArea" | "AXWebArea" | "AXSecureTextField")
+        || subrole == Some("AXSecureTextField")
+    {
+        return false;
+    }
+    matches!(role, "AXSearchField" | "AXComboBox" | "AXTextField")
+        || subrole == Some("AXSearchField")
+}
+
 /// Clipboard is allowed only when Accessibility shows there is no editor.
 /// Standard text roles stay editors even when a host reports them as not
 /// writable, so a failed insertion cannot become a clipboard write. Read-only
@@ -391,6 +404,55 @@ impl Editor {
     }
     pub fn learning_field(&self) -> (i32, CFRetained<AXUIElement>) {
         (self.pid(), self.field.clone())
+    }
+
+    /// Caret suffix and single-line role. Secure fields never reach this editor.
+    pub fn caret_context(&self) -> chimein_core::punctuation::CaretContext {
+        use chimein_core::punctuation::{clip_after_caret, CaretContext};
+        if chimein_macos::secure_input() || protected(&self.field) != Ok(false) {
+            return CaretContext::clipboard();
+        }
+        let subrole = string(&self.field, "AXSubrole").ok().flatten();
+        CaretContext {
+            after_caret: self.after_caret().map(|text| clip_after_caret(&text)),
+            single_line_field: single_line_field(&self.id.role, subrole.as_deref()),
+        }
+    }
+
+    fn after_caret(&self) -> Option<String> {
+        let selected = selection(&self.field).ok()??;
+        let start = selected.end;
+        if let Some(Some(count)) = self.count() {
+            if start >= count {
+                return Some(String::new());
+            }
+            let len = (count - start).min(chimein_core::punctuation::AFTER_CARET_LIMIT);
+            return self.read_suffix(start, len);
+        }
+        self.read_suffix(start, chimein_core::punctuation::AFTER_CARET_LIMIT)
+    }
+
+    fn read_suffix(&self, start: usize, len: usize) -> Option<String> {
+        if len == 0 {
+            return Some(String::new());
+        }
+        let mut raw = null();
+        let mut range = CFRange::new(start.try_into().ok()?, len.try_into().ok()?);
+        let param =
+            unsafe { AXValue::new(AXValueType::CFRange, NonNull::from(&mut range).cast())? };
+        let code = unsafe {
+            self.field.copy_parameterized_attribute_value(
+                &CFString::from_str("AXStringForRange"),
+                &param,
+                NonNull::from(&mut raw),
+            )
+        };
+        let text = copied(code, raw)
+            .ok()??
+            .downcast_ref::<CFString>()?
+            .to_string();
+        let units = text.encode_utf16().count();
+        (units > 0 && units <= len).then_some(text)
     }
     fn count(&self) -> Option<Option<usize>> {
         match attr(&self.field, "AXNumberOfCharacters").ok()? {
@@ -770,5 +832,17 @@ mod tests {
             classify_focus(&facts(Some("AXTextArea"), None, None, true, true, true)),
             FocusKind::Protected
         );
+    }
+
+    #[test]
+    fn single_line_roles_exclude_text_areas_and_web_documents() {
+        assert!(single_line_field("AXSearchField", None));
+        assert!(single_line_field("AXComboBox", None));
+        assert!(single_line_field("AXTextField", None));
+        assert!(single_line_field("AXTextField", Some("AXSearchField")));
+        assert!(!single_line_field("AXTextArea", None));
+        assert!(!single_line_field("AXWebArea", None));
+        assert!(!single_line_field("AXTextField", Some("AXSecureTextField")));
+        assert!(!single_line_field("AXTextArea", Some("AXSearchField")));
     }
 }
