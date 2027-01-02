@@ -3,10 +3,10 @@ use crate::{
     group,
     ipc::{self, Bus, Role},
     keys::{Key, Keys},
-    layout::{self, LayoutAction, LayoutState},
+    layout::{self, KeyRole, LayoutAction, LayoutState},
     marked::{MarkedCleanup, MarkedSession},
     notify,
-    palette::KeyboardPalette,
+    palette::{self, KeyboardMetrics, KeyboardPalette},
     rime,
     session::{load_dictionary, TypingSession},
     space::{SpaceEffect, SpaceGesture},
@@ -15,22 +15,28 @@ use crate::{
     warm::{self, VoiceCommand, VoiceSessionTicket},
 };
 use block2::RcBlock;
-use chimein_core::typing::{
-    CandidateSource, CompositionState, KeyInput, TypingMode, TypingOutcome, UserDictionaryConfig,
+use chimein_core::{
+    theme::AppearanceTheme,
+    typing::{
+        CandidateSource, CompositionState, KeyInput, TypingMode, TypingOutcome,
+        UserDictionaryConfig,
+    },
 };
 use dispatch2::DispatchQueue;
 use objc2::{
     define_class, msg_send,
     rc::{Allocated, Retained, Weak},
     runtime::{AnyClass, AnyObject, Bool},
-    sel, ClassType, DefinedClass, MainThreadMarker, MainThreadOnly,
+    sel, AnyThread, ClassType, DefinedClass, MainThreadMarker, MainThreadOnly,
 };
+use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_foundation::{
-    NSBundle, NSDictionary, NSLocale, NSRange, NSString, NSTimer, NSURL, NSUUID,
+    NSAttributedString, NSBundle, NSDictionary, NSLocale, NSMutableAttributedString, NSRange,
+    NSString, NSTimer, NSURL, NSUUID,
 };
 use objc2_ui_kit::{UITraitEnvironment, *};
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     ffi::{c_char, c_int},
 };
 
@@ -84,14 +90,27 @@ extern "C" fn keyboard_main(argc: c_int, argv: *mut *mut c_char) -> c_int {
     unsafe { NSExtensionMain(argc, argv) }
 }
 
+struct KeyButtonEntry {
+    key: String,
+    role: KeyRole,
+    button: Retained<UIButton>,
+}
+
 struct State {
-    rows: Retained<UIStackView>,
+    theme: AppearanceTheme,
+    metrics: KeyboardMetrics,
+    strip_container: Retained<UIView>,
+    strip_separator: Retained<UIView>,
     strip: Retained<UIStackView>,
     status: Retained<UIButton>,
     candidates: Retained<UIScrollView>,
     candidate_row: Retained<UIStackView>,
     page: Retained<UIButton>,
     page_prev: Retained<UIButton>,
+    keys_container: Retained<UIView>,
+    key_buttons: RefCell<Vec<KeyButtonEntry>>,
+    callout: Retained<UIView>,
+    callout_label: Retained<UILabel>,
     timer: RefCell<Option<Retained<NSTimer>>>,
     delete_timer: RefCell<Option<Retained<NSTimer>>>,
     keys: RefCell<Keys>,
@@ -105,6 +124,8 @@ struct State {
     space_timer: RefCell<Option<Retained<NSTimer>>>,
     space_banner: RefCell<Option<String>>,
     space_key: RefCell<Option<Retained<UIButton>>>,
+    delete_key: RefCell<Option<Retained<UIButton>>>,
+    last_dark: Cell<Option<bool>>,
 }
 
 define_class!(
@@ -126,13 +147,20 @@ define_class!(
                 .firstObject()
                 .is_some_and(|v| v.to_string().starts_with("zh"));
             let this = this.set_ivars(State {
-                rows: UIStackView::new(mtm),
+                theme: AppearanceTheme::default(),
+                metrics: KeyboardMetrics::iphone_native(),
+                strip_container: UIView::new(mtm),
+                strip_separator: UIView::new(mtm),
                 strip: UIStackView::new(mtm),
                 status: UIButton::buttonWithType(UIButtonType::System, mtm),
                 candidates: UIScrollView::new(mtm),
                 candidate_row: UIStackView::new(mtm),
                 page: UIButton::buttonWithType(UIButtonType::System, mtm),
                 page_prev: UIButton::buttonWithType(UIButtonType::System, mtm),
+                keys_container: UIView::new(mtm),
+                key_buttons: RefCell::default(),
+                callout: UIView::new(mtm),
+                callout_label: UILabel::new(mtm),
                 timer: RefCell::default(),
                 delete_timer: RefCell::default(),
                 keys: RefCell::default(),
@@ -149,6 +177,8 @@ define_class!(
                 space_timer: RefCell::default(),
                 space_banner: RefCell::default(),
                 space_key: RefCell::default(),
+                delete_key: RefCell::default(),
+                last_dark: Cell::new(None),
             });
             unsafe { msg_send![super(this),initWithNibName:name,bundle:bundle] }
         }
@@ -161,6 +191,14 @@ define_class!(
             self.open_shared_ime();
             KEYBOARD.with_borrow_mut(|slot| *slot = Some(Weak::new(self)));
             notify::observe_state(on_warm_state);
+        }
+        #[unsafe(method(viewDidLayoutSubviews))]
+        fn layout_subviews(&self) {
+            unsafe {
+                let _: () = msg_send![super(self), viewDidLayoutSubviews];
+            }
+            self.sync_appearance_if_needed();
+            self.layout_keys();
         }
         #[unsafe(method(viewDidAppear:))]
         fn appear(&self, animated: bool) {
@@ -191,6 +229,7 @@ define_class!(
             if let Some(timer) = self.ivars().timer.take() {
                 timer.invalidate();
             }
+            self.hide_callout();
             self.stop_delete_repeat();
             self.stop_space_timer();
             self.cancel_space_session();
@@ -205,6 +244,7 @@ define_class!(
             unsafe {
                 let _: () = msg_send![super(self), traitCollectionDidChange: previous];
             }
+            self.hide_callout();
             self.apply_palette();
             self.build_rows();
             self.refresh();
@@ -273,19 +313,30 @@ define_class!(
         }
         #[unsafe(method(chimeDeleteDown))]
         fn delete_down(&self) {
+            self.paint_delete_pressed(true);
             self.delete_once();
             self.start_delete_repeat();
         }
         #[unsafe(method(chimeDeleteUp))]
         fn delete_up(&self) {
+            self.paint_delete_pressed(false);
             self.stop_delete_repeat();
+        }
+        #[unsafe(method(chimeKeyDown:))]
+        fn key_down(&self, button: &UIButton) {
+            self.on_key_down(button);
+        }
+        #[unsafe(method(chimeKeyRelease:))]
+        fn key_release(&self, button: &UIButton) {
+            self.on_key_release(button);
         }
         #[unsafe(method(chimeKey:))]
         fn key(&self, button: &UIButton) {
-            let Some(label) = button.currentTitle() else {
+            self.on_key_release(button);
+            let Some(label) = self.key_token_for_button(button) else {
                 return;
             };
-            self.handle_label(&label.to_string());
+            self.handle_label(&label);
         }
         #[unsafe(method(chimeSpaceDown:withEvent:))]
         fn space_down(&self, _button: &UIButton, event: &UIEvent) {
@@ -308,38 +359,267 @@ define_class!(
 );
 
 impl Controller {
-    fn palette(&self) -> KeyboardPalette {
-        let dark = self.view().is_some_and(|view| unsafe {
+    fn is_dark_appearance(&self) -> bool {
+        if self.textDocumentProxy().keyboardAppearance() == UIKeyboardAppearance::Dark {
+            return true;
+        }
+        self.view().is_some_and(|view| unsafe {
             view.traitCollection().userInterfaceStyle() == UIUserInterfaceStyle::Dark
-        });
-        KeyboardPalette::for_dark(dark)
+        })
+    }
+
+    fn sync_appearance_if_needed(&self) {
+        let dark = self.is_dark_appearance();
+        if self.ivars().last_dark.get() != Some(dark) {
+            self.ivars().last_dark.set(Some(dark));
+            self.apply_palette();
+        }
+    }
+
+    fn palette(&self) -> KeyboardPalette {
+        palette::palette_for(self.ivars().theme, self.is_dark_appearance())
     }
 
     fn color(hex: u32) -> Retained<UIColor> {
+        Self::color_alpha(hex, 1.0)
+    }
+
+    fn color_alpha(hex: u32, alpha: f64) -> Retained<UIColor> {
         let channel = |shift: u32| ((hex >> shift) & 0xff) as f64 / 255.0;
-        UIColor::colorWithRed_green_blue_alpha(channel(16), channel(8), channel(0), 1.0)
+        UIColor::colorWithRed_green_blue_alpha(channel(16), channel(8), channel(0), alpha)
+    }
+
+    fn symbol_image(
+        name: &str,
+        point_size: f64,
+        weight: UIImageSymbolWeight,
+    ) -> Option<Retained<UIImage>> {
+        let cfg = UIImageSymbolConfiguration::configurationWithPointSize_weight(point_size, weight);
+        UIImage::systemImageNamed_withConfiguration(&NSString::from_str(name), Some(&cfg))
+            .map(|img| img.imageWithRenderingMode(UIImageRenderingMode::AlwaysTemplate))
+    }
+
+    fn key_token_for_button(&self, button: &UIButton) -> Option<String> {
+        let tag = button.tag();
+        if tag >= 0 {
+            if let Some(entry) = self.ivars().key_buttons.borrow().get(tag as usize) {
+                return Some(entry.key.clone());
+            }
+        }
+        button.currentTitle().map(|t| t.to_string())
+    }
+
+    fn key_role_for_button(&self, button: &UIButton) -> Option<KeyRole> {
+        let tag = button.tag();
+        if tag >= 0 {
+            return self
+                .ivars()
+                .key_buttons
+                .borrow()
+                .get(tag as usize)
+                .map(|entry| entry.role);
+        }
+        None
+    }
+
+    fn apply_keycap_shadow(&self, button: &UIButton, palette: KeyboardPalette) {
+        let layer = button.layer();
+        layer.setCornerRadius(self.ivars().metrics.key_corner_radius);
+        layer.setMasksToBounds(false);
+        let shadow_color = Self::color(palette.key_shadow.rgb);
+        unsafe {
+            layer.setShadowColor(Some(&shadow_color.CGColor()));
+        }
+        layer.setShadowOffset(CGSize::new(0.0, self.ivars().metrics.shadow_offset_y));
+        layer.setShadowRadius(0.0);
+        layer.setShadowOpacity(palette.key_shadow.alpha as f32);
+    }
+
+    fn paint_key_button(&self, button: &UIButton, role: KeyRole, pressed: bool) {
+        let palette = self.palette();
+        let upper = self.ivars().layout.borrow().upper;
+        let (fill, ink) = match role {
+            KeyRole::Character => (
+                if pressed {
+                    palette.key_pressed
+                } else {
+                    palette.key
+                },
+                palette.text,
+            ),
+            KeyRole::Shift => {
+                if upper {
+                    (
+                        if pressed {
+                            palette.key_pressed
+                        } else {
+                            palette.shift_active
+                        },
+                        palette.shift_active_text,
+                    )
+                } else {
+                    (
+                        if pressed {
+                            palette.function_key_pressed
+                        } else {
+                            palette.function_key
+                        },
+                        palette.text,
+                    )
+                }
+            }
+            KeyRole::Delete | KeyRole::Function | KeyRole::Return => (
+                if pressed {
+                    palette.function_key_pressed
+                } else {
+                    palette.function_key
+                },
+                palette.text,
+            ),
+            KeyRole::Space => (
+                if pressed {
+                    palette.space_key_pressed
+                } else {
+                    palette.space_key
+                },
+                palette.text,
+            ),
+        };
+        button.setBackgroundColor(Some(&Self::color(fill)));
+        button.setTitleColor_forState(Some(&Self::color(ink)), UIControlState::Normal);
+        unsafe {
+            button.setTintColor(Some(&Self::color(ink)));
+        }
+    }
+
+    fn paint_delete_pressed(&self, pressed: bool) {
+        let Some(button) = self.ivars().delete_key.borrow().clone() else {
+            return;
+        };
+        self.paint_key_button(&button, KeyRole::Delete, pressed);
+        let symbol = if pressed {
+            "delete.left.fill"
+        } else {
+            "delete.left"
+        };
+        if let Some(image) = Self::symbol_image(symbol, 18.0, UIImageSymbolWeight::Regular) {
+            button.setImage_forState(Some(&image), UIControlState::Normal);
+        }
+    }
+
+    fn show_callout_for_button(&self, button: &UIButton, token: &str) {
+        let Some(view) = self.view() else {
+            return;
+        };
+        let bounds = view.bounds();
+        let view_w = if bounds.size.width > 1.0 {
+            bounds.size.width
+        } else {
+            393.0
+        };
+        let s = self.ivars();
+        let btn_frame = button.frame();
+        let key_y_in_view = s.metrics.strip_height + btn_frame.origin.y;
+        let (cx, cy, cw, ch) = s.metrics.callout_rect(
+            btn_frame.origin.x,
+            key_y_in_view,
+            btn_frame.size.width,
+            view_w,
+        );
+        let palette = self.palette();
+        s.callout
+            .setBackgroundColor(Some(&Self::color(palette.callout_bg)));
+        let layer = s.callout.layer();
+        layer.setCornerRadius(s.metrics.callout_corner_radius);
+        layer.setBorderWidth(0.5);
+        unsafe {
+            layer.setBorderColor(Some(&Self::color(palette.callout_border).CGColor()));
+            layer.setShadowColor(Some(&Self::color(0x000000).CGColor()));
+        }
+        layer.setShadowOffset(CGSize::new(0.0, 3.0));
+        layer.setShadowRadius(6.0);
+        layer.setShadowOpacity(0.22);
+        layer.setMasksToBounds(false);
+
+        s.callout
+            .setFrame(CGRect::new(CGPoint::new(cx, cy), CGSize::new(cw, ch)));
+        s.callout_label
+            .setFrame(CGRect::new(CGPoint::new(0.0, 0.0), CGSize::new(cw, ch)));
+        s.callout_label.setText(Some(&NSString::from_str(token)));
+        unsafe {
+            s.callout_label
+                .setTextColor(Some(&Self::color(palette.callout_text)));
+        }
+        s.callout.setHidden(false);
+        view.bringSubviewToFront(&s.callout);
+    }
+
+    fn hide_callout(&self) {
+        self.ivars().callout.setHidden(true);
+    }
+
+    fn on_key_down(&self, button: &UIButton) {
+        let Some(role) = self.key_role_for_button(button) else {
+            return;
+        };
+        self.paint_key_button(button, role, true);
+        if role == KeyRole::Character {
+            if let Some(token) = self.key_token_for_button(button) {
+                self.show_callout_for_button(button, &token);
+            }
+        }
+    }
+
+    fn on_key_release(&self, button: &UIButton) {
+        self.hide_callout();
+        if let Some(role) = self.key_role_for_button(button) {
+            self.paint_key_button(button, role, false);
+        }
     }
 
     fn apply_palette(&self) {
-        let palette = self.palette();
+        let dark = self.is_dark_appearance();
+        self.ivars().last_dark.set(Some(dark));
+        let palette = palette::palette_for(self.ivars().theme, dark);
         if let Some(view) = self.view() {
             view.setBackgroundColor(Some(&Self::color(palette.canvas)));
         }
         let s = self.ivars();
+        s.strip_container
+            .setBackgroundColor(Some(&Self::color(palette.strip_bg)));
+        s.strip_separator
+            .setBackgroundColor(Some(&Self::color(palette.strip_separator)));
+        s.keys_container
+            .setBackgroundColor(Some(&Self::color(palette.canvas)));
         s.status
-            .setBackgroundColor(Some(&Self::color(palette.candidate)));
+            .setBackgroundColor(Some(&Self::color(palette.strip_bg)));
         s.candidates
-            .setBackgroundColor(Some(&Self::color(palette.candidate)));
+            .setBackgroundColor(Some(&Self::color(palette.strip_bg)));
         s.page
             .setBackgroundColor(Some(&Self::color(palette.function_key)));
         s.page_prev
             .setBackgroundColor(Some(&Self::color(palette.function_key)));
         s.status
             .setTitleColor_forState(Some(&Self::color(palette.text)), UIControlState::Normal);
+        s.status.setTitleColor_forState(
+            Some(&Self::color(palette.text_secondary)),
+            UIControlState::Disabled,
+        );
         s.page
-            .setTitleColor_forState(Some(&Self::color(palette.accent)), UIControlState::Normal);
+            .setTitleColor_forState(Some(&Self::color(palette.text)), UIControlState::Normal);
         s.page_prev
-            .setTitleColor_forState(Some(&Self::color(palette.accent)), UIControlState::Normal);
+            .setTitleColor_forState(Some(&Self::color(palette.text)), UIControlState::Normal);
+        unsafe {
+            s.page.setTintColor(Some(&Self::color(palette.text)));
+            s.page_prev.setTintColor(Some(&Self::color(palette.text)));
+        }
+        for entry in s.key_buttons.borrow().iter() {
+            self.apply_keycap_shadow(&entry.button, palette);
+            if entry.role != KeyRole::Space {
+                self.paint_key_button(&entry.button, entry.role, false);
+            }
+        }
+        self.paint_space_key();
     }
 
     fn open_shared_ime(&self) {
@@ -564,6 +844,72 @@ impl Controller {
         self.render_candidates(state);
     }
 
+    fn attributed_candidate_title(
+        &self,
+        index: usize,
+        text: &str,
+        personal: bool,
+        highlighted: bool,
+        palette: KeyboardPalette,
+    ) -> Retained<NSAttributedString> {
+        let metrics = self.ivars().metrics;
+        let index_str = format!("{} ", index + 1);
+        let body_str = if personal {
+            format!("{text} ·")
+        } else {
+            text.to_owned()
+        };
+        let index_font = UIFont::systemFontOfSize(metrics.candidate_index_font_size);
+        let body_font = unsafe {
+            UIFont::systemFontOfSize_weight(
+                metrics.candidate_font_size,
+                if highlighted {
+                    UIFontWeightMedium
+                } else {
+                    UIFontWeightRegular
+                },
+            )
+        };
+        let index_color = Self::color(if highlighted {
+            palette.candidate_highlight_text
+        } else {
+            palette.candidate_index
+        });
+        let body_color = Self::color(if highlighted {
+            palette.candidate_highlight_text
+        } else {
+            palette.text
+        });
+        unsafe {
+            let result = NSMutableAttributedString::new();
+            let keys: [&NSString; 2] = [NSFontAttributeName, NSForegroundColorAttributeName];
+            let idx_vals: [&AnyObject; 2] = [
+                &*(&*index_font as *const UIFont as *const AnyObject),
+                &*(&*index_color as *const UIColor as *const AnyObject),
+            ];
+            let idx_attrs = NSDictionary::from_slices(&keys, &idx_vals);
+            let idx_part = NSAttributedString::initWithString_attributes(
+                NSAttributedString::alloc(),
+                &NSString::from_str(&index_str),
+                Some(&idx_attrs),
+            );
+            result.appendAttributedString(&idx_part);
+
+            let body_vals: [&AnyObject; 2] = [
+                &*(&*body_font as *const UIFont as *const AnyObject),
+                &*(&*body_color as *const UIColor as *const AnyObject),
+            ];
+            let body_attrs = NSDictionary::from_slices(&keys, &body_vals);
+            let body_part = NSAttributedString::initWithString_attributes(
+                NSAttributedString::alloc(),
+                &NSString::from_str(&body_str),
+                Some(&body_attrs),
+            );
+            result.appendAttributedString(&body_part);
+            result.into_super()
+        }
+    }
+
     fn render_candidates(&self, state: &CompositionState) {
         let s = self.ivars();
         for child in s.candidate_row.arrangedSubviews().to_vec() {
@@ -578,29 +924,33 @@ impl Controller {
         s.page.setEnabled(state.has_more);
         for (index, candidate) in state.candidates.iter().enumerate() {
             let personal = candidate.source == CandidateSource::PersonalDictionary;
-            let title = layout::candidate_label(index, &candidate.text, personal);
-            let button = UIButton::buttonWithType(UIButtonType::System, self.mtm());
-            button.setTitle_forState(Some(&NSString::from_str(&title)), UIControlState::Normal);
+            let plain = layout::candidate_label(index, &candidate.text, personal);
             let highlighted = index == state.highlighted_index;
+            let button = UIButton::buttonWithType(UIButtonType::System, self.mtm());
+            let attributed = self.attributed_candidate_title(
+                index,
+                &candidate.text,
+                personal,
+                highlighted,
+                palette,
+            );
+            button.setAttributedTitle_forState(Some(&attributed), UIControlState::Normal);
+            button.setAccessibilityLabel(Some(&NSString::from_str(&plain)), self.mtm());
             button.setBackgroundColor(Some(&Self::color(if highlighted {
                 palette.candidate_highlight
             } else {
                 palette.candidate
             })));
+            #[allow(deprecated)]
+            button.setContentEdgeInsets(UIEdgeInsets {
+                top: 4.0,
+                left: 10.0,
+                bottom: 4.0,
+                right: 10.0,
+            });
             unsafe {
-                button.setTitleColor_forState(
-                    Some(&Self::color(if highlighted {
-                        palette.candidate_highlight_text
-                    } else {
-                        palette.text
-                    })),
-                    UIControlState::Normal,
-                );
                 button.setTag(index as isize);
-                button.layer().setCornerRadius(7.);
-                if let Some(label) = button.titleLabel() {
-                    label.setFont(Some(&UIFont::systemFontOfSize(16.)));
-                }
+                button.layer().setCornerRadius(8.0);
                 button.addTarget_action_forControlEvents(
                     Some(self),
                     sel!(chimePick:),
@@ -660,6 +1010,7 @@ impl Controller {
     }
 
     fn clear(&self) {
+        self.hide_callout();
         self.ivars().keys.borrow_mut().show(None);
         self.ivars().voice_loop.borrow_mut().on_field_changed();
         let cleanup = self.ivars().marked.borrow_mut().on_focus_lost();
@@ -724,6 +1075,9 @@ impl Controller {
             .space
             .borrow_mut()
             .on_down(warm::now_ms(), composing, y);
+        if let Some(button) = self.ivars().space_key.borrow().clone() {
+            self.paint_key_button(&button, KeyRole::Space, true);
+        }
         if composing {
             return;
         }
@@ -827,15 +1181,12 @@ impl Controller {
             Some(&NSString::from_str(copy.title)),
             UIControlState::Normal,
         );
-        let fill = if listening {
-            palette.voice
+        let (fill, ink) = if cancel_armed {
+            (palette.voice_cancel, palette.voice_cancel_text)
+        } else if listening {
+            (palette.voice, palette.voice_text)
         } else {
-            palette.function_key
-        };
-        let ink = if listening {
-            palette.voice_text
-        } else {
-            palette.text
+            (palette.space_key, palette.text)
         };
         button.setBackgroundColor(Some(&Self::color(fill)));
         button.setTitleColor_forState(Some(&Self::color(ink)), UIControlState::Normal);
@@ -844,8 +1195,46 @@ impl Controller {
         }
         if listening {
             button.setImage_forState(None, UIControlState::Normal);
-        } else if let Some(image) = UIImage::systemImageNamed(&NSString::from_str("mic.fill")) {
+            #[allow(deprecated)]
+            {
+                button.setImageEdgeInsets(UIEdgeInsets {
+                    top: 0.0,
+                    left: 0.0,
+                    bottom: 0.0,
+                    right: 0.0,
+                });
+                button.setTitleEdgeInsets(UIEdgeInsets {
+                    top: 0.0,
+                    left: 0.0,
+                    bottom: 0.0,
+                    right: 0.0,
+                });
+            }
+        } else if let Some(image) =
+            Self::symbol_image("mic.fill", 12.5, UIImageSymbolWeight::Medium)
+        {
             button.setImage_forState(Some(&image), UIControlState::Normal);
+            #[allow(deprecated)]
+            {
+                button.setContentEdgeInsets(UIEdgeInsets {
+                    top: 0.0,
+                    left: 6.0,
+                    bottom: 0.0,
+                    right: 6.0,
+                });
+                button.setImageEdgeInsets(UIEdgeInsets {
+                    top: 0.0,
+                    left: 0.0,
+                    bottom: 0.0,
+                    right: 4.0,
+                });
+                button.setTitleEdgeInsets(UIEdgeInsets {
+                    top: 0.0,
+                    left: 3.0,
+                    bottom: 0.0,
+                    right: 0.0,
+                });
+            }
         }
         button.setAccessibilityLabel(
             Some(&NSString::from_str(copy.accessibility_label)),
@@ -1090,6 +1479,7 @@ impl Controller {
     }
 
     fn refresh(&self) {
+        self.sync_appearance_if_needed();
         // Host deploy now finishes after launch; retry until published artifacts exist.
         if !self.ivars().session.borrow().ready() {
             self.open_shared_ime();
@@ -1292,6 +1682,12 @@ impl Controller {
         s.page_prev.setHidden(true);
         s.status.setHidden(false);
         s.status.setEnabled(enabled);
+        let centered_idle = !enabled && (title == "长按空格说话" || title == "Hold Space to speak");
+        s.status.setContentHorizontalAlignment(if centered_idle {
+            UIControlContentHorizontalAlignment::Center
+        } else {
+            UIControlContentHorizontalAlignment::Left
+        });
         s.status
             .setTitle_forState(Some(&NSString::from_str(title)), UIControlState::Normal);
     }
@@ -1460,53 +1856,144 @@ impl Controller {
     fn build(&self) {
         let view = self.view().unwrap();
         let s = self.ivars();
+        let metrics = s.metrics;
+
         s.strip.setAxis(UILayoutConstraintAxis::Horizontal);
-        s.strip.setSpacing(6.);
+        s.strip.setSpacing(6.0);
         s.strip.setAlignment(UIStackViewAlignment::Fill);
         s.candidate_row.setAxis(UILayoutConstraintAxis::Horizontal);
-        s.candidate_row.setSpacing(6.);
+        s.candidate_row.setSpacing(4.0);
         s.candidates.setShowsHorizontalScrollIndicator(false);
         s.candidates.setAlwaysBounceHorizontal(true);
         s.candidate_row
             .setTranslatesAutoresizingMaskIntoConstraints(false);
         s.candidates.addSubview(&s.candidate_row);
-        s.page
-            .setTitle_forState(Some(&NSString::from_str("›")), UIControlState::Normal);
-        s.page_prev
-            .setTitle_forState(Some(&NSString::from_str("‹")), UIControlState::Normal);
+
+        if let Some(next_icon) =
+            Self::symbol_image("chevron.right", 13.5, UIImageSymbolWeight::Semibold)
+        {
+            s.page
+                .setImage_forState(Some(&next_icon), UIControlState::Normal);
+        } else {
+            s.page
+                .setTitle_forState(Some(&NSString::from_str("›")), UIControlState::Normal);
+        }
+        if let Some(prev_icon) =
+            Self::symbol_image("chevron.left", 13.5, UIImageSymbolWeight::Semibold)
+        {
+            s.page_prev
+                .setImage_forState(Some(&prev_icon), UIControlState::Normal);
+        } else {
+            s.page_prev
+                .setTitle_forState(Some(&NSString::from_str("‹")), UIControlState::Normal);
+        }
         self.refresh_page_accessibility();
         s.page.setHidden(true);
         s.page_prev.setHidden(true);
+
         s.status
-            .setContentHorizontalAlignment(UIControlContentHorizontalAlignment::Left);
+            .setContentHorizontalAlignment(UIControlContentHorizontalAlignment::Center);
+        #[allow(deprecated)]
+        s.status.setContentEdgeInsets(UIEdgeInsets {
+            top: 0.0,
+            left: 12.0,
+            bottom: 0.0,
+            right: 12.0,
+        });
         if let Some(label) = s.status.titleLabel() {
             label.setNumberOfLines(2);
             label.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
             unsafe {
-                label.setFont(Some(&UIFont::systemFontOfSize(15.)));
+                label.setFont(Some(&UIFont::systemFontOfSize(metrics.strip_font_size)));
             }
         }
-        let layout = UIStackView::new(self.mtm());
-        for (stack, gap) in [(&layout, 8.), (&s.rows, 6.)] {
-            stack.setAxis(UILayoutConstraintAxis::Vertical);
-            stack.setSpacing(gap);
-        }
-        s.rows.setDistribution(UIStackViewDistribution::FillEqually);
-        layout.setTranslatesAutoresizingMaskIntoConstraints(false);
+
+        s.strip.setTranslatesAutoresizingMaskIntoConstraints(false);
+        s.strip_container
+            .setTranslatesAutoresizingMaskIntoConstraints(false);
+        s.strip_separator
+            .setTranslatesAutoresizingMaskIntoConstraints(false);
+        s.keys_container
+            .setTranslatesAutoresizingMaskIntoConstraints(false);
+        s.keys_container.setClipsToBounds(false);
+
         s.strip.addArrangedSubview(&s.status);
         s.strip.addArrangedSubview(&s.candidates);
         s.strip.addArrangedSubview(&s.page_prev);
         s.strip.addArrangedSubview(&s.page);
-        layout.addArrangedSubview(&s.strip);
-        layout.addArrangedSubview(&s.rows);
-        view.addSubview(&layout);
-        let height = view.heightAnchor().constraintEqualToConstant(292.);
+        s.strip_container.addSubview(&s.strip);
+        s.strip_container.addSubview(&s.strip_separator);
+
+        // Floating keycap press pop-up preview (callout/loupe).
+        s.callout.setUserInteractionEnabled(false);
+        s.callout.setHidden(true);
+        s.callout_label.setTextAlignment(NSTextAlignment::Center);
+        unsafe {
+            s.callout_label
+                .setFont(Some(&UIFont::systemFontOfSize(metrics.callout_font_size)));
+        }
+        s.callout.addSubview(&s.callout_label);
+
+        view.addSubview(&s.strip_container);
+        view.addSubview(&s.keys_container);
+        view.addSubview(&s.callout);
+
+        let height = view
+            .heightAnchor()
+            .constraintEqualToConstant(metrics.total_height);
         height.setPriority(UILayoutPriorityDefaultHigh);
         for constraint in [
             height,
-            s.strip.heightAnchor().constraintEqualToConstant(48.),
-            s.page_prev.widthAnchor().constraintEqualToConstant(36.),
-            s.page.widthAnchor().constraintEqualToConstant(36.),
+            s.strip_container
+                .leadingAnchor()
+                .constraintEqualToAnchor(&view.leadingAnchor()),
+            s.strip_container
+                .trailingAnchor()
+                .constraintEqualToAnchor(&view.trailingAnchor()),
+            s.strip_container
+                .topAnchor()
+                .constraintEqualToAnchor(&view.topAnchor()),
+            s.strip_container
+                .heightAnchor()
+                .constraintEqualToConstant(metrics.strip_height),
+            s.strip
+                .leadingAnchor()
+                .constraintEqualToAnchor_constant(&s.strip_container.leadingAnchor(), 8.0),
+            s.strip
+                .trailingAnchor()
+                .constraintEqualToAnchor_constant(&s.strip_container.trailingAnchor(), -8.0),
+            s.strip
+                .topAnchor()
+                .constraintEqualToAnchor_constant(&s.strip_container.topAnchor(), 4.0),
+            s.strip
+                .bottomAnchor()
+                .constraintEqualToAnchor_constant(&s.strip_container.bottomAnchor(), -4.0),
+            s.strip_separator
+                .leadingAnchor()
+                .constraintEqualToAnchor(&s.strip_container.leadingAnchor()),
+            s.strip_separator
+                .trailingAnchor()
+                .constraintEqualToAnchor(&s.strip_container.trailingAnchor()),
+            s.strip_separator
+                .bottomAnchor()
+                .constraintEqualToAnchor(&s.strip_container.bottomAnchor()),
+            s.strip_separator
+                .heightAnchor()
+                .constraintEqualToConstant(0.5),
+            s.keys_container
+                .leadingAnchor()
+                .constraintEqualToAnchor(&view.leadingAnchor()),
+            s.keys_container
+                .trailingAnchor()
+                .constraintEqualToAnchor(&view.trailingAnchor()),
+            s.keys_container
+                .topAnchor()
+                .constraintEqualToAnchor(&s.strip_container.bottomAnchor()),
+            s.keys_container
+                .bottomAnchor()
+                .constraintEqualToAnchor(&view.bottomAnchor()),
+            s.page_prev.widthAnchor().constraintEqualToConstant(32.0),
+            s.page.widthAnchor().constraintEqualToConstant(32.0),
             s.candidate_row
                 .leadingAnchor()
                 .constraintEqualToAnchor(&s.candidates.contentLayoutGuide().leadingAnchor()),
@@ -1522,25 +2009,14 @@ impl Controller {
             s.candidate_row
                 .heightAnchor()
                 .constraintEqualToAnchor(&s.candidates.frameLayoutGuide().heightAnchor()),
-            layout
-                .leadingAnchor()
-                .constraintEqualToAnchor_constant(&view.leadingAnchor(), 6.),
-            layout
-                .trailingAnchor()
-                .constraintEqualToAnchor_constant(&view.trailingAnchor(), -6.),
-            layout
-                .topAnchor()
-                .constraintEqualToAnchor_constant(&view.topAnchor(), 6.),
-            layout
-                .bottomAnchor()
-                .constraintEqualToAnchor_constant(&view.bottomAnchor(), -6.),
         ] {
             constraint.setActive(true);
         }
         unsafe {
-            for button in [&s.status, &s.page_prev, &s.page] {
-                button.layer().setCornerRadius(10.);
+            for button in [&s.page_prev, &s.page] {
+                button.layer().setCornerRadius(7.0);
             }
+            s.status.layer().setCornerRadius(8.0);
             s.status.addTarget_action_forControlEvents(
                 Some(self),
                 sel!(chimeArm),
@@ -1593,137 +2069,253 @@ impl Controller {
     }
 
     fn build_rows(&self) {
+        self.hide_callout();
         self.refresh_page_accessibility();
         let s = self.ivars();
-        for row in s.rows.arrangedSubviews().to_vec() {
-            row.removeFromSuperview();
+        for old in s.key_buttons.borrow_mut().drain(..) {
+            old.button.removeFromSuperview();
         }
+        *s.space_key.borrow_mut() = None;
+        *s.delete_key.borrow_mut() = None;
+
         let state = *s.layout.borrow();
-        for labels in layout::character_rows(state) {
-            self.row(labels.iter().map(String::as_str), false);
-        }
         let globe = self.needsInputModeSwitchKey();
-        let bottom = layout::bottom_row(state, globe);
-        self.row(bottom.iter().map(String::as_str), true);
+        let palette = self.palette();
+        let metrics = s.metrics;
+        let (view_w, view_h) = self.current_keyboard_size();
+        let placements = layout::compute_keyboard_layout(view_w, view_h, state, globe, metrics);
+
+        let mut entries = Vec::with_capacity(placements.len());
+        for (idx, item) in placements.into_iter().enumerate() {
+            let b = UIButton::buttonWithType(UIButtonType::Custom, self.mtm());
+            b.setTag(idx as isize);
+            self.apply_keycap_shadow(&b, palette);
+            self.configure_key_button(&b, &item.key, item.role, state);
+            b.setFrame(CGRect::new(
+                CGPoint::new(item.rect.x, item.rect.y - metrics.strip_height),
+                CGSize::new(item.rect.width, item.rect.height),
+            ));
+            s.keys_container.addSubview(&b);
+            if item.role == KeyRole::Space {
+                *s.space_key.borrow_mut() = Some(b.clone());
+            } else if item.role == KeyRole::Delete {
+                *s.delete_key.borrow_mut() = Some(b.clone());
+            }
+            entries.push(KeyButtonEntry {
+                key: item.key,
+                role: item.role,
+                button: b,
+            });
+        }
+        *s.key_buttons.borrow_mut() = entries;
         self.apply_palette();
     }
 
-    fn row<'a>(&self, keys: impl IntoIterator<Item = &'a str>, bottom: bool) {
-        let palette = self.palette();
-        let row = UIStackView::new(self.mtm());
-        row.setDistribution(if bottom {
-            UIStackViewDistribution::Fill
+    fn current_keyboard_size(&self) -> (f64, f64) {
+        let metrics = self.ivars().metrics;
+        let Some(view) = self.view() else {
+            return (393.0, metrics.total_height);
+        };
+        let bounds = view.bounds();
+        let w = if bounds.size.width > 1.0 {
+            bounds.size.width
         } else {
-            UIStackViewDistribution::FillEqually
-        });
-        row.setSpacing(4.);
-        for key in keys {
-            let b = UIButton::buttonWithType(UIButtonType::System, self.mtm());
-            b.setTitle_forState(Some(&NSString::from_str(key)), UIControlState::Normal);
-            if bottom {
-                let space = key == "空格" || key == "Space";
-                b.setContentHuggingPriority_forAxis(
-                    if space {
-                        UILayoutPriorityDefaultLow
+            393.0
+        };
+        let h = if bounds.size.height > 1.0 {
+            bounds.size.height
+        } else {
+            metrics.total_height
+        };
+        (w, h)
+    }
+
+    fn layout_keys(&self) {
+        let s = self.ivars();
+        let state = *s.layout.borrow();
+        let globe = self.needsInputModeSwitchKey();
+        let metrics = s.metrics;
+        let (view_w, view_h) = self.current_keyboard_size();
+        let placements = layout::compute_keyboard_layout(view_w, view_h, state, globe, metrics);
+        let buttons = s.key_buttons.borrow();
+        if buttons.len() != placements.len() {
+            drop(buttons);
+            self.build_rows();
+            return;
+        }
+        for (entry, item) in buttons.iter().zip(placements.iter()) {
+            entry.button.setFrame(CGRect::new(
+                CGPoint::new(item.rect.x, item.rect.y - metrics.strip_height),
+                CGSize::new(item.rect.width, item.rect.height),
+            ));
+        }
+    }
+
+    fn configure_key_button(&self, b: &UIButton, key: &str, role: KeyRole, state: LayoutState) {
+        let metrics = self.ivars().metrics;
+        match role {
+            KeyRole::Shift => {
+                let symbol = if state.upper { "shift.fill" } else { "shift" };
+                let weight = if state.upper {
+                    UIImageSymbolWeight::Medium
+                } else {
+                    UIImageSymbolWeight::Regular
+                };
+                if let Some(img) = Self::symbol_image(symbol, 18.0, weight) {
+                    b.setImage_forState(Some(&img), UIControlState::Normal);
+                } else {
+                    b.setTitle_forState(Some(&NSString::from_str("⇧")), UIControlState::Normal);
+                }
+                b.setAccessibilityLabel(
+                    Some(&NSString::from_str(if state.chinese {
+                        "大小写切换"
                     } else {
-                        UILayoutPriorityDefaultHigh
-                    },
-                    UILayoutConstraintAxis::Horizontal,
+                        "Shift"
+                    })),
+                    self.mtm(),
                 );
-                let minimum = b
-                    .widthAnchor()
-                    .constraintGreaterThanOrEqualToConstant(if space { 132. } else { 32. });
-                minimum.setActive(true);
             }
-            let function = matches!(
-                key,
-                "⇧" | "⌫" | "123" | "ABC" | "#+=" | "中/英" | "🌐" | "↵" | "空格" | "Space"
-            );
-            b.setBackgroundColor(Some(&Self::color(if function {
-                palette.function_key
-            } else {
-                palette.key
-            })));
-            unsafe {
-                b.setTitleColor_forState(Some(&Self::color(palette.text)), UIControlState::Normal);
-                b.layer().setCornerRadius(7.);
-                if let Some(label) = b.titleLabel() {
-                    let space = key == "空格" || key == "Space";
-                    label.setFont(Some(&UIFont::systemFontOfSize(if space {
-                        12.
-                    } else if key.chars().count() > 1 {
-                        14.
+            KeyRole::Delete => {
+                if let Some(img) =
+                    Self::symbol_image("delete.left", 18.0, UIImageSymbolWeight::Regular)
+                {
+                    b.setImage_forState(Some(&img), UIControlState::Normal);
+                } else {
+                    b.setTitle_forState(Some(&NSString::from_str("⌫")), UIControlState::Normal);
+                }
+                b.setAccessibilityLabel(
+                    Some(&NSString::from_str(if state.chinese {
+                        "删除"
                     } else {
-                        19.
-                    })));
-                    if space {
-                        label.setAdjustsFontSizeToFitWidth(true);
-                        label.setMinimumScaleFactor(0.75);
-                        label.setLineBreakMode(NSLineBreakMode::ByClipping);
+                        "Delete"
+                    })),
+                    self.mtm(),
+                );
+            }
+            KeyRole::Function if key == "🌐" => {
+                if let Some(img) = Self::symbol_image("globe", 18.0, UIImageSymbolWeight::Regular) {
+                    b.setImage_forState(Some(&img), UIControlState::Normal);
+                } else {
+                    b.setTitle_forState(Some(&NSString::from_str("🌐")), UIControlState::Normal);
+                }
+                b.setAccessibilityLabel(
+                    Some(&NSString::from_str(if state.chinese {
+                        "切换键盘"
+                    } else {
+                        "Next keyboard"
+                    })),
+                    self.mtm(),
+                );
+            }
+            KeyRole::Function => {
+                b.setTitle_forState(Some(&NSString::from_str(key)), UIControlState::Normal);
+                if let Some(label) = b.titleLabel() {
+                    let size = if key == "中/英" {
+                        13.5
+                    } else {
+                        metrics.function_font_size
+                    };
+                    unsafe {
+                        label.setFont(Some(&UIFont::systemFontOfSize(size)));
                     }
                 }
-                if key == "🌐" {
-                    b.setAccessibilityLabel(
-                        Some(&NSString::from_str(
-                            if self.ivars().layout.borrow().chinese {
-                                "切换键盘"
-                            } else {
-                                "Next keyboard"
-                            },
-                        )),
-                        self.mtm(),
-                    );
-                    b.addTarget_action_forControlEvents(
-                        Some(self),
-                        sel!(handleInputModeListFromView:withEvent:),
-                        UIControlEvents::AllTouchEvents,
-                    );
-                } else if key == "⌫" {
-                    b.addTarget_action_forControlEvents(
-                        Some(self),
-                        sel!(chimeDeleteDown),
-                        UIControlEvents::TouchDown,
-                    );
-                    b.addTarget_action_forControlEvents(
-                        Some(self),
-                        sel!(chimeDeleteUp),
-                        UIControlEvents::TouchUpInside
-                            | UIControlEvents::TouchUpOutside
-                            | UIControlEvents::TouchCancel,
-                    );
-                } else if key == "空格" || key == "Space" {
-                    b.addTarget_action_forControlEvents(
-                        Some(self),
-                        sel!(chimeSpaceDown:withEvent:),
-                        UIControlEvents::TouchDown,
-                    );
-                    b.addTarget_action_forControlEvents(
-                        Some(self),
-                        sel!(chimeSpaceDrag:withEvent:),
-                        UIControlEvents::TouchDragInside | UIControlEvents::TouchDragOutside,
-                    );
-                    b.addTarget_action_forControlEvents(
-                        Some(self),
-                        sel!(chimeSpaceUp),
-                        UIControlEvents::TouchUpInside | UIControlEvents::TouchUpOutside,
-                    );
-                    b.addTarget_action_forControlEvents(
-                        Some(self),
-                        sel!(chimeSpaceCancel),
-                        UIControlEvents::TouchCancel,
-                    );
-                    *self.ivars().space_key.borrow_mut() = Some(b.clone());
-                    self.paint_space_key();
-                } else {
-                    b.addTarget_action_forControlEvents(
-                        Some(self),
-                        sel!(chimeKey:),
-                        UIControlEvents::TouchUpInside,
-                    );
+            }
+            KeyRole::Return => {
+                let title = if state.chinese { "换行" } else { "return" };
+                b.setTitle_forState(Some(&NSString::from_str(title)), UIControlState::Normal);
+                if let Some(label) = b.titleLabel() {
+                    unsafe {
+                        label.setFont(Some(&UIFont::systemFontOfSize(metrics.function_font_size)));
+                    }
+                }
+                b.setAccessibilityLabel(Some(&NSString::from_str(title)), self.mtm());
+            }
+            KeyRole::Space => {
+                b.setTitle_forState(Some(&NSString::from_str(key)), UIControlState::Normal);
+                if let Some(label) = b.titleLabel() {
+                    unsafe {
+                        label.setFont(Some(&UIFont::systemFontOfSize(metrics.space_font_size)));
+                    }
+                    label.setAdjustsFontSizeToFitWidth(true);
+                    label.setMinimumScaleFactor(0.75);
+                    label.setLineBreakMode(NSLineBreakMode::ByClipping);
                 }
             }
-            row.addArrangedSubview(&b);
+            KeyRole::Character => {
+                b.setTitle_forState(Some(&NSString::from_str(key)), UIControlState::Normal);
+                if let Some(label) = b.titleLabel() {
+                    let size = if state.upper && key.chars().all(|c| c.is_ascii_uppercase()) {
+                        metrics.upper_letter_font_size
+                    } else {
+                        metrics.letter_font_size
+                    };
+                    unsafe {
+                        label.setFont(Some(&UIFont::systemFontOfSize(size)));
+                    }
+                }
+            }
         }
-        self.ivars().rows.addArrangedSubview(&row);
+
+        unsafe {
+            if key == "🌐" {
+                b.addTarget_action_forControlEvents(
+                    Some(self),
+                    sel!(handleInputModeListFromView:withEvent:),
+                    UIControlEvents::AllTouchEvents,
+                );
+            } else if role == KeyRole::Delete {
+                b.addTarget_action_forControlEvents(
+                    Some(self),
+                    sel!(chimeDeleteDown),
+                    UIControlEvents::TouchDown,
+                );
+                b.addTarget_action_forControlEvents(
+                    Some(self),
+                    sel!(chimeDeleteUp),
+                    UIControlEvents::TouchUpInside
+                        | UIControlEvents::TouchUpOutside
+                        | UIControlEvents::TouchCancel,
+                );
+            } else if role == KeyRole::Space {
+                b.addTarget_action_forControlEvents(
+                    Some(self),
+                    sel!(chimeSpaceDown:withEvent:),
+                    UIControlEvents::TouchDown,
+                );
+                b.addTarget_action_forControlEvents(
+                    Some(self),
+                    sel!(chimeSpaceDrag:withEvent:),
+                    UIControlEvents::TouchDragInside | UIControlEvents::TouchDragOutside,
+                );
+                b.addTarget_action_forControlEvents(
+                    Some(self),
+                    sel!(chimeSpaceUp),
+                    UIControlEvents::TouchUpInside | UIControlEvents::TouchUpOutside,
+                );
+                b.addTarget_action_forControlEvents(
+                    Some(self),
+                    sel!(chimeSpaceCancel),
+                    UIControlEvents::TouchCancel,
+                );
+            } else {
+                b.addTarget_action_forControlEvents(
+                    Some(self),
+                    sel!(chimeKeyDown:),
+                    UIControlEvents::TouchDown,
+                );
+                b.addTarget_action_forControlEvents(
+                    Some(self),
+                    sel!(chimeKey:),
+                    UIControlEvents::TouchUpInside,
+                );
+                b.addTarget_action_forControlEvents(
+                    Some(self),
+                    sel!(chimeKeyRelease:),
+                    UIControlEvents::TouchUpOutside
+                        | UIControlEvents::TouchCancel
+                        | UIControlEvents::TouchDragExit,
+                );
+            }
+        }
     }
 }
