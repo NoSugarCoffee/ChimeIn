@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.15.0
+
+- feat(ios): add Space long-press dictation with warm background host session
+
 ## 0.14.0
 
 - feat(macos): learn personal dictionary suggestions from post-dictation edits
