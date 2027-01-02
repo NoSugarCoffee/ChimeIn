@@ -231,6 +231,9 @@ mod tests {
                 id: "api".into(),
                 preferred: "API".into(),
                 aliases: vec!["api".into()],
+                source: Default::default(),
+                use_count: 0,
+                voice_aliases: Vec::new(),
             }],
             developer_enabled: true,
         };

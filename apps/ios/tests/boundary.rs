@@ -133,6 +133,16 @@ fn keyboard_stays_free_of_asr_and_requests_open_access_for_local_ipc() {
     assert_match_heads_release_mut_borrows(keyboard_src);
     assert!(keyboard_src.contains("setMarkedText_selectedRange"));
     assert!(keyboard_src.contains("chimeSpaceDown:withEvent:"));
+    assert!(keyboard_src.contains("mic.fill"));
+    assert!(keyboard_src.contains("空格 · 长按语音"));
+    assert!(keyboard_src.contains("Space · Hold to speak"));
+    assert!(keyboard_src.contains("松手结束 · 上滑取消"));
+    assert!(keyboard_src.contains("松手取消"));
+    assert!(keyboard_src.contains("长按空格说话"));
+    assert!(keyboard_src.contains("Hold Space to speak"));
+    assert!(!keyboard_src.contains("点按顶部语音键开始听写"));
+    assert!(!keyboard_src.contains("Tap the voice key to dictate"));
+    assert!(!keyboard_src.contains("s.strip.addArrangedSubview(&s.voice)"));
     assert!(keyboard_src.contains("warm::voice_session_url(request_id)"));
     assert!(!keyboard_src.contains("transcribe"));
     assert!(!keyboard_src.contains("WKWebView"));

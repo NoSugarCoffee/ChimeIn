@@ -132,7 +132,7 @@ impl Bus {
         Ok(snapshot)
     }
 
-    #[cfg(any(test, feature = "keyboard"))]
+    #[cfg(test)]
     pub fn request_voice(&self) -> io::Result<VoiceMessage> {
         self.request_voice_with_id(Uuid::new_v4())
     }
@@ -614,6 +614,9 @@ mod tests {
                 id: "api".into(),
                 preferred: "API".into(),
                 aliases: vec!["api".into()],
+                source: Default::default(),
+                use_count: 0,
+                voice_aliases: Vec::new(),
             }],
             developer_enabled: false,
         };

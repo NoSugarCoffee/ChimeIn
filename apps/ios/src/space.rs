@@ -17,6 +17,7 @@ pub enum SpacePhase {
     Listening {
         request_id: Uuid,
         start_y: i32,
+        cancel_armed: bool,
     },
     Locked,
 }
@@ -104,6 +105,7 @@ impl SpaceGesture {
             self.phase = SpacePhase::Listening {
                 request_id,
                 start_y,
+                cancel_armed: false,
             };
             SpaceEffect::Start { request_id }
         } else {
@@ -124,15 +126,29 @@ impl SpaceGesture {
         )
     }
 
+    #[must_use]
+    pub fn cancel_armed(&self) -> bool {
+        matches!(
+            self.phase,
+            SpacePhase::Listening {
+                cancel_armed: true,
+                ..
+            }
+        )
+    }
+
     pub fn on_swipe(&mut self, current_y: i32) -> SpaceEffect {
-        let SpacePhase::Listening { start_y, .. } = self.phase else {
+        let SpacePhase::Listening {
+            start_y,
+            cancel_armed,
+            ..
+        } = &mut self.phase
+        else {
             return SpaceEffect::None;
         };
-        if (start_y - current_y) as f64 >= SWIPE_CANCEL_POINTS {
-            self.cancel()
-        } else {
-            SpaceEffect::None
-        }
+        // Arm cancel while the finger stays in the swipe zone; release confirms it.
+        *cancel_armed = (*start_y - current_y) as f64 >= SWIPE_CANCEL_POINTS;
+        SpaceEffect::None
     }
 
     pub fn on_up(&mut self, now_ms: u64) -> SpaceEffect {
@@ -150,9 +166,17 @@ impl SpaceGesture {
                     SpaceEffect::ShortPress
                 }
             }
-            SpacePhase::Listening { request_id, .. } => {
+            SpacePhase::Listening {
+                request_id,
+                cancel_armed,
+                ..
+            } => {
                 self.phase = SpacePhase::Idle;
-                SpaceEffect::Stop { request_id }
+                if cancel_armed {
+                    SpaceEffect::Cancel { request_id }
+                } else {
+                    SpaceEffect::Stop { request_id }
+                }
             }
             SpacePhase::Locked => {
                 self.phase = SpacePhase::Idle;
@@ -255,8 +279,14 @@ mod tests {
             panic!("expected listening");
         };
         assert_eq!(gesture.on_swipe(170), SpaceEffect::None);
-        assert_eq!(gesture.on_swipe(150), SpaceEffect::Cancel { request_id });
-        assert_eq!(gesture.on_up(400), SpaceEffect::None);
+        assert!(!gesture.cancel_armed());
+        assert_eq!(gesture.on_swipe(150), SpaceEffect::None);
+        assert!(gesture.cancel_armed());
+        assert_eq!(gesture.on_swipe(180), SpaceEffect::None);
+        assert!(!gesture.cancel_armed());
+        assert_eq!(gesture.on_swipe(150), SpaceEffect::None);
+        assert_eq!(gesture.on_up(400), SpaceEffect::Cancel { request_id });
+        assert_eq!(gesture.on_up(410), SpaceEffect::None);
 
         let _ = gesture.on_down(0, false, 200);
         let SpaceEffect::Start { request_id } = gesture.on_hold(350, true, true, true, true) else {

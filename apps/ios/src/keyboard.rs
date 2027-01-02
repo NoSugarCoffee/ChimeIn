@@ -58,7 +58,6 @@ extern "C" fn keyboard_main(argc: c_int, argv: *mut *mut c_char) -> c_int {
 struct State {
     rows: Retained<UIStackView>,
     strip: Retained<UIStackView>,
-    voice: Retained<UIButton>,
     status: Retained<UIButton>,
     candidates: Retained<UIScrollView>,
     candidate_row: Retained<UIStackView>,
@@ -100,7 +99,6 @@ define_class!(
             let this = this.set_ivars(State {
                 rows: UIStackView::new(mtm),
                 strip: UIStackView::new(mtm),
-                voice: UIButton::buttonWithType(UIButtonType::System, mtm),
                 status: UIButton::buttonWithType(UIButtonType::System, mtm),
                 candidates: UIScrollView::new(mtm),
                 candidate_row: UIStackView::new(mtm),
@@ -220,11 +218,6 @@ define_class!(
             self.try_insert();
             self.refresh();
         }
-        #[unsafe(method(chimeVoice))]
-        fn voice(&self) {
-            self.handle_voice();
-            self.refresh();
-        }
         #[unsafe(method(chimePage))]
         fn page(&self) {
             if self.ivars().marked.borrow().composing() {
@@ -303,8 +296,6 @@ impl Controller {
             view.setBackgroundColor(Some(&Self::color(palette.canvas)));
         }
         let s = self.ivars();
-        s.voice
-            .setBackgroundColor(Some(&Self::color(palette.voice)));
         s.status
             .setBackgroundColor(Some(&Self::color(palette.candidate)));
         s.candidates
@@ -313,10 +304,6 @@ impl Controller {
             .setBackgroundColor(Some(&Self::color(palette.function_key)));
         s.page_prev
             .setBackgroundColor(Some(&Self::color(palette.function_key)));
-        s.voice.setTitleColor_forState(
-            Some(&Self::color(palette.voice_text)),
-            UIControlState::Normal,
-        );
         s.status
             .setTitleColor_forState(Some(&Self::color(palette.text)), UIControlState::Normal);
         s.page
@@ -743,10 +730,24 @@ impl Controller {
 
     fn on_space_drag(&self, event: &UIEvent) {
         let y = Self::touch_y(event, self.view());
-        let effect = self.ivars().space.borrow_mut().on_swipe(y);
-        if !matches!(effect, SpaceEffect::None) {
-            self.stop_space_timer();
-            self.apply_space_effect(effect);
+        let _ = self.ivars().space.borrow_mut().on_swipe(y);
+        if matches!(
+            self.ivars().space.borrow().phase(),
+            crate::space::SpacePhase::Listening { .. }
+        ) {
+            let chinese = self.ivars().layout.borrow().chinese;
+            let armed = self.ivars().space.borrow().cancel_armed();
+            *self.ivars().space_banner.borrow_mut() = Some(if armed {
+                if chinese {
+                    "松手取消".into()
+                } else {
+                    "Release to cancel".into()
+                }
+            } else if chinese {
+                "松手结束 · 上滑取消".into()
+            } else {
+                "Release to finish · Slide up to cancel".into()
+            });
             self.paint_space_key();
             self.refresh();
         }
@@ -789,18 +790,54 @@ impl Controller {
             self.ivars().space.borrow().phase(),
             crate::space::SpacePhase::Listening { .. }
         );
-        let title = if listening {
+        let cancel_armed = self.ivars().space.borrow().cancel_armed();
+        let palette = self.palette();
+        let title = if cancel_armed {
             if chinese {
-                "正在聆听… 松开结束"
+                "松手取消"
             } else {
-                "Listening… Release to finish"
+                "Release to cancel"
+            }
+        } else if listening {
+            if chinese {
+                "松手结束 · 上滑取消"
+            } else {
+                "Release to finish · Slide up to cancel"
             }
         } else if chinese {
-            "空格"
+            "空格 · 长按语音"
         } else {
-            "Space"
+            "Space · Hold to speak"
         };
         button.setTitle_forState(Some(&NSString::from_str(title)), UIControlState::Normal);
+        let fill = if listening {
+            palette.voice
+        } else {
+            palette.function_key
+        };
+        let ink = if listening {
+            palette.voice_text
+        } else {
+            palette.text
+        };
+        button.setBackgroundColor(Some(&Self::color(fill)));
+        button.setTitleColor_forState(Some(&Self::color(ink)), UIControlState::Normal);
+        unsafe {
+            button.setTintColor(Some(&Self::color(ink)));
+        }
+        if listening {
+            button.setImage_forState(None, UIControlState::Normal);
+        } else if let Some(image) = UIImage::systemImageNamed(&NSString::from_str("mic.fill")) {
+            button.setImage_forState(Some(&image), UIControlState::Normal);
+        }
+        button.setAccessibilityLabel(
+            Some(&NSString::from_str(if chinese {
+                "空格，长按说话"
+            } else {
+                "Space, hold to speak"
+            })),
+            self.mtm(),
+        );
     }
 
     fn apply_space_effect(&self, effect: SpaceEffect) {
@@ -877,9 +914,9 @@ impl Controller {
                     .borrow_mut()
                     .begin_bound_request(request_id, self.document());
                 *self.ivars().space_banner.borrow_mut() = Some(if chinese {
-                    "正在聆听… 松开结束".into()
+                    "松手结束 · 上滑取消".into()
                 } else {
-                    "Listening… Release to finish".into()
+                    "Release to finish · Slide up to cancel".into()
                 });
             }
             SpaceEffect::Stop { request_id } => {
@@ -978,7 +1015,14 @@ impl Controller {
             ) {
                 *self.ivars().space_banner.borrow_mut() = None;
             } else {
-                self.show_status(&banner, false);
+                let cancelable = matches!(
+                    self.ivars().space.borrow().phase(),
+                    crate::space::SpacePhase::Listening { .. }
+                ) || matches!(
+                    self.ivars().voice_loop.borrow().phase(),
+                    VoicePhase::Requested { .. }
+                );
+                self.show_status(&banner, cancelable);
                 return;
             }
         }
@@ -1008,9 +1052,9 @@ impl Controller {
                 item.text
             ),
             Ok(None) => if chinese {
-                "点按顶部语音键开始听写"
+                "长按空格说话"
             } else {
-                "Tap the voice key to dictate"
+                "Hold Space to speak"
             }
             .into(),
             Err(_) => if chinese {
@@ -1101,9 +1145,9 @@ impl Controller {
             }
             VoicePhase::Requested { .. } => {
                 if chinese {
-                    "听写中 · 点语音键取消 · 可用控制中心或打开 ChimeIn"
+                    "听写中 · 点这里取消"
                 } else {
-                    "Dictating · Tap voice to cancel · Use Control Center or ChimeIn"
+                    "Dictating · Tap here to cancel"
                 }
             }
             VoicePhase::Ready { text, .. } => {
@@ -1122,13 +1166,17 @@ impl Controller {
             }
             _ => {
                 if chinese {
-                    "点按顶部语音键开始听写"
+                    "长按空格说话"
                 } else {
-                    "Tap the voice key to dictate"
+                    "Hold Space to speak"
                 }
             }
         };
-        self.show_status(title, false);
+        let cancelable = matches!(
+            self.ivars().voice_loop.borrow().phase(),
+            VoicePhase::Requested { .. }
+        );
+        self.show_status(title, cancelable);
     }
 
     fn show_status(&self, title: &str, enabled: bool) {
@@ -1140,67 +1188,34 @@ impl Controller {
         s.status.setEnabled(enabled);
         s.status
             .setTitle_forState(Some(&NSString::from_str(title)), UIControlState::Normal);
-        let chinese = self.ivars().layout.borrow().chinese;
-        let voice_title = match s.voice_loop.borrow().phase() {
-            VoicePhase::Requested { .. } => {
-                if chinese {
-                    "取消"
-                } else {
-                    "Cancel"
-                }
-            }
-            _ => {
-                if chinese {
-                    "语音"
-                } else {
-                    "Voice"
-                }
-            }
-        };
-        s.voice.setTitle_forState(
-            Some(&NSString::from_str(voice_title)),
-            UIControlState::Normal,
-        );
     }
 
-    fn handle_voice(&self) {
+    fn cancel_active_dictation(&self) -> bool {
         if matches!(
             self.ivars().space.borrow().phase(),
             crate::space::SpacePhase::Listening { .. }
         ) {
             self.cancel_space_session();
-            self.refresh();
-            return;
+            return true;
         }
-        if self.ivars().marked.borrow().composing() {
-            self.clear_composition();
-        }
+        let VoicePhase::Requested { id, .. } = self.ivars().voice_loop.borrow().phase().clone()
+        else {
+            return false;
+        };
         let effect = self.ivars().voice_loop.borrow_mut().on_voice_tap(
             self.hasFullAccess(),
             self.host_model_ready(),
             self.document(),
         );
         match effect {
-            VoiceEffect::PublishRequest => {
-                if let Ok(root) = group::shared_root() {
-                    if let Ok(bus) = Bus::open(&root) {
-                        if !self.host_model_ready() {
-                            let _ = bus.complete_voice(
-                                uuid::Uuid::new_v4(),
-                                ipc::VoiceStatus::MissingModel,
-                                None,
-                            );
-                        } else if let Ok(request) = bus.request_voice() {
-                            self.ivars()
-                                .voice_loop
-                                .borrow_mut()
-                                .bind_request_id(request.id);
-                        }
-                    }
-                }
+            VoiceEffect::Cancel { id: cancel_id } => {
+                self.apply_voice_effect(VoiceEffect::Cancel { id: cancel_id });
             }
-            other => self.apply_voice_effect(other),
+            _ => self.cancel_voice_request(id),
         }
+        *self.ivars().voice_loop.borrow_mut() = VoiceLoop::default();
+        *self.ivars().space_banner.borrow_mut() = None;
+        true
     }
 
     fn apply_voice_effect(&self, effect: VoiceEffect) {
@@ -1230,6 +1245,9 @@ impl Controller {
     }
 
     fn try_insert(&self) {
+        if self.cancel_active_dictation() {
+            return;
+        }
         if matches!(
             self.ivars().voice_loop.borrow().phase(),
             VoicePhase::Ready { .. }
@@ -1322,8 +1340,6 @@ impl Controller {
         s.candidate_row
             .setTranslatesAutoresizingMaskIntoConstraints(false);
         s.candidates.addSubview(&s.candidate_row);
-        s.voice
-            .setTitle_forState(Some(&NSString::from_str("语音")), UIControlState::Normal);
         s.page
             .setTitle_forState(Some(&NSString::from_str("›")), UIControlState::Normal);
         s.page_prev
@@ -1347,7 +1363,6 @@ impl Controller {
         }
         s.rows.setDistribution(UIStackViewDistribution::FillEqually);
         layout.setTranslatesAutoresizingMaskIntoConstraints(false);
-        s.strip.addArrangedSubview(&s.voice);
         s.strip.addArrangedSubview(&s.status);
         s.strip.addArrangedSubview(&s.candidates);
         s.strip.addArrangedSubview(&s.page_prev);
@@ -1360,7 +1375,6 @@ impl Controller {
         for constraint in [
             height,
             s.strip.heightAnchor().constraintEqualToConstant(48.),
-            s.voice.widthAnchor().constraintEqualToConstant(56.),
             s.page_prev.widthAnchor().constraintEqualToConstant(36.),
             s.page.widthAnchor().constraintEqualToConstant(36.),
             s.candidate_row
@@ -1394,14 +1408,9 @@ impl Controller {
             constraint.setActive(true);
         }
         unsafe {
-            for button in [&s.voice, &s.status, &s.page_prev, &s.page] {
+            for button in [&s.status, &s.page_prev, &s.page] {
                 button.layer().setCornerRadius(10.);
             }
-            s.voice.addTarget_action_forControlEvents(
-                Some(self),
-                sel!(chimeVoice),
-                UIControlEvents::TouchUpInside,
-            );
             s.status.addTarget_action_forControlEvents(
                 Some(self),
                 sel!(chimeArm),
@@ -1461,22 +1470,41 @@ impl Controller {
         }
         let state = *s.layout.borrow();
         for labels in layout::character_rows(state) {
-            self.row(labels.iter().map(String::as_str));
+            self.row(labels.iter().map(String::as_str), false);
         }
         let globe = self.needsInputModeSwitchKey();
         let bottom = layout::bottom_row(state, globe);
-        self.row(bottom.iter().map(String::as_str));
+        self.row(bottom.iter().map(String::as_str), true);
         self.apply_palette();
     }
 
-    fn row<'a>(&self, keys: impl IntoIterator<Item = &'a str>) {
+    fn row<'a>(&self, keys: impl IntoIterator<Item = &'a str>, bottom: bool) {
         let palette = self.palette();
         let row = UIStackView::new(self.mtm());
-        row.setDistribution(UIStackViewDistribution::FillEqually);
+        row.setDistribution(if bottom {
+            UIStackViewDistribution::Fill
+        } else {
+            UIStackViewDistribution::FillEqually
+        });
         row.setSpacing(4.);
         for key in keys {
             let b = UIButton::buttonWithType(UIButtonType::System, self.mtm());
             b.setTitle_forState(Some(&NSString::from_str(key)), UIControlState::Normal);
+            if bottom {
+                let space = key == "空格" || key == "Space";
+                b.setContentHuggingPriority_forAxis(
+                    if space {
+                        UILayoutPriorityDefaultLow
+                    } else {
+                        UILayoutPriorityDefaultHigh
+                    },
+                    UILayoutConstraintAxis::Horizontal,
+                );
+                let minimum = b
+                    .widthAnchor()
+                    .constraintGreaterThanOrEqualToConstant(if space { 132. } else { 32. });
+                minimum.setActive(true);
+            }
             let function = matches!(
                 key,
                 "⇧" | "⌫" | "123" | "ABC" | "#+=" | "中/英" | "🌐" | "↵" | "空格" | "Space"
@@ -1490,9 +1518,19 @@ impl Controller {
                 b.setTitleColor_forState(Some(&Self::color(palette.text)), UIControlState::Normal);
                 b.layer().setCornerRadius(7.);
                 if let Some(label) = b.titleLabel() {
-                    label.setFont(Some(&UIFont::systemFontOfSize(
-                        if key.chars().count() > 1 { 14. } else { 19. },
-                    )));
+                    let space = key == "空格" || key == "Space";
+                    label.setFont(Some(&UIFont::systemFontOfSize(if space {
+                        12.
+                    } else if key.chars().count() > 1 {
+                        14.
+                    } else {
+                        19.
+                    })));
+                    if space {
+                        label.setAdjustsFontSizeToFitWidth(true);
+                        label.setMinimumScaleFactor(0.75);
+                        label.setLineBreakMode(NSLineBreakMode::ByClipping);
+                    }
                 }
                 if key == "🌐" {
                     b.setAccessibilityLabel(
