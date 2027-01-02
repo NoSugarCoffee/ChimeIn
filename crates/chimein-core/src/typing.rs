@@ -392,8 +392,8 @@ impl PersonalDictionaryRanker {
                 && !entry_forms(e).any(|f| personal_forms.contains(&f.to_lowercase()))
         });
 
-        // (tier, is_preset, tiebreak_rank, form_len, order, preferred)
-        let mut matched: Vec<(u8, bool, usize, usize, usize, String)> = Vec::new();
+        // (tier, is_preset, reverse use_count, tiebreak_rank, form_len, order, preferred)
+        let mut matched: Vec<(u8, bool, u32, usize, usize, usize, String)> = Vec::new();
         for (order, (is_preset, entry)) in self
             .dictionary
             .entries
@@ -408,6 +408,7 @@ impl PersonalDictionaryRanker {
                 matched.push((
                     tier,
                     is_preset,
+                    u32::MAX - entry.use_count,
                     tiebreak,
                     form_len,
                     order,
@@ -424,8 +425,8 @@ impl PersonalDictionaryRanker {
             };
         }
 
-        matched.sort_by_key(|(tier, is_preset, tiebreak, form_len, order, _)| {
-            (*tier, *is_preset, *tiebreak, *form_len, *order)
+        matched.sort_by_key(|(tier, is_preset, rank, tiebreak, form_len, order, _)| {
+            (*tier, *is_preset, *rank, *tiebreak, *form_len, *order)
         });
 
         let mut candidates = Vec::with_capacity(matched.len() + engine_candidates.len());
@@ -433,7 +434,7 @@ impl PersonalDictionaryRanker {
         let mut seen_exact: HashSet<String> = HashSet::new();
         let mut seen_ascii_lower: HashSet<String> = HashSet::new();
 
-        for (_, _, _, _, _, preferred) in matched {
+        for (_, _, _, _, _, _, preferred) in matched {
             if !seen_exact.insert(preferred.clone()) {
                 continue;
             }
@@ -469,7 +470,7 @@ impl PersonalDictionaryRanker {
 }
 
 fn entry_forms(entry: &DictionaryEntry) -> impl Iterator<Item = &str> {
-    std::iter::once(entry.preferred.as_str()).chain(entry.aliases.iter().map(String::as_str))
+    entry.ranking_forms()
 }
 
 fn normalize_key(input: &str) -> String {
@@ -1164,6 +1165,25 @@ mod tests {
         dict.upsert("2".into(), "NebulaGraph".into(), vec!["nebula".into()])
             .unwrap();
         let ranker = PersonalDictionaryRanker::new(dict);
+
+        // Voice aliases stay out of pinyin ranking.
+        let mut voiced = PersonalDictionary::default();
+        voiced
+            .learn_voice_alias(
+                "Cursor",
+                "科瑟",
+                crate::dictionary::EntrySource::VoiceEdit,
+                3,
+            )
+            .unwrap();
+        let voiced = PersonalDictionaryRanker::new(voiced).fuse(
+            "kese",
+            vec![
+                Candidate::engine("科瑟", None),
+                Candidate::engine("可瑟", None),
+            ],
+        );
+        assert_eq!(voiced[0].text, "科瑟");
 
         // 1. Exact raw input match boosts ChimeIn and deduplicates ASCII-case duplicate "chimein".
         let fused = ranker.fuse(

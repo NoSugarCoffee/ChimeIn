@@ -1,8 +1,9 @@
 use crate::settings::*;
 use crate::{mac, send, Message, Palette, Strings, UiText};
+use anyhow::anyhow;
 use chimein_core::{
     dictionary::{DictionaryEntry, ImportPreview, PersonalDictionary, RowStatus, MAX_FILE_BYTES},
-    edit_learning::{EditLearningStore, EditSuggestion},
+    edit_learning::{EditLearningStore, EditSuggestion, SuggestionKind},
     rime_dict::{DictionaryMessage, PinyinDictionaryStatus},
     settings::Preferences,
     typing::UserDictionaryConfig,
@@ -56,13 +57,32 @@ pub enum Action {
     ClearSuggestions,
 }
 
-fn read_preview(dict: &PersonalDictionary, path: &Path) -> anyhow::Result<ImportPreview> {
+fn read_preview(
+    dict: &PersonalDictionary,
+    path: &Path,
+) -> anyhow::Result<(ImportPreview, Vec<u8>)> {
     anyhow::ensure!(path.is_file(), "Not a file");
     let mut bytes = Vec::new();
     File::open(path)?
         .take(MAX_FILE_BYTES as u64 + 1)
         .read_to_end(&mut bytes)?;
-    dict.preview(&bytes)
+    let preview = dict.preview(&bytes)?;
+    Ok((preview, bytes))
+}
+
+fn accept_persistence_failure(err: &anyhow::Error) -> bool {
+    err.downcast_ref::<std::io::Error>().is_some()
+        || err.downcast_ref::<serde_json::Error>().is_some()
+        || err.chain().any(|cause| {
+            cause.downcast_ref::<std::io::Error>().is_some()
+                || cause.downcast_ref::<serde_json::Error>().is_some()
+        })
+        || {
+            let text = format!("{err:#}");
+            text.contains("rollback")
+                || text.contains("path is unavailable")
+                || text.contains("changed on disk")
+        }
 }
 
 fn bundle_resources_dir() -> Option<PathBuf> {
@@ -112,6 +132,7 @@ pub struct Panel {
     entries: Signal<Vec<DictionaryEntry>>,
     developer_enabled: Signal<bool>,
     pending: Signal<Option<Arc<ImportPreview>>>,
+    preview_bytes: Signal<Option<Arc<Vec<u8>>>>,
     notice: Signal<UiText>,
     notice_ok: Signal<bool>,
     page: Signal<usize>,
@@ -143,6 +164,7 @@ impl Panel {
             entries: signal(dict.entries),
             developer_enabled: signal(dict.developer_enabled),
             pending: signal(None),
+            preview_bytes: signal(None),
             notice: signal(notice),
             notice_ok: signal(false),
             page: signal(0),
@@ -155,6 +177,32 @@ impl Panel {
 
     pub fn reload_suggestions(self, learn: &EditLearningStore) {
         self.suggestions.set(learn.pending.clone());
+    }
+
+    pub fn reload_dictionary(self, dict: &PersonalDictionary) {
+        self.entries.set(dict.entries.clone());
+        self.developer_enabled.set(dict.developer_enabled);
+        self.refresh_import_preview(dict);
+    }
+
+    fn refresh_import_preview(self, dict: &PersonalDictionary) {
+        let Some(bytes) = self.preview_bytes.get_untracked() else {
+            return;
+        };
+        match dict.preview(&bytes) {
+            Ok(preview) => self.pending.set(Some(Arc::new(preview))),
+            Err(_) => {
+                self.pending.set(None);
+                self.preview_bytes.set(None);
+                self.notice.set(UiText::new(|s| {
+                    s.pick(
+                        "词典已更新，请重新导入以预览。",
+                        "The dictionary changed. Import the file again to preview it.",
+                    )
+                    .into()
+                }));
+            }
+        }
     }
 
     pub fn refresh_rime_status(self) {
@@ -190,8 +238,9 @@ impl Panel {
             }) {
                 self.learn_enabled
                     .set(prefs.learn_from_post_dictation_edits);
+                mac::edit_learn::set_learn_enabled(prefs.learn_from_post_dictation_edits);
                 if !prefs.learn_from_post_dictation_edits {
-                    mac::edit_learn::cancel();
+                    mac::edit_learn::cancel_on_main();
                 }
             } else {
                 self.notice.set(UiText::new(|s| {
@@ -205,10 +254,11 @@ impl Panel {
             return true;
         }
         if let Action::DismissSuggestion { wrong, right } = action {
-            let mut next = learn.clone();
-            if next.dismiss_suggestion(wrong, right)
-                && learn_path.is_some_and(|path| next.save_atomic(path).is_ok())
-            {
+            let saved = learn_path.and_then(|path| {
+                EditLearningStore::update_at(path, |store| store.dismiss_suggestion(wrong, right))
+                    .ok()
+            });
+            if let Some((next, true)) = saved {
                 *learn = next;
                 self.suggestions.set(learn.pending.clone());
             } else {
@@ -223,11 +273,19 @@ impl Panel {
             return true;
         }
         if matches!(action, Action::ClearSuggestions) {
-            let mut next = learn.clone();
-            next.clear_pending();
-            if learn_path.is_some_and(|path| next.save_atomic(path).is_ok()) {
+            let saved = learn_path.and_then(|path| {
+                EditLearningStore::update_at(path, |store| {
+                    let changed = !store.pending.is_empty();
+                    if changed {
+                        store.clear_pending();
+                    }
+                    changed
+                })
+                .ok()
+            });
+            if let Some((next, _)) = saved {
                 *learn = next;
-                self.suggestions.set(Vec::new());
+                self.suggestions.set(learn.pending.clone());
             } else {
                 self.notice.set(UiText::new(|s| {
                     s.pick(
@@ -240,44 +298,47 @@ impl Panel {
             return true;
         }
         if let Action::AcceptSuggestion { wrong, right } = action {
-            let previous = dict.clone();
-            let mut next_dict = dict.clone();
-            let mut next_learn = learn.clone();
-            if next_learn
-                .accept_suggestion(wrong, right, &mut next_dict)
-                .is_err()
-            {
-                self.notice.set(UiText::new(|s| {
-                    s.pick(
-                        "未能加入词典。请检查冲突、别名上限或词条上限。",
-                        "Could not add that correction. Check conflicts and dictionary limits.",
-                    )
-                    .into()
-                }));
-                return true;
-            }
-            let dict_saved = dict_path.is_some_and(|path| dict.commit(path, next_dict).is_ok());
-            let learn_saved =
-                dict_saved && learn_path.is_some_and(|path| next_learn.save_atomic(path).is_ok());
-            if learn_saved {
-                *learn = next_learn;
-                self.entries.set(dict.entries.clone());
-                self.suggestions.set(learn.pending.clone());
-            } else {
-                if dict_saved {
-                    if let Some(path) = dict_path {
-                        let _ = dict.commit(path, previous);
-                    }
+            let accepted = match (dict_path, learn_path) {
+                (Some(dict_path), Some(learn_path)) => {
+                    EditLearningStore::accept_at(dict_path, learn_path, wrong, right)
                 }
-                self.entries.set(dict.entries.clone());
-                self.suggestions.set(learn.pending.clone());
-                self.notice.set(UiText::new(|s| {
-                    s.pick(
-                        "未保存。请检查文件是否受损、已变更或不可写，再重新打开应用。",
-                        "Changes were not saved. Check for a damaged, changed or read-only file and reopen the app.",
-                    )
-                    .into()
-                }));
+                _ => Err(anyhow!("Dictionary or suggestion path is unavailable")),
+            };
+            match accepted {
+                Ok((next_dict, next_learn)) => {
+                    *dict = next_dict;
+                    *learn = next_learn;
+                    self.entries.set(dict.entries.clone());
+                    self.suggestions.set(learn.pending.clone());
+                }
+                Err(err) => {
+                    let persistence = accept_persistence_failure(&err);
+                    self.notice.set(UiText::new(move |s| {
+                        if persistence {
+                            s.pick(
+                                "未能保存该建议。请检查文件是否受损、已变更或不可写，再重新打开应用。",
+                                "Could not save that correction. Check for a damaged, changed or read-only file and reopen the app.",
+                            )
+                            .into()
+                        } else {
+                            s.pick(
+                                "未能加入词典。请检查冲突、别名上限或词条上限。",
+                                "Could not add that correction. Check conflicts and dictionary limits.",
+                            )
+                            .into()
+                        }
+                    }));
+                    if let (Some(dict_path), Some(learn_path)) = (dict_path, learn_path) {
+                        if let Ok(next) = PersonalDictionary::load(dict_path) {
+                            *dict = next;
+                        }
+                        if let Ok(next) = EditLearningStore::load(learn_path) {
+                            *learn = next;
+                        }
+                    }
+                    self.entries.set(dict.entries.clone());
+                    self.suggestions.set(learn.pending.clone());
+                }
             }
             return true;
         }
@@ -356,8 +417,12 @@ impl Panel {
             Action::Preview(file) => {
                 self.page.set(0);
                 self.pending.set(None);
+                self.preview_bytes.set(None);
                 match read_preview(dict, &file) {
-                    Ok(p) => self.pending.set(Some(Arc::new(p))),
+                    Ok((p, bytes)) => {
+                        self.preview_bytes.set(Some(Arc::new(bytes)));
+                        self.pending.set(Some(Arc::new(p)));
+                    }
                     Err(_) => self.notice.set(UiText::new(|s| s.pick(
                         "无法导入。请选择非空 UTF-8 文本（最多 1 MiB、2000 行），个人词条总数不超过 1000。",
                         "Choose nonempty UTF-8 text up to 1 MiB and 2,000 lines. Limit 1,000 personal terms."
@@ -367,17 +432,24 @@ impl Panel {
             }
             Action::Cancel => {
                 self.pending.set(None);
+                self.preview_bytes.set(None);
                 self.page.set(0);
                 return;
             }
             Action::Confirm => {
-                let Some(p) = self.pending.get_untracked() else {
+                let Some(bytes) = self.preview_bytes.get_untracked() else {
                     return;
                 };
-                if p.count(RowStatus::New) == 0 {
+                let Ok(preview) = dict.preview(&bytes) else {
+                    self.pending.set(None);
+                    self.preview_bytes.set(None);
+                    return;
+                };
+                if preview.count(RowStatus::New) == 0 {
+                    self.pending.set(Some(Arc::new(preview)));
                     return;
                 }
-                next = p.merged.clone();
+                next = preview.merged;
             }
             Action::Toggle => next.developer_enabled = !next.developer_enabled,
             Action::Remove(id) => {
@@ -408,6 +480,7 @@ impl Panel {
         }
         if path.is_some_and(|p| dict.commit(p, next).is_ok()) {
             self.pending.set(None);
+            self.preview_bytes.set(None);
             self.developer_enabled.set(dict.developer_enabled);
             if self
                 .entries
@@ -531,7 +604,7 @@ impl Panel {
             let learn_title = s.pick("听写后自动学习改字", "Learn from post-dictation edits");
             let learn_hint = s.pick(
                 "仅在本机内存中短时比对刚插入的文字。自动跳过密码框，绝不上传。确认前不会写入词典。",
-                "Compares only the recent insertion in local memory. Password fields are skipped and nothing is uploaded. Nothing enters the dictionary until you add it.",
+                "Compares only the recent insertion in local memory. Repeated ChimeIn Inline choices can join the same list. Password fields are skipped and nothing is uploaded. Nothing enters the dictionary until you add it.",
             );
             content = content.child(group(
                 pal,
@@ -564,10 +637,12 @@ impl Panel {
                 ),
             ));
             for e in entries.into_iter().skip(index * PAGE).take(PAGE) {
-                let aliases = if e.aliases.is_empty() {
+                let mut forms = e.aliases.clone();
+                forms.extend(e.voice_aliases.iter().cloned());
+                let aliases = if forms.is_empty() {
                     s.pick("仅校正大小写", "Casing only").to_owned()
                 } else {
-                    format!("{} {}", s.pick("别名：", "Aliases:"), e.aliases.join(", "))
+                    format!("{} {}", s.pick("别名：", "Aliases:"), forms.join(", "))
                 };
                 let id = e.id;
                 rows = rows.child(divider(pal)).child(row(
@@ -646,10 +721,15 @@ impl Panel {
         if !reviewing_import && !suggestions.is_empty() {
             let mut suggestion_rows = panel(pal);
             for (index, item) in suggestions.iter().enumerate() {
-                let label_text = if item.seen_count > 1 {
+                let pair = if item.seen_count > 1 {
                     format!("{} → {} · {}", item.wrong, item.right, item.seen_count)
                 } else {
                     format!("{} → {}", item.wrong, item.right)
+                };
+                let label_text = if item.source == SuggestionKind::TypingHabit {
+                    format!("{pair} · {}", s.pick("拼音常打", "Typed often"))
+                } else {
+                    pair
                 };
                 let wrong = item.wrong.clone();
                 let right = item.right.clone();

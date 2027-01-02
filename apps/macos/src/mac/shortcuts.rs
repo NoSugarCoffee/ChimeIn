@@ -195,9 +195,7 @@ fn solo_down(b: &Binding, flags: usize) -> bool {
 
 fn matches_down(b: &Binding, code: u16, flags: usize) -> bool {
     match b.kind {
-        ShortcutKind::FunctionKey => {
-            code == b.key_code && (mask(flags) & MOD_STANDARD_MASK) == 0
-        }
+        ShortcutKind::FunctionKey => code == b.key_code && (mask(flags) & MOD_STANDARD_MASK) == 0,
         ShortcutKind::Chord => {
             let relevant = if Binding::is_fn_implicit_key(code) {
                 MOD_STANDARD_MASK
@@ -345,7 +343,11 @@ impl Keys {
     }
 
     /// Reconciles key state after the OS temporarily disables the event tap.
-    fn sync_after_tap_disabled(&mut self, hold_down: bool, swallowed_down: bool) -> Option<Trigger> {
+    fn sync_after_tap_disabled(
+        &mut self,
+        hold_down: bool,
+        swallowed_down: bool,
+    ) -> Option<Trigger> {
         if !swallowed_down {
             self.swallowed_key = None;
         }
@@ -1597,7 +1599,8 @@ mod tests {
     fn recorded_hold_starts_once_and_keeps_its_identity_during_repeat() {
         for (code, flags) in [(97, FLAG_FN), (2, FLAG_OPT)] {
             let mut r = Recorder::default();
-            let Some(Action::Commit(Ok(binding))) = input(&mut r, NSEventType::KeyDown, code, flags)
+            let Some(Action::Commit(Ok(binding))) =
+                input(&mut r, NSEventType::KeyDown, code, flags)
             else {
                 panic!("expected immediate binding on keydown")
             };

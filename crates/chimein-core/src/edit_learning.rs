@@ -3,7 +3,7 @@
 //! Callers pass only the original insertion and the later text of that same
 //! span. This module never stores surrounding field text.
 
-use crate::dictionary::PersonalDictionary;
+use crate::dictionary::{EntrySource, PersonalDictionary};
 use anyhow::{ensure, Result};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -22,12 +22,23 @@ pub const MAX_ENGLISH_WORDS: usize = 4;
 pub const MAX_COMPARE_CHARS: usize = 512;
 const ANCHOR_CHARS: usize = 16;
 
+/// Origin of a pending suggestion. Older queues omit the field and stay voice edits.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SuggestionKind {
+    #[default]
+    VoiceEdit,
+    TypingHabit,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EditSuggestion {
     pub wrong: String,
     pub right: String,
     pub seen_count: u32,
     pub updated_at: i64,
+    #[serde(default)]
+    pub source: SuggestionKind,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -58,6 +69,80 @@ impl EditLearningStore {
         let mut store: Self = serde_json::from_slice(&raw)?;
         store.bound();
         Ok(store)
+    }
+
+    /// Reload the queue, apply `update`, and save while other writers are excluded.
+    pub fn update_at(path: &Path, update: impl FnOnce(&mut Self) -> bool) -> Result<(Self, bool)> {
+        crate::file_lock::with_exclusive_lock(path, || {
+            let mut store = Self::load(path)?;
+            let changed = update(&mut store);
+            if changed {
+                store.save_atomic(path)?;
+            }
+            Ok((store, changed))
+        })
+    }
+
+    /// Load the dictionary and queue together, then record a post-dictation edit.
+    pub fn observe_at(
+        dict_path: &Path,
+        learn_path: &Path,
+        inserted: &str,
+        edited: &str,
+    ) -> Result<bool> {
+        crate::file_lock::with_exclusive_locks(dict_path, learn_path, || {
+            let dictionary = PersonalDictionary::load(dict_path)?;
+            let mut store = Self::load(learn_path)?;
+            let changed = store.observe(inserted, edited, &dictionary);
+            if changed {
+                store.save_atomic(learn_path)?;
+            }
+            Ok(changed)
+        })
+    }
+
+    /// Load the dictionary and queue together, then queue one habit pair.
+    pub fn enqueue_habit_at(
+        dict_path: &Path,
+        learn_path: &Path,
+        wrong: &str,
+        right: &str,
+        seen_count: u32,
+    ) -> Result<bool> {
+        crate::file_lock::with_exclusive_locks(dict_path, learn_path, || {
+            let dictionary = PersonalDictionary::load(dict_path)?;
+            let mut store = Self::load(learn_path)?;
+            let queued = store.enqueue_habit(wrong, right, seen_count, &dictionary);
+            if queued {
+                store.save_atomic(learn_path)?;
+            }
+            Ok(queued)
+        })
+    }
+
+    /// Accept one pending pair against the dictionary and queue saved together.
+    pub fn accept_at(
+        dict_path: &Path,
+        learn_path: &Path,
+        wrong: &str,
+        right: &str,
+    ) -> Result<(PersonalDictionary, Self)> {
+        crate::file_lock::with_exclusive_locks(dict_path, learn_path, || {
+            let mut dictionary = PersonalDictionary::load(dict_path)?;
+            let previous = dictionary.clone();
+            let mut store = Self::load(learn_path)?;
+            store.accept_suggestion(wrong, right, &mut dictionary)?;
+            dictionary.save_atomic(dict_path)?;
+            if let Err(err) = store.save_atomic(learn_path) {
+                if let Err(rollback) = previous.save_atomic(dict_path) {
+                    anyhow::bail!(
+                        "Suggestion save failed ({err}); dictionary rollback failed ({rollback})"
+                    );
+                }
+                return Err(err);
+            }
+            Ok((dictionary, store))
+        })
     }
 
     pub fn save_atomic(&self, path: &Path) -> Result<()> {
@@ -100,6 +185,7 @@ impl EditLearningStore {
                 right,
                 seen_count: 1,
                 updated_at: now,
+                source: SuggestionKind::VoiceEdit,
             });
             changed = true;
         }
@@ -123,13 +209,19 @@ impl EditLearningStore {
         let wrong = wrong.trim();
         let right = right.trim();
         ensure!(!wrong.is_empty() && !right.is_empty(), "Empty correction");
-        ensure!(
-            self.pending
-                .iter()
-                .any(|item| item.wrong == wrong && item.right == right),
-            "Suggestion is not pending"
-        );
-        merge_into_dictionary(dictionary, wrong, right)?;
+        let Some(pending) = self
+            .pending
+            .iter()
+            .find(|item| item.wrong == wrong && item.right == right)
+        else {
+            anyhow::bail!("Suggestion is not pending");
+        };
+        let source = match pending.source {
+            SuggestionKind::VoiceEdit => EntrySource::VoiceEdit,
+            SuggestionKind::TypingHabit => EntrySource::TypingHabit,
+        };
+        let use_count = pending.seen_count;
+        merge_into_dictionary(dictionary, wrong, right, source, use_count)?;
         self.pending
             .retain(|item| !(item.wrong == wrong && item.right == right));
         Ok(())
@@ -169,6 +261,49 @@ impl EditLearningStore {
         self.dismissed
             .iter()
             .any(|item| item.wrong == wrong && item.right == right)
+    }
+
+    /// Queue a typing-habit pair on the same review list as post-dictation edits.
+    pub fn enqueue_habit(
+        &mut self,
+        wrong: &str,
+        right: &str,
+        seen_count: u32,
+        dictionary: &PersonalDictionary,
+    ) -> bool {
+        let wrong = wrong.trim();
+        let right = right.trim();
+        if !keep_pair(wrong, right)
+            || self.is_dismissed(wrong, right)
+            || already_effective(dictionary, wrong, right)
+        {
+            return false;
+        }
+        let now = now_secs();
+        if let Some(existing) = self
+            .pending
+            .iter_mut()
+            .find(|item| item.wrong == wrong && item.right == right)
+        {
+            existing.seen_count = existing.seen_count.max(seen_count);
+            existing.updated_at = now;
+            existing.source = SuggestionKind::TypingHabit;
+        } else {
+            self.pending.push(EditSuggestion {
+                wrong: wrong.to_owned(),
+                right: right.to_owned(),
+                seen_count,
+                updated_at: now,
+                source: SuggestionKind::TypingHabit,
+            });
+        }
+        self.pending.sort_by(|a, b| {
+            b.updated_at
+                .cmp(&a.updated_at)
+                .then(b.seen_count.cmp(&a.seen_count))
+        });
+        self.bound();
+        true
     }
 
     fn bound(&mut self) {
@@ -308,37 +443,10 @@ fn merge_into_dictionary(
     dictionary: &mut PersonalDictionary,
     wrong: &str,
     right: &str,
+    source: EntrySource,
+    use_count: u32,
 ) -> Result<()> {
-    if let Some(entry) = dictionary.entries.iter().find(|entry| {
-        entry.preferred.eq_ignore_ascii_case(right)
-            || entry
-                .aliases
-                .iter()
-                .any(|alias| alias.eq_ignore_ascii_case(right))
-    }) {
-        let id = entry.id.clone();
-        let preferred = entry.preferred.clone();
-        let mut aliases = entry.aliases.clone();
-        if !preferred.eq_ignore_ascii_case(wrong)
-            && !aliases
-                .iter()
-                .any(|alias| alias.eq_ignore_ascii_case(wrong))
-        {
-            aliases.push(wrong.to_owned());
-        }
-        dictionary.upsert(id, preferred, aliases)?;
-        return Ok(());
-    }
-    let id = (1..)
-        .map(|n| format!("personal-{n}"))
-        .find(|id| !dictionary.entries.iter().any(|entry| &entry.id == id))
-        .unwrap();
-    let aliases = if wrong.eq_ignore_ascii_case(right) {
-        Vec::new()
-    } else {
-        vec![wrong.to_owned()]
-    };
-    dictionary.upsert(id, right.to_owned(), aliases)
+    dictionary.learn_voice_alias(right, wrong, source, use_count)
 }
 
 fn is_continuation(original: &str, edited: &str) -> bool {
@@ -796,7 +904,51 @@ mod tests {
             .iter()
             .find(|entry| entry.preferred == "ChimeIn")
             .unwrap();
-        assert!(entry.aliases.iter().any(|alias| alias == "查米"));
+        assert!(entry.voice_aliases.iter().any(|alias| alias == "查米"));
+        assert!(!entry.aliases.iter().any(|alias| alias == "查米"));
+        assert_eq!(entry.source, EntrySource::Manual);
+    }
+
+    #[test]
+    fn accept_at_rolls_back_the_dictionary_when_the_suggestion_save_fails() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dict_dir = tmp.path().join("dict");
+        let learn_dir = tmp.path().join("learn");
+        std::fs::create_dir_all(&dict_dir).unwrap();
+        std::fs::create_dir_all(&learn_dir).unwrap();
+        let dict_path = dict_dir.join("dictionary.json");
+        let learn_path = learn_dir.join("edit_suggestions.json");
+        let dict = PersonalDictionary::default();
+        let mut store = EditLearningStore::default();
+        assert!(store.observe("科瑟", "Cursor", &dict));
+        dict.save_atomic(&dict_path).unwrap();
+        store.save_atomic(&learn_path).unwrap();
+        let before = PersonalDictionary::load(&dict_path).unwrap();
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mut permissions = std::fs::metadata(&learn_dir).unwrap().permissions();
+            permissions.set_mode(0o555);
+            std::fs::set_permissions(&learn_dir, permissions).unwrap();
+        }
+        let result = EditLearningStore::accept_at(&dict_path, &learn_path, "科瑟", "Cursor");
+        let mut permissions = std::fs::metadata(&learn_dir).unwrap().permissions();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            permissions.set_mode(0o755);
+        }
+        #[cfg(not(unix))]
+        permissions.set_readonly(false);
+        std::fs::set_permissions(&learn_dir, permissions).unwrap();
+
+        assert!(result.is_err());
+        assert_eq!(PersonalDictionary::load(&dict_path).unwrap(), before);
+        assert_eq!(
+            EditLearningStore::load(&learn_path).unwrap().pending.len(),
+            1
+        );
     }
 
     #[test]
@@ -812,6 +964,110 @@ mod tests {
         store.clear_pending();
         assert!(store.pending.is_empty());
         assert_eq!(store.dismissed.len(), 1);
+    }
+
+    #[test]
+    fn observe_at_after_accept_does_not_requeue_an_effective_pair() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dict_path = tmp.path().join("dictionary.json");
+        let learn_path = tmp.path().join("edit_suggestions.json");
+        let dict = PersonalDictionary::default();
+        let mut store = EditLearningStore::default();
+        assert!(store.observe("科瑟", "Cursor", &dict));
+        dict.save_atomic(&dict_path).unwrap();
+        store.save_atomic(&learn_path).unwrap();
+
+        EditLearningStore::accept_at(&dict_path, &learn_path, "科瑟", "Cursor").unwrap();
+        assert!(!EditLearningStore::observe_at(&dict_path, &learn_path, "科瑟", "Cursor").unwrap());
+        assert!(EditLearningStore::load(&learn_path)
+            .unwrap()
+            .pending
+            .is_empty());
+        assert_eq!(
+            PersonalDictionary::load(&dict_path).unwrap().apply("科瑟"),
+            "Cursor"
+        );
+    }
+
+    #[test]
+    fn enqueue_habit_at_after_accept_does_not_requeue_an_effective_pair() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dict_path = tmp.path().join("dictionary.json");
+        let learn_path = tmp.path().join("edit_suggestions.json");
+        let dict = PersonalDictionary::default();
+        let mut store = EditLearningStore::default();
+        assert!(store.enqueue_habit("吃没", "ChimeIn", 3, &dict));
+        dict.save_atomic(&dict_path).unwrap();
+        store.save_atomic(&learn_path).unwrap();
+
+        EditLearningStore::accept_at(&dict_path, &learn_path, "吃没", "ChimeIn").unwrap();
+        assert!(!EditLearningStore::enqueue_habit_at(
+            &dict_path,
+            &learn_path,
+            "吃没",
+            "ChimeIn",
+            3
+        )
+        .unwrap());
+        assert!(EditLearningStore::load(&learn_path)
+            .unwrap()
+            .pending
+            .is_empty());
+    }
+
+    #[test]
+    fn accepting_an_existing_alias_keeps_the_preferred_spelling() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dict_path = tmp.path().join("dictionary.json");
+        let learn_path = tmp.path().join("edit_suggestions.json");
+        let mut dict = PersonalDictionary::default();
+        dict.upsert("personal-1".into(), "Cursor".into(), vec!["光标".into()])
+            .unwrap();
+        let mut store = EditLearningStore::default();
+        assert!(store.enqueue_habit("科瑟", "光标", 3, &dict));
+        dict.save_atomic(&dict_path).unwrap();
+        store.save_atomic(&learn_path).unwrap();
+
+        let (accepted, remaining) =
+            EditLearningStore::accept_at(&dict_path, &learn_path, "科瑟", "光标").unwrap();
+        assert!(remaining.pending.is_empty());
+        let entry = accepted
+            .entries
+            .iter()
+            .find(|entry| entry.id == "personal-1")
+            .unwrap();
+        assert_eq!(entry.preferred, "Cursor");
+        assert_eq!(entry.source, EntrySource::Manual);
+        assert!(entry.aliases.iter().any(|alias| alias == "光标"));
+        assert!(entry.voice_aliases.iter().any(|alias| alias == "科瑟"));
+        assert_eq!(accepted.apply("科瑟"), "Cursor");
+        assert_eq!(accepted.apply("光标"), "Cursor");
+        assert!(!entry.ranking_forms().any(|form| form == "科瑟"));
+    }
+
+    #[test]
+    fn locked_suggestion_update_keeps_an_existing_pending_pair() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("edit_suggestions.json");
+        let dict = PersonalDictionary::default();
+        let mut store = EditLearningStore::default();
+        assert!(store.observe("科瑟", "Cursor", &dict));
+        store.save_atomic(&path).unwrap();
+
+        let (_, changed) =
+            EditLearningStore::update_at(&path, |learn| learn.observe("莱姆", "Rime", &dict))
+                .unwrap();
+        assert!(changed);
+        let loaded = EditLearningStore::load(&path).unwrap();
+        assert_eq!(loaded.pending.len(), 2);
+        assert!(loaded
+            .pending
+            .iter()
+            .any(|item| item.wrong == "科瑟" && item.right == "Cursor"));
+        assert!(loaded
+            .pending
+            .iter()
+            .any(|item| item.wrong == "莱姆" && item.right == "Rime"));
     }
 
     #[test]

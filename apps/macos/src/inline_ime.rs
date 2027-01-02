@@ -68,6 +68,15 @@ pub struct ImeActions {
     pub mode_changed: Option<TypingMode>,
     /// Set when a keydown interrupted an active voice lease; caller must cancel the lease.
     pub cancel_voice: bool,
+    /// Candidate commit that may count toward a local typing habit.
+    pub habit: Option<CommitHabit>,
+}
+
+/// Aggregate Inline selection. The shell stores counts only when the field is not secure.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CommitHabit {
+    pub spelling: String,
+    pub displaced: String,
 }
 
 /// Single-owner coordinator over a [`TypingEngine`] and voice dictation leases.
@@ -77,6 +86,8 @@ pub struct InlineSession<E> {
     shift_down_at: Option<Instant>,
     shift_held: bool,
     composing: Option<CompositionState>,
+    /// First candidate on page 0 for the active composition.
+    default_candidate: Option<String>,
     voice_active: bool,
 }
 
@@ -89,6 +100,7 @@ impl<E: TypingEngine> InlineSession<E> {
             shift_down_at: None,
             shift_held: false,
             composing: None,
+            default_candidate: None,
             voice_active: false,
         }
     }
@@ -187,8 +199,11 @@ impl<E: TypingEngine> InlineSession<E> {
             return ImeActions::default();
         };
 
+        let before = self.composing.clone();
+        let default_candidate = self.default_candidate.clone();
         let outcome = self.engine.process_key(key);
-        self.outcome_to_actions(outcome, true)
+        let actions = self.outcome_to_actions(outcome, true);
+        Self::with_habit(actions, before.as_ref(), default_candidate.as_deref())
     }
 
     /// Fallback handler for IMK clients invoking `inputText:client:` directly.
@@ -227,8 +242,11 @@ impl<E: TypingEngine> InlineSession<E> {
         let Some(key) = key else {
             return ImeActions::default();
         };
+        let before = self.composing.clone();
+        let default_candidate = self.default_candidate.clone();
         let outcome = self.engine.process_key(key);
-        self.outcome_to_actions(outcome, true)
+        let actions = self.outcome_to_actions(outcome, true);
+        Self::with_habit(actions, before.as_ref(), default_candidate.as_deref())
     }
 
     /// Selects a candidate on the current page (e.g. via mouse click on the candidate panel).
@@ -236,8 +254,11 @@ impl<E: TypingEngine> InlineSession<E> {
         if self.voice_active || self.composing.is_none() {
             return ImeActions::default();
         }
+        let before = self.composing.clone();
+        let default_candidate = self.default_candidate.clone();
         let outcome = self.engine.select_candidate(index);
-        self.outcome_to_actions(outcome, true)
+        let actions = self.outcome_to_actions(outcome, true);
+        Self::with_habit(actions, before.as_ref(), default_candidate.as_deref())
     }
 
     /// Flips candidate page forward (`next = true`) or backward (`next = false`).
@@ -264,6 +285,7 @@ impl<E: TypingEngine> InlineSession<E> {
         self.shift_tracker.reset();
         self.shift_down_at = None;
         let had_preedit = self.composing.take().is_some();
+        self.default_candidate = None;
         if had_preedit {
             self.engine.reset();
         }
@@ -283,6 +305,7 @@ impl<E: TypingEngine> InlineSession<E> {
         self.shift_tracker.reset();
         self.shift_down_at = None;
         let had_preedit = self.composing.take().is_some();
+        self.default_candidate = None;
         let raw = if had_preedit {
             self.engine.commit_raw()
         } else {
@@ -306,6 +329,7 @@ impl<E: TypingEngine> InlineSession<E> {
         self.shift_down_at = None;
         self.voice_active = false;
         let had_preedit = self.composing.take().is_some();
+        self.default_candidate = None;
         if had_preedit {
             self.engine.reset();
             ImeActions {
@@ -317,10 +341,47 @@ impl<E: TypingEngine> InlineSession<E> {
         }
     }
 
+    fn with_habit(
+        mut actions: ImeActions,
+        before: Option<&CompositionState>,
+        default_candidate: Option<&str>,
+    ) -> ImeActions {
+        let Some(spelling) = actions.commit_text.as_deref() else {
+            return actions;
+        };
+        let Some(state) = before else {
+            return actions;
+        };
+        // Enter and Shift commit the raw pinyin. That is not a candidate choice.
+        if spelling == state.raw_input {
+            return actions;
+        }
+        let Some(displaced) = default_candidate else {
+            return actions;
+        };
+        if spelling != displaced {
+            actions.habit = Some(CommitHabit {
+                spelling: spelling.to_owned(),
+                displaced: displaced.to_owned(),
+            });
+        }
+        actions
+    }
+
+    fn remember_default(&mut self, state: &CompositionState) {
+        if state.page_no == 0 {
+            self.default_candidate = state
+                .candidates
+                .first()
+                .map(|candidate| candidate.text.clone());
+        }
+    }
+
     fn outcome_to_actions(&mut self, outcome: TypingOutcome, consume_handled: bool) -> ImeActions {
         match outcome {
             TypingOutcome::PassThrough => ImeActions::default(),
             TypingOutcome::Composing(state) => {
+                self.remember_default(&state);
                 self.composing = Some(state.clone());
                 ImeActions {
                     consumed: consume_handled,
@@ -330,6 +391,7 @@ impl<E: TypingEngine> InlineSession<E> {
             }
             TypingOutcome::Commit { text, next } => match next {
                 Some(next_state) => {
+                    self.remember_default(&next_state);
                     self.composing = Some(next_state.clone());
                     ImeActions {
                         consumed: consume_handled,
@@ -340,6 +402,7 @@ impl<E: TypingEngine> InlineSession<E> {
                 }
                 None => {
                     self.composing = None;
+                    self.default_candidate = None;
                     ImeActions {
                         consumed: consume_handled,
                         commit_text: Some(text),
@@ -350,6 +413,7 @@ impl<E: TypingEngine> InlineSession<E> {
             },
             TypingOutcome::Cancelled => {
                 self.composing = None;
+                self.default_candidate = None;
                 ImeActions {
                     consumed: consume_handled,
                     marked: Some(MarkedUpdate::Clear),
@@ -778,5 +842,57 @@ mod tests {
         assert_eq!(res.marked, Some(MarkedUpdate::Clear));
         assert_eq!(res.mode_changed, Some(TypingMode::English));
         assert!(!s.is_composing());
+        assert!(res.habit.is_none());
+    }
+
+    #[test]
+    fn enter_raw_commit_is_not_a_typing_habit() {
+        let mut s = InlineSession::new(FakeEngine::new());
+        s.on_key_down(&char_key('n'));
+        s.on_key_down(&char_key('i'));
+        let committed = s.on_key_down(&KeyEventInput {
+            key_code: KEY_RETURN,
+            ..Default::default()
+        });
+        assert_eq!(committed.commit_text.as_deref(), Some("ni"));
+        assert!(committed.habit.is_none());
+    }
+
+    #[test]
+    fn paged_non_default_commit_keeps_the_page_zero_candidate() {
+        let mut s = InlineSession::new(FakeEngine::new());
+        s.on_key_down(&char_key('n'));
+        s.on_key_down(&char_key('i'));
+        let page1 = s.on_key_down(&char_key('='));
+        assert!(matches!(
+            page1.marked,
+            Some(MarkedUpdate::Composing(ref state)) if state.page_no == 1
+        ));
+        let committed = s.on_key_down(&KeyEventInput {
+            key_code: 0,
+            chars: Some("2".into()),
+            ..Default::default()
+        });
+        assert_eq!(committed.commit_text.as_deref(), Some("尼豪"));
+        assert_eq!(
+            committed.habit,
+            Some(CommitHabit {
+                spelling: "尼豪".into(),
+                displaced: "你好".into(),
+            })
+        );
+    }
+
+    #[test]
+    fn page_zero_default_commit_is_not_a_typing_habit() {
+        let mut s = InlineSession::new(FakeEngine::new());
+        s.on_key_down(&char_key('n'));
+        s.on_key_down(&char_key('i'));
+        let committed = s.on_key_down(&KeyEventInput {
+            key_code: KEY_SPACE,
+            ..Default::default()
+        });
+        assert_eq!(committed.commit_text.as_deref(), Some("你好"));
+        assert!(committed.habit.is_none());
     }
 }

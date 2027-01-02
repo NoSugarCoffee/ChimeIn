@@ -103,7 +103,7 @@ Drive the live GUI through `cua-driver` using accessibility element tokens (`ele
 Save every proof artifact under `"$RUN_DIR/artifacts/<case-id>/"`:
 - **GUI proof:** save both the AX tree snapshot (`<step>.ax.txt` or `.json`) and a real window screenshot (`<step>.png`) captured via `.agents/skills/verify-chimein/scripts/verify-chimein.sh capture "$RUN_DIR" <window_id> <out.png>`. Always visually inspect screenshots with `read_file` to confirm zero blank/white screens or clipped text.
 - **Floating HUD proof:** capture the live `ChimeIn HUD` overlay window (layer 25) during sample playback using `.agents/skills/verify-chimein/scripts/verify-chimein.sh hud-capture "$RUN_DIR" <out.png>`.
-- **Persistence / side-effect proof:** after any mutation (preferences, personal dictionary, edit suggestions, BYOK connection, cloud consent), inspect the on-disk JSON file under `"$RUN_DIR/data/"` (`preferences.json`, `dictionary.json`, `edit_suggestions.json`, `connections.json`) and save a read-only copy or excerpt to `"$RUN_DIR/artifacts/<case-id>/"`.
+- **Persistence / side-effect proof:** after any mutation (preferences, personal dictionary, edit suggestions, typing habits, BYOK connection, cloud consent), inspect the on-disk JSON file under `"$RUN_DIR/data/"` (`preferences.json`, `dictionary.json`, `edit_suggestions.json`, `typing_habits.json`, `connections.json`) and save a read-only copy or excerpt to `"$RUN_DIR/artifacts/<case-id>/"`.
 - **CLI proof:** save the exact command, stdout, stderr, and exit code into `"$RUN_DIR/artifacts/<case-id>/<probe>.log"`.
 
 Proof standards:

@@ -18,6 +18,8 @@ Personal dictionary lets a user add preferred spellings (names, product terms, a
 - `dict-edit-learn-review` shows `Suggested from edits` only when pending pairs exist, and hides that group when the queue is empty.
 - `dict-edit-learn-accept` adds a suggested pair to `dictionary.json` and removes it from `edit_suggestions.json`.
 - `dict-edit-learn-dismiss` dismisses one pair or clears the queue and suppresses those pairs while they remain in the retained dismissal history of 200 pairs.
+- `dict-typing-habit-threshold` counts a non-default ChimeIn Inline commit only while `Learn from post-dictation edits` is on, and shows the pair under `Suggested from edits` only after the third local count of that spelling and page-0 candidate. An already open Dictionary page shows that pair without leaving the tab.
+- `dict-voice-alias-pinyin` keeps a voice alias from replacing the normal pinyin candidate for that alias.
 
 ## How to get to it (user POV)
 
@@ -28,6 +30,7 @@ Personal dictionary lets a user add preferred spellings (names, product terms, a
 - Choose `Import…`, select UTF-8 text or TSV, review each page and choose `Cancel` or `Import new terms`.
 - At the bottom of the Dictionary page, read **Pinyin Typing Dictionary**, choose `Import Rime dictionary…` to pick a local `.dict.yaml` or `.schema.yaml` file or directory, or choose `Restore default` after a custom import.
 - Toggle `AXCheckBox (Learn from post-dictation edits)`. When suggestions exist, choose `Add`, `Dismiss`, or `Clear suggestions`.
+- Open Dictionary, then commit a non-default ChimeIn Inline candidate three times outside a password field while `Learn from post-dictation edits` is on. The first commit leaves the suggestion list unchanged. The open Dictionary page shows the queued pair after the third commit, and choosing `Add` stores it.
 
 ## Driving it with verify-chimein & cua-driver
 
@@ -58,5 +61,6 @@ Preconditions:
 - `cua-driver` `type_text` on an `AXTextField` inside an `NSAlert` may require clicking or focusing the target `AXTextField` first so text goes into the intended field (`Preferred` vs `Aliases`).
 - `Import…` opens a file-only panel for personal terms. `Import Rime dictionary…` is a separate panel that can choose a `.dict.yaml` / `.schema.yaml` file or a directory. Do not use one button for the other import path.
 - A failed replacement import must leave the currently active dictionary unchanged; a corrupt active import must fall back to the bundled Apache-2.0 dictionary, and neither path may write into the packaged helper `Resources/rime/` directory.
+- While `Learn from post-dictation edits` is on, the first non-default Inline commit of a fresh spelling and page-0 pair stays in `typing_habits.json` and does not appear as a suggestion. A pair already counted twice queues the suggestion on the next commit. Turning that switch off, or using secure input, writes neither the habit file nor the suggestion queue. Raw Enter commits are not habits.
 - Do not treat a suggestion as learned until `Add` persists it. An ASCII or Chinese numeral rewrite such as `12` to `13` or `十二` to `十三`, a recognized day-name rewrite such as `周二` to `周三`, a password field, or an unreadable host value must leave both `dictionary.json` and the suggestion queue unchanged. Dismissal suppresses a pair only while it remains in the latest 200 dismissed pairs.
 - Never copy a host field's full text into logs or proof files. Proof may quote only the suggested pair and the isolated `edit_suggestions.json` record.

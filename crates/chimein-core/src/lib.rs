@@ -1,6 +1,7 @@
 pub mod connections;
 pub mod dictionary;
 pub mod edit_learning;
+pub mod file_lock;
 pub mod i18n;
 pub mod input;
 pub mod processor;
@@ -13,6 +14,7 @@ pub mod settings;
 pub mod spacing;
 pub mod streaming;
 pub mod typing;
+pub mod typing_habit;
 pub mod writing;
 
 use anyhow::{Context, Result};

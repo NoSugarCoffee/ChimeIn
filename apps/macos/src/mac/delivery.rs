@@ -100,18 +100,6 @@ fn invalidate_any_poll_watch() {
     ENTERED.set(None);
 }
 
-fn remember_entered(host: Option<&External>, receipt: Receipt) {
-    let target = if receipt == Receipt::Entered {
-        host.and_then(|host| match &host.target {
-            Destination::Editor(target) => Some(target.host.learning_field()),
-            Destination::Clipboard { .. } => None,
-        })
-    } else {
-        None
-    };
-    ENTERED.set(target);
-}
-
 /// Destination whose write produced the latest `Receipt::Entered`, if any.
 pub fn take_entered_target() -> Option<(
     i32,
@@ -668,7 +656,11 @@ fn poll(id: u64, index: usize, watch: u64) {
                 return;
             }
             WATCH_ID.set(0);
-            remember_entered(Some(&host), Receipt::Entered);
+            if let Destination::Editor(target) = &host.target {
+                let (pid, field) = target.host.learning_field();
+                super::edit_learn::arm_verified_insertion(&text, pid, field);
+            }
+            ENTERED.set(None);
             inform(id, Receipt::Entered)
         } else if index == 2 {
             WATCH_ID.set(0);
@@ -808,10 +800,18 @@ pub fn finish(id: u64, text: String, deadline: Instant) {
                 Destination::Editor(target) => Some(target.host.learning_field()),
                 Destination::Clipboard { .. } => None,
             });
+            let inserted = text.clone();
             let receipt = boundary(Some(Receipt::Uncertain), || d.finish(text, deadline));
             PERMIT.cancel(id);
             if let Some(r) = receipt {
-                ENTERED.set(if r == Receipt::Entered { entered } else { None });
+                if r == Receipt::Entered {
+                    if let Some((pid, field)) = entered {
+                        // Arm here. The UI task that receives the receipt is not
+                        // the main thread, so a thread-local handoff is lost.
+                        super::edit_learn::arm_verified_insertion(&inserted, pid, field);
+                    }
+                }
+                ENTERED.set(None);
                 inform(id, r)
             }
         }

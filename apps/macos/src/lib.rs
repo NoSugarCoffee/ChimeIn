@@ -33,6 +33,20 @@ pub fn on_main(f: impl FnOnce(MainThreadMarker) + Send + 'static) {
     })
 }
 
+/// Run `f` on the main thread and wait. The UI task is not the main thread, and
+/// `dispatch_sync` onto the current main queue would deadlock.
+pub fn on_main_sync(f: impl FnOnce(MainThreadMarker) + Send) {
+    if let Some(marker) = MainThreadMarker::new() {
+        boundary((), || f(marker));
+        return;
+    }
+    DispatchQueue::main().exec_sync(move || {
+        boundary((), || {
+            autoreleasepool(|_| f(MainThreadMarker::new().unwrap()))
+        })
+    })
+}
+
 pub fn later(delay: Duration, f: impl FnOnce(MainThreadMarker) + Send + 'static) {
     if let Ok(deadline) = delay.try_into() {
         let _ = DispatchQueue::main().after(deadline, move || {

@@ -12,8 +12,22 @@ use objc2_application_services::AXUIElement;
 use objc2_core_foundation::CFRetained;
 use std::{
     cell::{Cell, RefCell},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Mutex,
+    },
+    thread::JoinHandle,
     time::Duration,
 };
+
+static WRITER: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
+
+static LEARN_ENABLED: AtomicBool = AtomicBool::new(true);
+
+/// Cache the learning switch so delivery does not read preferences on the main thread.
+pub fn set_learn_enabled(enabled: bool) {
+    LEARN_ENABLED.store(enabled, Ordering::Relaxed);
+}
 
 const WATCH: Duration = Duration::from_secs(9);
 const POLL: Duration = Duration::from_millis(400);
@@ -70,6 +84,31 @@ pub fn arm(inserted: &str, enabled: bool, pid: i32, field: CFRetained<AXUIElemen
     });
 }
 
+/// Arm from the main-thread delivery path. The UI task cannot read the entered
+/// field: that handoff lives in main-thread state, and the receipt is handled
+/// off the main thread.
+pub fn arm_verified_insertion(inserted: &str, pid: i32, field: CFRetained<AXUIElement>) {
+    arm(inserted, LEARN_ENABLED.load(Ordering::Relaxed), pid, field);
+}
+
+/// Evaluate the watch on the main thread. Callers on the UI task must wait so a
+/// later insertion cannot arm before the previous watch is closed. Shutdown and
+/// the next dictation also wait for the background writer.
+pub fn finish_on_main() {
+    chimein_macos::on_main_sync(|_| {
+        finish();
+        join_writer();
+    });
+}
+
+/// Drop the watch on the main thread.
+pub fn cancel_on_main() {
+    chimein_macos::on_main_sync(|_| {
+        cancel();
+        join_writer();
+    });
+}
+
 /// Drop the in-memory snapshot without reading the field or saving suggestions.
 pub fn cancel() {
     GENERATION.set(GENERATION.get().saturating_add(1));
@@ -98,21 +137,42 @@ pub fn finish() {
     if edited == snapshot.inserted {
         return;
     }
+    let inserted = snapshot.inserted;
+    join_writer();
+    let handle = std::thread::spawn(move || persist_edit(&inserted, &edited));
+    *WRITER
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(handle);
+}
+
+fn join_writer() {
+    let handle = WRITER
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .take();
+    if let Some(handle) = handle {
+        let _ = handle.join();
+    }
+}
+
+fn persist_edit(inserted: &str, edited: &str) {
     let Ok(dict_path) = PersonalDictionary::default_path() else {
         return;
     };
     let Ok(store_path) = EditLearningStore::default_path() else {
         return;
     };
-    let Ok(dict) = PersonalDictionary::load(&dict_path) else {
-        return;
-    };
-    let Ok(mut store) = EditLearningStore::load(&store_path) else {
-        return;
-    };
-    if store.observe(&snapshot.inserted, &edited, &dict) {
-        let _ = store.save_atomic(&store_path);
-        crate::send(crate::Message::EditLearningUpdated);
+    for attempt in 0..3 {
+        match EditLearningStore::observe_at(&dict_path, &store_path, inserted, edited) {
+            Ok(changed) => {
+                if changed {
+                    crate::send(crate::Message::EditLearningUpdated);
+                }
+                return;
+            }
+            Err(_) if attempt < 2 => std::thread::sleep(Duration::from_millis(20)),
+            Err(_) => return,
+        }
     }
 }
 
