@@ -521,6 +521,7 @@ fn surface() -> impl IntoElement {
         .as_ref()
         .and_then(|p| Preferences::load(p).ok())
         .unwrap_or_default();
+    mac::edit_learn::set_learn_enabled(initial_prefs.learn_from_post_dictation_edits);
     let initial_conns = conns_path
         .as_ref()
         .and_then(|p| ConnectionsStore::load(p).ok())
@@ -757,6 +758,7 @@ fn surface() -> impl IntoElement {
                         if let Some(path) = dict_path.as_deref() {
                             if let Ok(next) = PersonalDictionary::load(path) {
                                 dict = next;
+                                dictionary.reload_dictionary(&dict);
                             }
                         }
                     }
@@ -943,6 +945,12 @@ fn surface() -> impl IntoElement {
                         if let Ok(next) = EditLearningStore::load(path) {
                             learn = next;
                             dictionary.reload_suggestions(&learn);
+                        }
+                    }
+                    if let Some(path) = dict_path.as_deref() {
+                        if let Ok(next) = PersonalDictionary::load(path) {
+                            dict = next;
+                            dictionary.reload_dictionary(&dict);
                         }
                     }
                 }

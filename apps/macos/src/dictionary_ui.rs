@@ -157,6 +157,11 @@ impl Panel {
         self.suggestions.set(learn.pending.clone());
     }
 
+    pub fn reload_dictionary(self, dict: &PersonalDictionary) {
+        self.entries.set(dict.entries.clone());
+        self.developer_enabled.set(dict.developer_enabled);
+    }
+
     pub fn refresh_rime_status(self) {
         self.rime_status.set(load_rime_status());
     }
@@ -190,6 +195,7 @@ impl Panel {
             }) {
                 self.learn_enabled
                     .set(prefs.learn_from_post_dictation_edits);
+                mac::edit_learn::set_learn_enabled(prefs.learn_from_post_dictation_edits);
                 if !prefs.learn_from_post_dictation_edits {
                     mac::edit_learn::cancel_on_main();
                 }
@@ -205,10 +211,11 @@ impl Panel {
             return true;
         }
         if let Action::DismissSuggestion { wrong, right } = action {
-            let mut next = learn.clone();
-            if next.dismiss_suggestion(wrong, right)
-                && learn_path.is_some_and(|path| next.save_atomic(path).is_ok())
-            {
+            let saved = learn_path.and_then(|path| {
+                EditLearningStore::update_at(path, |store| store.dismiss_suggestion(wrong, right))
+                    .ok()
+            });
+            if let Some((next, true)) = saved {
                 *learn = next;
                 self.suggestions.set(learn.pending.clone());
             } else {
@@ -223,11 +230,19 @@ impl Panel {
             return true;
         }
         if matches!(action, Action::ClearSuggestions) {
-            let mut next = learn.clone();
-            next.clear_pending();
-            if learn_path.is_some_and(|path| next.save_atomic(path).is_ok()) {
+            let saved = learn_path.and_then(|path| {
+                EditLearningStore::update_at(path, |store| {
+                    let changed = !store.pending.is_empty();
+                    if changed {
+                        store.clear_pending();
+                    }
+                    changed
+                })
+                .ok()
+            });
+            if let Some((next, _)) = saved {
                 *learn = next;
-                self.suggestions.set(Vec::new());
+                self.suggestions.set(learn.pending.clone());
             } else {
                 self.notice.set(UiText::new(|s| {
                     s.pick(
@@ -240,13 +255,18 @@ impl Panel {
             return true;
         }
         if let Action::AcceptSuggestion { wrong, right } = action {
-            let previous = dict.clone();
-            let mut next_dict = dict.clone();
-            let mut next_learn = learn.clone();
-            if next_learn
-                .accept_suggestion(wrong, right, &mut next_dict)
-                .is_err()
-            {
+            let accepted = match (dict_path, learn_path) {
+                (Some(dict_path), Some(learn_path)) => {
+                    EditLearningStore::accept_at(dict_path, learn_path, wrong, right).ok()
+                }
+                _ => None,
+            };
+            if let Some((next_dict, next_learn)) = accepted {
+                *dict = next_dict;
+                *learn = next_learn;
+                self.entries.set(dict.entries.clone());
+                self.suggestions.set(learn.pending.clone());
+            } else {
                 self.notice.set(UiText::new(|s| {
                     s.pick(
                         "未能加入词典。请检查冲突、别名上限或词条上限。",
@@ -254,30 +274,16 @@ impl Panel {
                     )
                     .into()
                 }));
-                return true;
-            }
-            let dict_saved = dict_path.is_some_and(|path| dict.commit(path, next_dict).is_ok());
-            let learn_saved =
-                dict_saved && learn_path.is_some_and(|path| next_learn.save_atomic(path).is_ok());
-            if learn_saved {
-                *learn = next_learn;
-                self.entries.set(dict.entries.clone());
-                self.suggestions.set(learn.pending.clone());
-            } else {
-                if dict_saved {
-                    if let Some(path) = dict_path {
-                        let _ = dict.commit(path, previous);
+                if let (Some(dict_path), Some(learn_path)) = (dict_path, learn_path) {
+                    if let Ok(next) = PersonalDictionary::load(dict_path) {
+                        *dict = next;
+                    }
+                    if let Ok(next) = EditLearningStore::load(learn_path) {
+                        *learn = next;
                     }
                 }
                 self.entries.set(dict.entries.clone());
                 self.suggestions.set(learn.pending.clone());
-                self.notice.set(UiText::new(|s| {
-                    s.pick(
-                        "未保存。请检查文件是否受损、已变更或不可写，再重新打开应用。",
-                        "Changes were not saved. Check for a damaged, changed or read-only file and reopen the app.",
-                    )
-                    .into()
-                }));
             }
             return true;
         }

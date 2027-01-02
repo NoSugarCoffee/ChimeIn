@@ -169,19 +169,23 @@ impl PersonalDictionary {
     }
 
     pub fn commit(&mut self, path: &Path, next: Self) -> Result<()> {
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        let lock = fs::File::options()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(path.with_extension("lock"))?;
-        lock.try_lock()?;
-        ensure!(Self::load(path)? == *self, "Dictionary changed on disk");
-        next.save_atomic(path)?;
-        *self = next;
-        Ok(())
+        crate::file_lock::with_exclusive_lock(path, || {
+            ensure!(Self::load(path)? == *self, "Dictionary changed on disk");
+            next.save_atomic(path)?;
+            *self = next;
+            Ok(())
+        })
+    }
+
+    /// Reload, record one use, and save while other writers are excluded.
+    pub fn record_use_at(path: &Path, preferred: &str) -> Result<Self> {
+        crate::file_lock::with_exclusive_lock(path, || {
+            let mut dict = Self::load(path)?;
+            if dict.record_use(preferred) {
+                dict.save_atomic(path)?;
+            }
+            Ok(dict)
+        })
     }
 
     pub fn upsert(&mut self, id: String, preferred: String, aliases: Vec<String>) -> Result<()> {
@@ -512,6 +516,58 @@ mod tests {
         assert_eq!(dict.apply("科瑟"), "Cursor");
         let raw = serde_json::to_value(&dict).unwrap();
         assert_eq!(raw["entries"][0]["source"], "voice_edit");
+    }
+
+    #[test]
+    fn locked_use_count_keeps_a_later_unrelated_entry() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("dictionary.json");
+        let mut dict = PersonalDictionary::default();
+        dict.upsert("1".into(), "Cursor".into(), vec![]).unwrap();
+        dict.save_atomic(&path).unwrap();
+
+        let mut other = PersonalDictionary::load(&path).unwrap();
+        let mut next = other.clone();
+        next.upsert("2".into(), "NebulaGraph".into(), vec![])
+            .unwrap();
+        other.commit(&path, next).unwrap();
+
+        let updated = PersonalDictionary::record_use_at(&path, "Cursor").unwrap();
+        assert_eq!(updated.entries.len(), 2);
+        assert!(updated
+            .entries
+            .iter()
+            .any(|entry| entry.preferred == "NebulaGraph"));
+        assert_eq!(
+            updated
+                .entries
+                .iter()
+                .find(|entry| entry.preferred == "Cursor")
+                .unwrap()
+                .use_count,
+            1
+        );
+    }
+
+    #[test]
+    fn concurrent_use_counts_do_not_lose_updates() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("dictionary.json");
+        let mut dict = PersonalDictionary::default();
+        dict.upsert("1".into(), "Cursor".into(), vec![]).unwrap();
+        dict.save_atomic(&path).unwrap();
+        std::thread::scope(|scope| {
+            for _ in 0..2 {
+                let path = path.clone();
+                scope.spawn(move || {
+                    for _ in 0..20 {
+                        PersonalDictionary::record_use_at(&path, "Cursor").unwrap();
+                    }
+                });
+            }
+        });
+        let loaded = PersonalDictionary::load(&path).unwrap();
+        assert_eq!(loaded.entries[0].use_count, 40);
     }
 
     #[test]

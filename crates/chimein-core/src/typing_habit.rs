@@ -115,26 +115,24 @@ pub fn record_inline_commit(commit: &InlineCommit) -> Result<bool> {
     }
 
     let dict_path = PersonalDictionary::default_path()?;
-    let mut dictionary = PersonalDictionary::load(&dict_path)?;
-    if dictionary.record_use(spelling) {
-        dictionary.save_atomic(&dict_path)?;
-    }
+    let dictionary = PersonalDictionary::record_use_at(&dict_path, spelling)?;
 
     let habit_path = TypingHabitStore::default_path()?;
-    let mut habits = TypingHabitStore::load(&habit_path)?;
-    let count = habits.bump(spelling, displaced);
-    habits.save_atomic(&habit_path)?;
+    let count = crate::file_lock::with_exclusive_lock(&habit_path, || {
+        let mut habits = TypingHabitStore::load(&habit_path)?;
+        let count = habits.bump(spelling, displaced);
+        habits.save_atomic(&habit_path)?;
+        Ok(count)
+    })?;
     if count < HABIT_THRESHOLD {
         return Ok(false);
     }
 
     let learn_path = EditLearningStore::default_path()?;
-    let mut learn = EditLearningStore::load(&learn_path)?;
-    if !learn.enqueue_habit(displaced, spelling, count, &dictionary) {
-        return Ok(false);
-    }
-    learn.save_atomic(&learn_path)?;
-    Ok(true)
+    let (_, queued) = EditLearningStore::update_at(&learn_path, |learn| {
+        learn.enqueue_habit(displaced, spelling, count, &dictionary)
+    })?;
+    Ok(queued)
 }
 
 /// Reject a commit before any file is read. Used by callers that already know the field is secure.

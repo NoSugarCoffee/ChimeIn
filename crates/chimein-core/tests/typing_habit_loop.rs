@@ -3,6 +3,7 @@
 use chimein_core::{
     dictionary::{EntrySource, PersonalDictionary},
     edit_learning::EditLearningStore,
+    settings::Preferences,
     typing::{Candidate, PersonalDictionaryRanker},
     typing_habit::{record_inline_commit, InlineCommit, TypingHabitStore, HABIT_THRESHOLD},
 };
@@ -180,4 +181,74 @@ fn negative_habit_guards_in_isolated_data_dir() {
         String::from_utf8_lossy(&output.stderr)
     );
     assert!(!tmp.path().join("dictionary.json").exists());
+}
+
+#[test]
+fn learning_off_and_pair_counts_in_isolated_data_dir() {
+    if std::env::var_os("CHIMEIN_HABIT_PAIRS").is_some() {
+        let dir = data_dir();
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut prefs = Preferences {
+            learn_from_post_dictation_edits: false,
+            ..Preferences::default()
+        };
+        prefs.save_atomic(&dir.join("preferences.json")).unwrap();
+        record_inline_commit(&InlineCommit {
+            spelling: "Cursor".into(),
+            displaced: "科瑟".into(),
+            secure: false,
+        })
+        .unwrap();
+        assert_no_files(&dir);
+
+        prefs.learn_from_post_dictation_edits = true;
+        prefs.save_atomic(&dir.join("preferences.json")).unwrap();
+        for _ in 0..2 {
+            record_inline_commit(&InlineCommit {
+                spelling: "Cursor".into(),
+                displaced: "科瑟".into(),
+                secure: false,
+            })
+            .unwrap();
+            record_inline_commit(&InlineCommit {
+                spelling: "Cursor".into(),
+                displaced: "可瑟".into(),
+                secure: false,
+            })
+            .unwrap();
+        }
+        let habits = TypingHabitStore::load(&dir.join("typing_habits.json")).unwrap();
+        assert_eq!(habits.habits.len(), 2);
+        assert!(habits.habits.iter().all(|habit| habit.count == 2));
+        assert!(!dir.join("edit_suggestions.json").exists());
+
+        record_inline_commit(&InlineCommit {
+            spelling: "Cursor".into(),
+            displaced: "科瑟".into(),
+            secure: false,
+        })
+        .unwrap();
+        let queued = EditLearningStore::load(&dir.join("edit_suggestions.json")).unwrap();
+        assert_eq!(queued.pending.len(), 1);
+        assert_eq!(queued.pending[0].wrong, "科瑟");
+        assert_eq!(queued.pending[0].right, "Cursor");
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let output = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "learning_off_and_pair_counts_in_isolated_data_dir",
+            "--nocapture",
+        ])
+        .env("CHIMEIN_DATA_DIR", tmp.path())
+        .env("CHIMEIN_HABIT_PAIRS", "1")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "pair proof failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
 }

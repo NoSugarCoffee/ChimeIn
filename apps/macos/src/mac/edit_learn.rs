@@ -7,14 +7,21 @@ use super::ax;
 use chimein_core::{
     dictionary::PersonalDictionary,
     edit_learning::{anchors_around, crop_by_anchors, EditLearningStore},
-    settings::Preferences,
 };
 use objc2_application_services::AXUIElement;
 use objc2_core_foundation::CFRetained;
 use std::{
     cell::{Cell, RefCell},
+    sync::atomic::{AtomicBool, Ordering},
     time::Duration,
 };
+
+static LEARN_ENABLED: AtomicBool = AtomicBool::new(true);
+
+/// Cache the learning switch so delivery does not read preferences on the main thread.
+pub fn set_learn_enabled(enabled: bool) {
+    LEARN_ENABLED.store(enabled, Ordering::Relaxed);
+}
 
 const WATCH: Duration = Duration::from_secs(9);
 const POLL: Duration = Duration::from_millis(400);
@@ -75,11 +82,7 @@ pub fn arm(inserted: &str, enabled: bool, pid: i32, field: CFRetained<AXUIElemen
 /// field: that handoff lives in main-thread state, and the receipt is handled
 /// off the main thread.
 pub fn arm_verified_insertion(inserted: &str, pid: i32, field: CFRetained<AXUIElement>) {
-    let enabled = Preferences::default_path()
-        .ok()
-        .and_then(|path| Preferences::load(&path).ok())
-        .is_some_and(|prefs| prefs.learn_from_post_dictation_edits);
-    arm(inserted, enabled, pid, field);
+    arm(inserted, LEARN_ENABLED.load(Ordering::Relaxed), pid, field);
 }
 
 /// Evaluate the watch on the main thread. Callers on the UI task must wait so a
@@ -121,6 +124,11 @@ pub fn finish() {
     if edited == snapshot.inserted {
         return;
     }
+    let inserted = snapshot.inserted;
+    std::thread::spawn(move || persist_edit(&inserted, &edited));
+}
+
+fn persist_edit(inserted: &str, edited: &str) {
     let Ok(dict_path) = PersonalDictionary::default_path() else {
         return;
     };
@@ -130,11 +138,12 @@ pub fn finish() {
     let Ok(dict) = PersonalDictionary::load(&dict_path) else {
         return;
     };
-    let Ok(mut store) = EditLearningStore::load(&store_path) else {
+    let Ok((_, changed)) =
+        EditLearningStore::update_at(&store_path, |store| store.observe(inserted, edited, &dict))
+    else {
         return;
     };
-    if store.observe(&snapshot.inserted, &edited, &dict) {
-        let _ = store.save_atomic(&store_path);
+    if changed {
         crate::send(crate::Message::EditLearningUpdated);
     }
 }

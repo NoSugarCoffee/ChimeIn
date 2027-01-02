@@ -71,6 +71,39 @@ impl EditLearningStore {
         Ok(store)
     }
 
+    /// Reload the queue, apply `update`, and save while other writers are excluded.
+    pub fn update_at(path: &Path, update: impl FnOnce(&mut Self) -> bool) -> Result<(Self, bool)> {
+        crate::file_lock::with_exclusive_lock(path, || {
+            let mut store = Self::load(path)?;
+            let changed = update(&mut store);
+            if changed {
+                store.save_atomic(path)?;
+            }
+            Ok((store, changed))
+        })
+    }
+
+    /// Accept one pending pair against the dictionary and queue saved together.
+    pub fn accept_at(
+        dict_path: &Path,
+        learn_path: &Path,
+        wrong: &str,
+        right: &str,
+    ) -> Result<(PersonalDictionary, Self)> {
+        crate::file_lock::with_exclusive_locks(dict_path, learn_path, || {
+            let mut dictionary = PersonalDictionary::load(dict_path)?;
+            let previous = dictionary.clone();
+            let mut store = Self::load(learn_path)?;
+            store.accept_suggestion(wrong, right, &mut dictionary)?;
+            dictionary.save_atomic(dict_path)?;
+            if let Err(err) = store.save_atomic(learn_path) {
+                let _ = previous.save_atomic(dict_path);
+                return Err(err);
+            }
+            Ok((dictionary, store))
+        })
+    }
+
     pub fn save_atomic(&self, path: &Path) -> Result<()> {
         let parent = path.parent().unwrap_or(Path::new("."));
         fs::create_dir_all(parent)?;
@@ -847,6 +880,31 @@ mod tests {
         store.clear_pending();
         assert!(store.pending.is_empty());
         assert_eq!(store.dismissed.len(), 1);
+    }
+
+    #[test]
+    fn locked_suggestion_update_keeps_an_existing_pending_pair() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("edit_suggestions.json");
+        let dict = PersonalDictionary::default();
+        let mut store = EditLearningStore::default();
+        assert!(store.observe("科瑟", "Cursor", &dict));
+        store.save_atomic(&path).unwrap();
+
+        let (_, changed) =
+            EditLearningStore::update_at(&path, |learn| learn.observe("莱姆", "Rime", &dict))
+                .unwrap();
+        assert!(changed);
+        let loaded = EditLearningStore::load(&path).unwrap();
+        assert_eq!(loaded.pending.len(), 2);
+        assert!(loaded
+            .pending
+            .iter()
+            .any(|item| item.wrong == "科瑟" && item.right == "Cursor"));
+        assert!(loaded
+            .pending
+            .iter()
+            .any(|item| item.wrong == "莱姆" && item.right == "Rime"));
     }
 
     #[test]
