@@ -7,6 +7,7 @@ use super::ax;
 use chimein_core::{
     dictionary::PersonalDictionary,
     edit_learning::{anchors_around, crop_by_anchors, EditLearningStore},
+    settings::Preferences,
 };
 use objc2_application_services::AXUIElement;
 use objc2_core_foundation::CFRetained;
@@ -68,6 +69,28 @@ pub fn arm(inserted: &str, enabled: bool, pid: i32, field: CFRetained<AXUIElemen
             finish();
         }
     });
+}
+
+/// Arm from the main-thread delivery path. The UI task cannot read the entered
+/// field: that handoff lives in main-thread state, and the receipt is handled
+/// off the main thread.
+pub fn arm_verified_insertion(inserted: &str, pid: i32, field: CFRetained<AXUIElement>) {
+    let enabled = Preferences::default_path()
+        .ok()
+        .and_then(|path| Preferences::load(&path).ok())
+        .is_some_and(|prefs| prefs.learn_from_post_dictation_edits);
+    arm(inserted, enabled, pid, field);
+}
+
+/// Evaluate the watch on the main thread. Callers on the UI task must wait so a
+/// later insertion cannot arm before the previous watch is closed.
+pub fn finish_on_main() {
+    chimein_macos::on_main_sync(|_| finish());
+}
+
+/// Drop the watch on the main thread.
+pub fn cancel_on_main() {
+    chimein_macos::on_main_sync(|_| cancel());
 }
 
 /// Drop the in-memory snapshot without reading the field or saving suggestions.

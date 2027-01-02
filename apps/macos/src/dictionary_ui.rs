@@ -2,7 +2,7 @@ use crate::settings::*;
 use crate::{mac, send, Message, Palette, Strings, UiText};
 use chimein_core::{
     dictionary::{DictionaryEntry, ImportPreview, PersonalDictionary, RowStatus, MAX_FILE_BYTES},
-    edit_learning::{EditLearningStore, EditSuggestion},
+    edit_learning::{EditLearningStore, EditSuggestion, SuggestionKind},
     rime_dict::{DictionaryMessage, PinyinDictionaryStatus},
     settings::Preferences,
     typing::UserDictionaryConfig,
@@ -191,7 +191,7 @@ impl Panel {
                 self.learn_enabled
                     .set(prefs.learn_from_post_dictation_edits);
                 if !prefs.learn_from_post_dictation_edits {
-                    mac::edit_learn::cancel();
+                    mac::edit_learn::cancel_on_main();
                 }
             } else {
                 self.notice.set(UiText::new(|s| {
@@ -648,10 +648,15 @@ impl Panel {
         if !reviewing_import && !suggestions.is_empty() {
             let mut suggestion_rows = panel(pal);
             for (index, item) in suggestions.iter().enumerate() {
-                let label_text = if item.seen_count > 1 {
+                let pair = if item.seen_count > 1 {
                     format!("{} → {} · {}", item.wrong, item.right, item.seen_count)
                 } else {
                     format!("{} → {}", item.wrong, item.right)
+                };
+                let label_text = if item.source == SuggestionKind::TypingHabit {
+                    format!("{pair} · {}", s.pick("拼音常打", "Typed often"))
+                } else {
+                    pair
                 };
                 let wrong = item.wrong.clone();
                 let right = item.right.clone();

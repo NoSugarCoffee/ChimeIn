@@ -202,6 +202,9 @@ pub fn setup(icon: PathBuf, strings: crate::Strings, choice: Option<crate::Local
             ]
         });
         DISTRIBUTED.set(vec![
+            Distributed::new(m, chimein_macos::wire::SUGGESTIONS_UPDATED, |_| {
+                send(Message::EditLearningUpdated)
+            }),
             Distributed::new(m, "com.apple.screenIsLocked", |_| emit(Key::Purge)),
             Distributed::new(m, "AppleInterfaceThemeChangedNotification", |_| {
                 on_main(refresh)

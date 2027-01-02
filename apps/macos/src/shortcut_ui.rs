@@ -1,8 +1,6 @@
 use crate::settings::*;
 use crate::{mac::shortcuts, send, Message, Palette, Strings};
-use chimein_core::settings::{
-    Preferences, ShortcutBinding as Binding, ShortcutValidationError,
-};
+use chimein_core::settings::{Preferences, ShortcutBinding as Binding, ShortcutValidationError};
 use nsh_core::prelude::*;
 use std::path::Path;
 

@@ -55,6 +55,14 @@ struct Client {
     proxy: Retained<AnyObject>,
 }
 
+fn notify_suggestions_updated() {
+    let name = NSString::from_str(wire::SUGGESTIONS_UPDATED);
+    unsafe {
+        objc2_foundation::NSDistributedNotificationCenter::defaultCenter()
+            .postNotificationName_object(&name, None);
+    }
+}
+
 fn range(r: NSRange) -> Option<Range<usize>> {
     if r.location == NSNotFound as usize && r.length == 0 {
         return Some(0..0);
@@ -701,13 +709,16 @@ fn apply_actions(mtm: MainThreadMarker, client: Option<&AnyObject>, actions: Ime
     if let Some(habit) = actions.habit.as_ref() {
         let secure = secure_input();
         if !chimein_core::typing_habit::ignore_secure_commit(secure) {
-            let _ = chimein_core::typing_habit::record_inline_commit(
+            let queued = chimein_core::typing_habit::record_inline_commit(
                 &chimein_core::typing_habit::InlineCommit {
                     spelling: habit.spelling.clone(),
                     displaced: habit.displaced.clone(),
                     secure,
                 },
             );
+            if matches!(queued, Ok(true)) {
+                notify_suggestions_updated();
+            }
         }
     }
 

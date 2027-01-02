@@ -1270,7 +1270,7 @@ fn surface() -> impl IntoElement {
                     }
                 }
                 Message::Key(Key::Purge) => {
-                    mac::edit_learn::finish();
+                    mac::edit_learn::finish_on_main();
                     if running {
                         session.purge();
                         route = PreviewRoute::Off;
@@ -1449,17 +1449,7 @@ fn surface() -> impl IntoElement {
                     } else {
                         match result {
                             Receipt::Entered | Receipt::Local | Receipt::Copied => {
-                                if result == Receipt::Entered {
-                                    if let Some((pid, field)) = mac::delivery::take_entered_target()
-                                    {
-                                        mac::edit_learn::arm(
-                                            &text,
-                                            prefs.learn_from_post_dictation_edits,
-                                            pid,
-                                            field,
-                                        );
-                                    }
-                                } else {
+                                if result != Receipt::Entered {
                                     let _ = mac::delivery::take_entered_target();
                                 }
                                 sample_result.set(demo);
@@ -1618,7 +1608,7 @@ fn surface() -> impl IntoElement {
                     status.set(UiText::label(Strings::preparing));
                     update_menu(s.preparing(), true, &recovery);
 
-                    mac::edit_learn::finish();
+                    mac::edit_learn::finish_on_main();
                     delivery::start(
                         new_id,
                         overlay_mode == Overlay::Live,

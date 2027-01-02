@@ -17,6 +17,9 @@ use std::{
 
 pub const HOST: &str = "com.chimein.macos";
 pub const INLINE: &str = "com.chimein.inputmethod.Inline";
+/// Inline posts this after it queues a dictionary suggestion. The host process
+/// reloads the open Dictionary page; Inline cannot reach that UI directly.
+pub const SUGGESTIONS_UPDATED: &str = "com.chimein.macos.suggestions-updated";
 const LIMIT: usize = 131072;
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -189,6 +192,11 @@ pub fn request(payload: Payload) -> Edit {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn suggestions_updated_notification_is_shared() {
+        assert_eq!(SUGGESTIONS_UPDATED, "com.chimein.macos.suggestions-updated");
+    }
+
     #[test]
     fn guarded_protocol() {
         let (mut a, mut b) = UnixStream::pair().unwrap();

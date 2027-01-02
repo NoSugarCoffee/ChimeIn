@@ -539,10 +539,13 @@ mod tests {
         let request = bodies.lock().unwrap()[0].clone();
         let (_, body) = request.split_once("\n\n").unwrap();
         let body: Value = serde_json::from_str(body).unwrap();
-        assert_eq!(body["messages"], json!([
-            {"role":"system", "content":"Connectivity check. Reply with the single word OK."},
-            {"role":"user", "content":"OK"}
-        ]));
+        assert_eq!(
+            body["messages"],
+            json!([
+                {"role":"system", "content":"Connectivity check. Reply with the single word OK."},
+                {"role":"user", "content":"OK"}
+            ])
+        );
         assert!(!consent.any_cloud_enabled());
 
         // 2. With all consent OFF, translation request makes ZERO cloud HTTP calls
