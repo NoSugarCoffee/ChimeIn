@@ -163,13 +163,8 @@ fn persist_edit(inserted: &str, edited: &str) {
         return;
     };
     for attempt in 0..3 {
-        let Ok(dict) = PersonalDictionary::load(&dict_path) else {
-            return;
-        };
-        match EditLearningStore::update_at(&store_path, |store| {
-            store.observe(inserted, edited, &dict)
-        }) {
-            Ok((_, changed)) => {
+        match EditLearningStore::observe_at(&dict_path, &store_path, inserted, edited) {
+            Ok(changed) => {
                 if changed {
                     crate::send(crate::Message::EditLearningUpdated);
                 }

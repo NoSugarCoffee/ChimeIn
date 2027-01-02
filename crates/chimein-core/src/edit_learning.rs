@@ -83,6 +83,43 @@ impl EditLearningStore {
         })
     }
 
+    /// Load the dictionary and queue together, then record a post-dictation edit.
+    pub fn observe_at(
+        dict_path: &Path,
+        learn_path: &Path,
+        inserted: &str,
+        edited: &str,
+    ) -> Result<bool> {
+        crate::file_lock::with_exclusive_locks(dict_path, learn_path, || {
+            let dictionary = PersonalDictionary::load(dict_path)?;
+            let mut store = Self::load(learn_path)?;
+            let changed = store.observe(inserted, edited, &dictionary);
+            if changed {
+                store.save_atomic(learn_path)?;
+            }
+            Ok(changed)
+        })
+    }
+
+    /// Load the dictionary and queue together, then queue one habit pair.
+    pub fn enqueue_habit_at(
+        dict_path: &Path,
+        learn_path: &Path,
+        wrong: &str,
+        right: &str,
+        seen_count: u32,
+    ) -> Result<bool> {
+        crate::file_lock::with_exclusive_locks(dict_path, learn_path, || {
+            let dictionary = PersonalDictionary::load(dict_path)?;
+            let mut store = Self::load(learn_path)?;
+            let queued = store.enqueue_habit(wrong, right, seen_count, &dictionary);
+            if queued {
+                store.save_atomic(learn_path)?;
+            }
+            Ok(queued)
+        })
+    }
+
     /// Accept one pending pair against the dictionary and queue saved together.
     pub fn accept_at(
         dict_path: &Path,
@@ -927,6 +964,85 @@ mod tests {
         store.clear_pending();
         assert!(store.pending.is_empty());
         assert_eq!(store.dismissed.len(), 1);
+    }
+
+    #[test]
+    fn observe_at_after_accept_does_not_requeue_an_effective_pair() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dict_path = tmp.path().join("dictionary.json");
+        let learn_path = tmp.path().join("edit_suggestions.json");
+        let dict = PersonalDictionary::default();
+        let mut store = EditLearningStore::default();
+        assert!(store.observe("科瑟", "Cursor", &dict));
+        dict.save_atomic(&dict_path).unwrap();
+        store.save_atomic(&learn_path).unwrap();
+
+        EditLearningStore::accept_at(&dict_path, &learn_path, "科瑟", "Cursor").unwrap();
+        assert!(!EditLearningStore::observe_at(&dict_path, &learn_path, "科瑟", "Cursor").unwrap());
+        assert!(EditLearningStore::load(&learn_path)
+            .unwrap()
+            .pending
+            .is_empty());
+        assert_eq!(
+            PersonalDictionary::load(&dict_path).unwrap().apply("科瑟"),
+            "Cursor"
+        );
+    }
+
+    #[test]
+    fn enqueue_habit_at_after_accept_does_not_requeue_an_effective_pair() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dict_path = tmp.path().join("dictionary.json");
+        let learn_path = tmp.path().join("edit_suggestions.json");
+        let dict = PersonalDictionary::default();
+        let mut store = EditLearningStore::default();
+        assert!(store.enqueue_habit("吃没", "ChimeIn", 3, &dict));
+        dict.save_atomic(&dict_path).unwrap();
+        store.save_atomic(&learn_path).unwrap();
+
+        EditLearningStore::accept_at(&dict_path, &learn_path, "吃没", "ChimeIn").unwrap();
+        assert!(!EditLearningStore::enqueue_habit_at(
+            &dict_path,
+            &learn_path,
+            "吃没",
+            "ChimeIn",
+            3
+        )
+        .unwrap());
+        assert!(EditLearningStore::load(&learn_path)
+            .unwrap()
+            .pending
+            .is_empty());
+    }
+
+    #[test]
+    fn accepting_an_existing_alias_keeps_the_preferred_spelling() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dict_path = tmp.path().join("dictionary.json");
+        let learn_path = tmp.path().join("edit_suggestions.json");
+        let mut dict = PersonalDictionary::default();
+        dict.upsert("personal-1".into(), "Cursor".into(), vec!["光标".into()])
+            .unwrap();
+        let mut store = EditLearningStore::default();
+        assert!(store.enqueue_habit("科瑟", "光标", 3, &dict));
+        dict.save_atomic(&dict_path).unwrap();
+        store.save_atomic(&learn_path).unwrap();
+
+        let (accepted, remaining) =
+            EditLearningStore::accept_at(&dict_path, &learn_path, "科瑟", "光标").unwrap();
+        assert!(remaining.pending.is_empty());
+        let entry = accepted
+            .entries
+            .iter()
+            .find(|entry| entry.id == "personal-1")
+            .unwrap();
+        assert_eq!(entry.preferred, "Cursor");
+        assert_eq!(entry.source, EntrySource::Manual);
+        assert!(entry.aliases.iter().any(|alias| alias == "光标"));
+        assert!(entry.voice_aliases.iter().any(|alias| alias == "科瑟"));
+        assert_eq!(accepted.apply("科瑟"), "Cursor");
+        assert_eq!(accepted.apply("光标"), "Cursor");
+        assert!(!entry.ranking_forms().any(|form| form == "科瑟"));
     }
 
     #[test]

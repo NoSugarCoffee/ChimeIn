@@ -115,7 +115,7 @@ pub fn record_inline_commit(commit: &InlineCommit) -> Result<bool> {
     }
 
     let dict_path = PersonalDictionary::default_path()?;
-    let dictionary = PersonalDictionary::record_use_at(&dict_path, spelling)?;
+    PersonalDictionary::record_use_at(&dict_path, spelling)?;
 
     let habit_path = TypingHabitStore::default_path()?;
     let count = crate::file_lock::with_exclusive_lock(&habit_path, || {
@@ -129,10 +129,7 @@ pub fn record_inline_commit(commit: &InlineCommit) -> Result<bool> {
     }
 
     let learn_path = EditLearningStore::default_path()?;
-    let (_, queued) = EditLearningStore::update_at(&learn_path, |learn| {
-        learn.enqueue_habit(displaced, spelling, count, &dictionary)
-    })?;
-    Ok(queued)
+    EditLearningStore::enqueue_habit_at(&dict_path, &learn_path, displaced, spelling, count)
 }
 
 /// Reject a commit before any file is read. Used by callers that already know the field is secure.
