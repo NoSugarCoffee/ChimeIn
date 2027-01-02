@@ -22,10 +22,12 @@ use dispatch2::DispatchQueue;
 use objc2::{
     define_class, msg_send,
     rc::{Allocated, Retained, Weak},
-    runtime::AnyObject,
+    runtime::{AnyClass, AnyObject, Bool},
     sel, ClassType, DefinedClass, MainThreadMarker, MainThreadOnly,
 };
-use objc2_foundation::{NSBundle, NSLocale, NSRange, NSString, NSTimer, NSURL, NSUUID};
+use objc2_foundation::{
+    NSBundle, NSDictionary, NSLocale, NSRange, NSString, NSTimer, NSURL, NSUUID,
+};
 use objc2_ui_kit::{UITraitEnvironment, *};
 use std::{
     cell::RefCell,
@@ -49,6 +51,32 @@ fn on_warm_state() {
     });
 }
 
+fn open_failed_banner(chinese: bool) -> &'static str {
+    if chinese {
+        "无法打开茶米输入法，请从主屏幕打开后再试"
+    } else {
+        "Could not open ChimeIn. Open it from the Home Screen and try again."
+    }
+}
+
+fn show_open_failure() {
+    let controller = KEYBOARD.with_borrow(|slot| slot.as_ref().and_then(Weak::load));
+    let Some(controller) = controller else {
+        return;
+    };
+    let chinese = controller.ivars().layout.borrow().chinese;
+    *controller.ivars().space_banner.borrow_mut() = Some(open_failed_banner(chinese).into());
+    controller.refresh();
+}
+
+fn voice_session_nsurl(request_id: uuid::Uuid) -> Option<Retained<NSURL>> {
+    NSURL::URLWithString(&NSString::from_str(&warm::voice_session_url(request_id)))
+}
+
+fn retained_responder(controller: &Controller) -> Option<Retained<AnyObject>> {
+    unsafe { Retained::retain(controller as *const Controller as *mut AnyObject) }
+}
+
 #[no_mangle]
 extern "C" fn keyboard_main(argc: c_int, argv: *mut *mut c_char) -> c_int {
     Controller::class();
@@ -59,7 +87,6 @@ extern "C" fn keyboard_main(argc: c_int, argv: *mut *mut c_char) -> c_int {
 struct State {
     rows: Retained<UIStackView>,
     strip: Retained<UIStackView>,
-    voice: Retained<UIButton>,
     status: Retained<UIButton>,
     candidates: Retained<UIScrollView>,
     candidate_row: Retained<UIStackView>,
@@ -101,7 +128,6 @@ define_class!(
             let this = this.set_ivars(State {
                 rows: UIStackView::new(mtm),
                 strip: UIStackView::new(mtm),
-                voice: UIButton::buttonWithType(UIButtonType::System, mtm),
                 status: UIButton::buttonWithType(UIButtonType::System, mtm),
                 candidates: UIScrollView::new(mtm),
                 candidate_row: UIStackView::new(mtm),
@@ -169,6 +195,7 @@ define_class!(
             self.stop_space_timer();
             self.cancel_space_session();
             self.clear();
+            self.ivars().session.borrow_mut().close_rime();
             unsafe {
                 let _: () = msg_send![super(self),viewWillDisappear:animated];
             }
@@ -219,11 +246,6 @@ define_class!(
         #[unsafe(method(chimeInsert))]
         fn insert(&self) {
             self.try_insert();
-            self.refresh();
-        }
-        #[unsafe(method(chimeVoice))]
-        fn voice(&self) {
-            self.handle_voice();
             self.refresh();
         }
         #[unsafe(method(chimePage))]
@@ -304,8 +326,6 @@ impl Controller {
             view.setBackgroundColor(Some(&Self::color(palette.canvas)));
         }
         let s = self.ivars();
-        s.voice
-            .setBackgroundColor(Some(&Self::color(palette.voice)));
         s.status
             .setBackgroundColor(Some(&Self::color(palette.candidate)));
         s.candidates
@@ -314,10 +334,6 @@ impl Controller {
             .setBackgroundColor(Some(&Self::color(palette.function_key)));
         s.page_prev
             .setBackgroundColor(Some(&Self::color(palette.function_key)));
-        s.voice.setTitleColor_forState(
-            Some(&Self::color(palette.voice_text)),
-            UIControlState::Normal,
-        );
         s.status
             .setTitleColor_forState(Some(&Self::color(palette.text)), UIControlState::Normal);
         s.page
@@ -744,10 +760,24 @@ impl Controller {
 
     fn on_space_drag(&self, event: &UIEvent) {
         let y = Self::touch_y(event, self.view());
-        let effect = self.ivars().space.borrow_mut().on_swipe(y);
-        if !matches!(effect, SpaceEffect::None) {
-            self.stop_space_timer();
-            self.apply_space_effect(effect);
+        let _ = self.ivars().space.borrow_mut().on_swipe(y);
+        if matches!(
+            self.ivars().space.borrow().phase(),
+            crate::space::SpacePhase::Listening { .. }
+        ) {
+            let chinese = self.ivars().layout.borrow().chinese;
+            let armed = self.ivars().space.borrow().cancel_armed();
+            *self.ivars().space_banner.borrow_mut() = Some(if armed {
+                if chinese {
+                    "松手取消".into()
+                } else {
+                    "Release to cancel".into()
+                }
+            } else if chinese {
+                "松手结束 · 上滑取消".into()
+            } else {
+                "Release to finish · Slide up to cancel".into()
+            });
             self.paint_space_key();
             self.refresh();
         }
@@ -790,18 +820,37 @@ impl Controller {
             self.ivars().space.borrow().phase(),
             crate::space::SpacePhase::Listening { .. }
         );
-        let title = if listening {
-            if chinese {
-                "正在聆听… 松开结束"
-            } else {
-                "Listening… Release to finish"
-            }
-        } else if chinese {
-            "空格"
+        let cancel_armed = self.ivars().space.borrow().cancel_armed();
+        let palette = self.palette();
+        let copy = crate::space::space_key_copy(chinese, listening, cancel_armed);
+        button.setTitle_forState(
+            Some(&NSString::from_str(copy.title)),
+            UIControlState::Normal,
+        );
+        let fill = if listening {
+            palette.voice
         } else {
-            "Space"
+            palette.function_key
         };
-        button.setTitle_forState(Some(&NSString::from_str(title)), UIControlState::Normal);
+        let ink = if listening {
+            palette.voice_text
+        } else {
+            palette.text
+        };
+        button.setBackgroundColor(Some(&Self::color(fill)));
+        button.setTitleColor_forState(Some(&Self::color(ink)), UIControlState::Normal);
+        unsafe {
+            button.setTintColor(Some(&Self::color(ink)));
+        }
+        if listening {
+            button.setImage_forState(None, UIControlState::Normal);
+        } else if let Some(image) = UIImage::systemImageNamed(&NSString::from_str("mic.fill")) {
+            button.setImage_forState(Some(&image), UIControlState::Normal);
+        }
+        button.setAccessibilityLabel(
+            Some(&NSString::from_str(copy.accessibility_label)),
+            self.mtm(),
+        );
     }
 
     fn apply_space_effect(&self, effect: SpaceEffect) {
@@ -814,9 +863,10 @@ impl Controller {
                 }
                 if !self.ivars().voice_loop.borrow().has_ready_result() {
                     *self.ivars().space_banner.borrow_mut() = Some(if chinese {
-                        "请允许完全访问，仅用于本机通信".into()
+                        "请在系统设置中开启完全访问：设置 → 通用 → 键盘 → 键盘 → 茶米输入法".into()
                     } else {
-                        "Allow Full Access for on-device IPC".into()
+                        "Turn on Full Access in Settings → General → Keyboard → Keyboards → ChimeIn"
+                            .into()
                     });
                 }
             }
@@ -825,10 +875,15 @@ impl Controller {
                     self.cancel_voice_request(id);
                 }
                 if !self.ivars().voice_loop.borrow().has_ready_result() {
-                    *self.ivars().space_banner.borrow_mut() = Some(if chinese {
-                        "请打开 ChimeIn 下载本机模型 · 离线打字仍可用".into()
+                    let opened = self.open_host_for_model();
+                    *self.ivars().space_banner.borrow_mut() = Some(if opened {
+                        if chinese {
+                            "请打开茶米输入法下载本机模型 · 离线打字仍可用".into()
+                        } else {
+                            "Open ChimeIn to download a local model · Typing still works".into()
+                        }
                     } else {
-                        "Open ChimeIn to download a local model · Typing still works".into()
+                        open_failed_banner(chinese).into()
                     });
                 }
             }
@@ -878,9 +933,9 @@ impl Controller {
                     .borrow_mut()
                     .begin_bound_request(request_id, self.document());
                 *self.ivars().space_banner.borrow_mut() = Some(if chinese {
-                    "正在聆听… 松开结束".into()
+                    "松手结束 · 上滑取消".into()
                 } else {
-                    "Listening… Release to finish".into()
+                    "Release to finish · Slide up to cancel".into()
                 });
             }
             SpaceEffect::Stop { request_id } => {
@@ -919,11 +974,16 @@ impl Controller {
                         let _ = bus.publish_launch_ticket(&ticket);
                     }
                 }
-                self.open_voice_session(request_id);
-                *self.ivars().space_banner.borrow_mut() = Some(if chinese {
-                    "正在打开 ChimeIn 以开启免跳转语音，完成后请切回原 App".into()
+                let opened = self.open_voice_session(request_id);
+                *self.ivars().space_banner.borrow_mut() = Some(if opened {
+                    if chinese {
+                        "正在打开茶米输入法以开启免跳转语音，完成后请切回原 App".into()
+                    } else {
+                        "Opening ChimeIn to start jump-free dictation. Return here afterwards."
+                            .into()
+                    }
                 } else {
-                    "Opening ChimeIn to start jump-free dictation. Return here afterwards.".into()
+                    open_failed_banner(chinese).into()
                 });
             }
         }
@@ -937,21 +997,103 @@ impl Controller {
         }
     }
 
-    fn open_voice_session(&self, request_id: uuid::Uuid) {
-        let Some(context) = self.extensionContext() else {
-            return;
+    fn open_voice_session(&self, request_id: uuid::Uuid) -> bool {
+        let Some(url) = voice_session_nsurl(request_id) else {
+            return false;
         };
-        let Some(url) =
-            NSURL::URLWithString(&NSString::from_str(&warm::voice_session_url(request_id)))
-        else {
-            return;
+        self.open_host_url(&url)
+    }
+
+    fn open_host_for_model(&self) -> bool {
+        // A fresh id opens the host without a launch ticket, so standby stays
+        // off until a local model is installed.
+        let Some(url) = voice_session_nsurl(uuid::Uuid::new_v4()) else {
+            return false;
         };
-        unsafe {
-            context.openURL_completionHandler(&url, None);
+        self.open_host_url(&url)
+    }
+
+    fn open_host_url(&self, url: &NSURL) -> bool {
+        // Keyboard extensions cannot call UIApplication.sharedApplication or
+        // NSExtensionContext openURL. Walk the responder chain and match the
+        // receiver class: UIApplication and UIScene share the selector
+        // `openURL:options:completionHandler:` with incompatible `options` types
+        // (`NSDictionary` vs `nullable UISceneOpenExternalURLOptions`).
+        let selector = sel!(openURL:options:completionHandler:);
+        let app_class = AnyClass::get(c"UIApplication");
+        let scene_class = AnyClass::get(c"UIScene");
+        let mut scene_fallback: Option<Retained<AnyObject>> = None;
+        let mut current = match retained_responder(self) {
+            Some(current) => current,
+            None => return false,
+        };
+        loop {
+            let responds: bool = unsafe { msg_send![&*current, respondsToSelector: selector] };
+            if responds {
+                let is_app: bool = app_class
+                    .map(|cls| unsafe { msg_send![&*current, isKindOfClass: cls] })
+                    .unwrap_or(false);
+                if is_app {
+                    let options = NSDictionary::<AnyObject, AnyObject>::new();
+                    let completion = RcBlock::new(|success: Bool| {
+                        if success.as_bool() {
+                            return;
+                        }
+                        DispatchQueue::main().exec_async(show_open_failure);
+                    });
+                    unsafe {
+                        let _: () = msg_send![
+                            &*current,
+                            openURL: url,
+                            options: &*options,
+                            completionHandler: &*completion
+                        ];
+                    }
+                    return true;
+                }
+                if scene_fallback.is_none() {
+                    let is_scene: bool = scene_class
+                        .map(|cls| unsafe { msg_send![&*current, isKindOfClass: cls] })
+                        .unwrap_or(false);
+                    if is_scene {
+                        scene_fallback = Some(current.clone());
+                    }
+                }
+            }
+            let next: Option<Retained<AnyObject>> = unsafe { msg_send![&*current, nextResponder] };
+            let Some(next) = next else {
+                break;
+            };
+            current = next;
         }
+        if let Some(scene) = scene_fallback {
+            let options: Option<Retained<AnyObject>> =
+                AnyClass::get(c"UISceneOpenExternalURLOptions")
+                    .and_then(|cls| unsafe { msg_send![cls, new] });
+            let completion = RcBlock::new(|success: Bool| {
+                if success.as_bool() {
+                    return;
+                }
+                DispatchQueue::main().exec_async(show_open_failure);
+            });
+            unsafe {
+                let _: () = msg_send![
+                    &*scene,
+                    openURL: url,
+                    options: options.as_deref(),
+                    completionHandler: &*completion
+                ];
+            }
+            return true;
+        }
+        false
     }
 
     fn refresh(&self) {
+        // Host deploy now finishes after launch; retry until published artifacts exist.
+        if !self.ivars().session.borrow().ready() {
+            self.open_shared_ime();
+        }
         if self.ivars().marked.borrow().composing() {
             if let Some(state) = self.ivars().composition.borrow().clone() {
                 self.render_candidates(&state);
@@ -979,7 +1121,14 @@ impl Controller {
             ) {
                 *self.ivars().space_banner.borrow_mut() = None;
             } else {
-                self.show_status(&banner, false);
+                let cancelable = matches!(
+                    self.ivars().space.borrow().phase(),
+                    crate::space::SpacePhase::Listening { .. }
+                ) || matches!(
+                    self.ivars().voice_loop.borrow().phase(),
+                    VoicePhase::Requested { .. }
+                );
+                self.show_status(&banner, cancelable);
                 return;
             }
         }
@@ -1009,9 +1158,9 @@ impl Controller {
                 item.text
             ),
             Ok(None) => if chinese {
-                "点按顶部语音键开始听写"
+                "长按空格说话"
             } else {
-                "Tap the voice key to dictate"
+                "Hold Space to speak"
             }
             .into(),
             Err(_) => if chinese {
@@ -1088,23 +1237,23 @@ impl Controller {
         let title = match self.ivars().voice_loop.borrow().phase() {
             VoicePhase::NeedsAccess => {
                 if chinese {
-                    "请允许完全访问，仅用于本机通信"
+                    "请在系统设置中开启完全访问：设置 → 通用 → 键盘 → 键盘 → 茶米输入法"
                 } else {
-                    "Allow Full Access for on-device IPC"
+                    "Turn on Full Access in Settings → General → Keyboard → Keyboards → ChimeIn"
                 }
             }
             VoicePhase::NeedsModel => {
                 if chinese {
-                    "请打开 ChimeIn 下载本机模型 · 离线打字仍可用"
+                    "请打开茶米输入法下载本机模型 · 离线打字仍可用"
                 } else {
                     "Open ChimeIn to download a local model · Typing still works"
                 }
             }
             VoicePhase::Requested { .. } => {
                 if chinese {
-                    "听写中 · 点语音键取消 · 可用控制中心或打开 ChimeIn"
+                    "听写中 · 点这里取消"
                 } else {
-                    "Dictating · Tap voice to cancel · Use Control Center or ChimeIn"
+                    "Dictating · Tap here to cancel"
                 }
             }
             VoicePhase::Ready { text, .. } => {
@@ -1123,13 +1272,17 @@ impl Controller {
             }
             _ => {
                 if chinese {
-                    "点按顶部语音键开始听写"
+                    "长按空格说话"
                 } else {
-                    "Tap the voice key to dictate"
+                    "Hold Space to speak"
                 }
             }
         };
-        self.show_status(title, false);
+        let cancelable = matches!(
+            self.ivars().voice_loop.borrow().phase(),
+            VoicePhase::Requested { .. }
+        );
+        self.show_status(title, cancelable);
     }
 
     fn show_status(&self, title: &str, enabled: bool) {
@@ -1141,67 +1294,34 @@ impl Controller {
         s.status.setEnabled(enabled);
         s.status
             .setTitle_forState(Some(&NSString::from_str(title)), UIControlState::Normal);
-        let chinese = self.ivars().layout.borrow().chinese;
-        let voice_title = match s.voice_loop.borrow().phase() {
-            VoicePhase::Requested { .. } => {
-                if chinese {
-                    "取消"
-                } else {
-                    "Cancel"
-                }
-            }
-            _ => {
-                if chinese {
-                    "语音"
-                } else {
-                    "Voice"
-                }
-            }
-        };
-        s.voice.setTitle_forState(
-            Some(&NSString::from_str(voice_title)),
-            UIControlState::Normal,
-        );
     }
 
-    fn handle_voice(&self) {
+    fn cancel_active_dictation(&self) -> bool {
         if matches!(
             self.ivars().space.borrow().phase(),
             crate::space::SpacePhase::Listening { .. }
         ) {
             self.cancel_space_session();
-            self.refresh();
-            return;
+            return true;
         }
-        if self.ivars().marked.borrow().composing() {
-            self.clear_composition();
-        }
+        let VoicePhase::Requested { id, .. } = self.ivars().voice_loop.borrow().phase().clone()
+        else {
+            return false;
+        };
         let effect = self.ivars().voice_loop.borrow_mut().on_voice_tap(
             self.hasFullAccess(),
             self.host_model_ready(),
             self.document(),
         );
         match effect {
-            VoiceEffect::PublishRequest => {
-                if let Ok(root) = group::shared_root() {
-                    if let Ok(bus) = Bus::open(&root) {
-                        if !self.host_model_ready() {
-                            let _ = bus.complete_voice(
-                                uuid::Uuid::new_v4(),
-                                ipc::VoiceStatus::MissingModel,
-                                None,
-                            );
-                        } else if let Ok(request) = bus.request_voice() {
-                            self.ivars()
-                                .voice_loop
-                                .borrow_mut()
-                                .bind_request_id(request.id);
-                        }
-                    }
-                }
+            VoiceEffect::Cancel { id: cancel_id } => {
+                self.apply_voice_effect(VoiceEffect::Cancel { id: cancel_id });
             }
-            other => self.apply_voice_effect(other),
+            _ => self.cancel_voice_request(id),
         }
+        *self.ivars().voice_loop.borrow_mut() = VoiceLoop::default();
+        *self.ivars().space_banner.borrow_mut() = None;
+        true
     }
 
     fn apply_voice_effect(&self, effect: VoiceEffect) {
@@ -1232,6 +1352,9 @@ impl Controller {
     }
 
     fn try_insert(&self) {
+        if self.cancel_active_dictation() {
+            return;
+        }
         if matches!(
             self.ivars().voice_loop.borrow().phase(),
             VoicePhase::Ready { .. }
@@ -1347,8 +1470,6 @@ impl Controller {
         s.candidate_row
             .setTranslatesAutoresizingMaskIntoConstraints(false);
         s.candidates.addSubview(&s.candidate_row);
-        s.voice
-            .setTitle_forState(Some(&NSString::from_str("语音")), UIControlState::Normal);
         s.page
             .setTitle_forState(Some(&NSString::from_str("›")), UIControlState::Normal);
         s.page_prev
@@ -1372,7 +1493,6 @@ impl Controller {
         }
         s.rows.setDistribution(UIStackViewDistribution::FillEqually);
         layout.setTranslatesAutoresizingMaskIntoConstraints(false);
-        s.strip.addArrangedSubview(&s.voice);
         s.strip.addArrangedSubview(&s.status);
         s.strip.addArrangedSubview(&s.candidates);
         s.strip.addArrangedSubview(&s.page_prev);
@@ -1385,7 +1505,6 @@ impl Controller {
         for constraint in [
             height,
             s.strip.heightAnchor().constraintEqualToConstant(48.),
-            s.voice.widthAnchor().constraintEqualToConstant(56.),
             s.page_prev.widthAnchor().constraintEqualToConstant(36.),
             s.page.widthAnchor().constraintEqualToConstant(36.),
             s.candidate_row
@@ -1419,14 +1538,9 @@ impl Controller {
             constraint.setActive(true);
         }
         unsafe {
-            for button in [&s.voice, &s.status, &s.page_prev, &s.page] {
+            for button in [&s.status, &s.page_prev, &s.page] {
                 button.layer().setCornerRadius(10.);
             }
-            s.voice.addTarget_action_forControlEvents(
-                Some(self),
-                sel!(chimeVoice),
-                UIControlEvents::TouchUpInside,
-            );
             s.status.addTarget_action_forControlEvents(
                 Some(self),
                 sel!(chimeArm),
@@ -1486,22 +1600,41 @@ impl Controller {
         }
         let state = *s.layout.borrow();
         for labels in layout::character_rows(state) {
-            self.row(labels.iter().map(String::as_str));
+            self.row(labels.iter().map(String::as_str), false);
         }
         let globe = self.needsInputModeSwitchKey();
         let bottom = layout::bottom_row(state, globe);
-        self.row(bottom.iter().map(String::as_str));
+        self.row(bottom.iter().map(String::as_str), true);
         self.apply_palette();
     }
 
-    fn row<'a>(&self, keys: impl IntoIterator<Item = &'a str>) {
+    fn row<'a>(&self, keys: impl IntoIterator<Item = &'a str>, bottom: bool) {
         let palette = self.palette();
         let row = UIStackView::new(self.mtm());
-        row.setDistribution(UIStackViewDistribution::FillEqually);
+        row.setDistribution(if bottom {
+            UIStackViewDistribution::Fill
+        } else {
+            UIStackViewDistribution::FillEqually
+        });
         row.setSpacing(4.);
         for key in keys {
             let b = UIButton::buttonWithType(UIButtonType::System, self.mtm());
             b.setTitle_forState(Some(&NSString::from_str(key)), UIControlState::Normal);
+            if bottom {
+                let space = key == "空格" || key == "Space";
+                b.setContentHuggingPriority_forAxis(
+                    if space {
+                        UILayoutPriorityDefaultLow
+                    } else {
+                        UILayoutPriorityDefaultHigh
+                    },
+                    UILayoutConstraintAxis::Horizontal,
+                );
+                let minimum = b
+                    .widthAnchor()
+                    .constraintGreaterThanOrEqualToConstant(if space { 132. } else { 32. });
+                minimum.setActive(true);
+            }
             let function = matches!(
                 key,
                 "⇧" | "⌫" | "123" | "ABC" | "#+=" | "中/英" | "🌐" | "↵" | "空格" | "Space"
@@ -1515,9 +1648,19 @@ impl Controller {
                 b.setTitleColor_forState(Some(&Self::color(palette.text)), UIControlState::Normal);
                 b.layer().setCornerRadius(7.);
                 if let Some(label) = b.titleLabel() {
-                    label.setFont(Some(&UIFont::systemFontOfSize(
-                        if key.chars().count() > 1 { 14. } else { 19. },
-                    )));
+                    let space = key == "空格" || key == "Space";
+                    label.setFont(Some(&UIFont::systemFontOfSize(if space {
+                        12.
+                    } else if key.chars().count() > 1 {
+                        14.
+                    } else {
+                        19.
+                    })));
+                    if space {
+                        label.setAdjustsFontSizeToFitWidth(true);
+                        label.setMinimumScaleFactor(0.75);
+                        label.setLineBreakMode(NSLineBreakMode::ByClipping);
+                    }
                 }
                 if key == "🌐" {
                     b.setAccessibilityLabel(

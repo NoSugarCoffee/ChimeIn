@@ -132,7 +132,7 @@ impl Bus {
         Ok(snapshot)
     }
 
-    #[cfg(any(test, feature = "keyboard"))]
+    #[cfg(test)]
     pub fn request_voice(&self) -> io::Result<VoiceMessage> {
         self.request_voice_with_id(Uuid::new_v4())
     }

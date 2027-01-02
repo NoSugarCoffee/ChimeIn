@@ -9,7 +9,7 @@ struct DictationControl: ControlWidget {
                 Label("Record for keyboard", systemImage: "mic")
             }
         }
-        .displayName("ChimeIn")
+        .displayName(LocalizedStringResource("ChimeIn", defaultValue: "ChimeIn"))
         .description("Record up to 30s. Stop and share from the Live Activity.")
     }
 }

@@ -129,6 +129,7 @@ impl VoiceLoop {
     }
 
     /// Records the identifier assigned by App Group IPC after a request is written.
+    #[cfg(test)]
     pub fn bind_request_id(&mut self, id: Uuid) {
         if let VoicePhase::Requested { document, .. } = &self.phase {
             self.phase = VoicePhase::Requested {

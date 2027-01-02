@@ -133,7 +133,41 @@ fn keyboard_stays_free_of_asr_and_requests_open_access_for_local_ipc() {
     assert_match_heads_release_mut_borrows(keyboard_src);
     assert!(keyboard_src.contains("setMarkedText_selectedRange"));
     assert!(keyboard_src.contains("chimeSpaceDown:withEvent:"));
+    assert!(keyboard_src.contains("mic.fill"));
+    assert!(keyboard_src.contains("space_key_copy(chinese, listening, cancel_armed)"));
+    assert!(keyboard_src.contains("copy.accessibility_label"));
+    assert!(
+        !keyboard_src.contains("空格，长按说话"),
+        "Space VoiceOver must not stay on the idle label while dictation is active"
+    );
+    let space_src = include_str!("../src/space.rs");
+    assert!(space_src.contains("空格 · 长按语音"));
+    assert!(space_src.contains("Space · Hold to speak"));
+    assert!(space_src.contains("空格，长按说话"));
+    assert!(space_src.contains("Space, hold to speak"));
+    assert!(space_src.contains("松手结束 · 上滑取消"));
+    assert!(space_src.contains("Release to finish · Slide up to cancel"));
+    assert!(space_src.contains("松手取消"));
+    assert!(space_src.contains("Release to cancel"));
+    assert!(keyboard_src.contains("长按空格说话"));
+    assert!(keyboard_src.contains("Hold Space to speak"));
+    assert!(!keyboard_src.contains("点按顶部语音键开始听写"));
+    assert!(!keyboard_src.contains("Tap the voice key to dictate"));
+    assert!(!keyboard_src.contains("s.strip.addArrangedSubview(&s.voice)"));
     assert!(keyboard_src.contains("warm::voice_session_url(request_id)"));
+    assert!(keyboard_src.contains("openURL:options:completionHandler:"));
+    assert!(keyboard_src.contains("nextResponder"));
+    assert!(keyboard_src.contains("respondsToSelector"));
+    assert!(keyboard_src.contains("isKindOfClass"));
+    assert!(keyboard_src.contains("UISceneOpenExternalURLOptions"));
+    assert!(keyboard_src.contains("请在系统设置中开启完全访问"));
+    assert!(keyboard_src.contains("无法打开茶米输入法"));
+    assert!(keyboard_src.contains("正在打开茶米输入法以开启免跳转语音"));
+    assert!(
+        !keyboard_src.contains("openURL_completionHandler"),
+        "keyboard extensions must not open the host through NSExtensionContext"
+    );
+    assert!(!keyboard_src.contains("正在打开 ChimeIn"));
     assert!(!keyboard_src.contains("transcribe"));
     assert!(!keyboard_src.contains("WKWebView"));
     let layout = include_str!("../src/layout.rs");
@@ -146,9 +180,39 @@ fn warm_session_stays_on_the_host_and_rejects_open_urls() {
     let host = include_str!("../Info.plist");
     assert!(host.contains("<key>UIBackgroundModes</key><array><string>audio</string></array>"));
     assert!(host.contains("<string>chimein</string>"));
+    assert!(host.contains("<string>com.chimein.ios</string>"));
+    assert!(host.contains("LSHasLocalizedDisplayName"));
     let keyboard = include_str!("../Keyboard/Info.plist");
     assert!(!keyboard.contains("UIBackgroundModes"));
     assert!(!keyboard.contains("CFBundleURLTypes"));
+    assert!(keyboard.contains("<string>com.chimein.ios.keyboard</string>"));
+    assert!(keyboard.contains("zh-Hans"));
+    let control = include_str!("../Control/Info.plist");
+    assert!(control.contains("<string>com.chimein.ios.control</string>"));
+    assert!(control.contains("zh-Hans"));
+    assert_eq!(
+        include_str!("../zh-Hans.lproj/InfoPlist.strings")
+            .lines()
+            .find(|line| line.starts_with("\"CFBundleDisplayName\""))
+            .unwrap(),
+        "\"CFBundleDisplayName\" = \"茶米输入法\";"
+    );
+    assert!(include_str!("../en.lproj/InfoPlist.strings")
+        .contains("\"CFBundleDisplayName\" = \"ChimeIn\";"));
+    assert!(include_str!("../Keyboard/zh-Hans.lproj/InfoPlist.strings")
+        .contains("\"CFBundleDisplayName\" = \"茶米输入法\";"));
+    assert!(include_str!("../Control/zh-Hans.lproj/InfoPlist.strings")
+        .contains("\"CFBundleDisplayName\" = \"茶米输入法\";"));
+    let package = include_str!("../package.sh");
+    assert!(package.contains("copy_localizations \"$keyboard\" Keyboard"));
+    assert!(package.contains("copy_localizations \"$control\" Control"));
+    let host_src = include_str!("../src/app.rs");
+    assert!(host_src.contains(".url_schemes([\"chimein\"])"));
+    assert!(host_src.contains("next_url_scheme_open"));
+    assert!(host_src.contains("warm_host::note_open_url"));
+    let warm_host = include_str!("../src/warm_host.rs");
+    assert!(warm_host.contains("parse_voice_session_url"));
+    assert!(warm_host.contains("note_launch_options"));
     let cargo = include_str!("../Cargo.toml");
     let keyboard_feature = cargo
         .split("keyboard = [")
@@ -167,7 +231,92 @@ fn warm_session_stays_on_the_host_and_rejects_open_urls() {
     assert!(warm.contains("chimein://voice-session"));
     assert!(warm.contains("only voice-session is accepted"));
     assert!(warm.contains("pub fn standby_captures_pcm(capturing: bool) -> bool"));
-    let host_src = include_str!("../src/warm_host.rs");
-    assert!(host_src.contains("standby_captures_pcm(CAPTURING.load"));
-    assert!(host_src.contains(".append(pcm.as_ref())"));
+    assert!(warm_host.contains("standby_captures_pcm(CAPTURING.load"));
+    assert!(warm_host.contains(".append(pcm.as_ref())"));
+}
+
+#[test]
+fn host_launch_does_not_compile_rime_on_the_main_thread() {
+    let host = include_str!("../src/app.rs");
+    let launch = host
+        .split("extern \"C\" fn launch_chimein()")
+        .nth(1)
+        .unwrap()
+        .split("fn tr(")
+        .next()
+        .unwrap();
+    assert!(
+        !launch.contains("prepare_host();"),
+        "launch_chimein must not compile or copy Rime dictionaries on the UI thread"
+    );
+    assert!(
+        launch.contains("thread::spawn") || launch.contains("start_host_deploy"),
+        "dictionary deployment must start off the main thread before the event loop"
+    );
+    assert!(
+        host.contains("if shared.get_untracked() >= 0 && remaining != shared.get_untracked()"),
+        "the one-second poll must not rewrite unchanged countdown signals"
+    );
+    assert!(
+        host.contains("if pending != voice_request.get_untracked()"),
+        "the one-second poll must not rewrite an unchanged keyboard voice request"
+    );
+    assert!(
+        host.contains("if next_warm != warm.get_untracked()"),
+        "the one-second poll must not rewrite an unchanged warm-session flag"
+    );
+    let retry = host
+        .split("Event::Tap => {")
+        .nth(1)
+        .unwrap()
+        .split("Action::Wait")
+        .next()
+        .unwrap();
+    assert!(
+        !retry.contains("prepare_host();"),
+        "the setup retry button must not run deployment on the UI thread"
+    );
+}
+
+#[test]
+fn keyboard_releases_rime_before_the_extension_can_suspend() {
+    let keyboard = include_str!("../src/keyboard.rs");
+    let disappear = keyboard
+        .split("fn disappear(&self, animated: bool)")
+        .nth(1)
+        .unwrap()
+        .split("fn traits_changed")
+        .next()
+        .unwrap();
+    assert!(
+        disappear.contains("close_rime"),
+        "the keyboard must drop its Rime session before iOS suspends the extension"
+    );
+    let refresh = keyboard
+        .split("fn refresh(&self)")
+        .nth(1)
+        .unwrap()
+        .split("fn refresh_page_accessibility")
+        .next()
+        .unwrap();
+    assert!(
+        refresh.contains("open_shared_ime"),
+        "the keyboard must reopen Rime after the host finishes publishing artifacts"
+    );
+}
+
+#[test]
+fn control_extension_enters_through_nsextension_main() {
+    let package = include_str!("../package.sh");
+    let control_link = package
+        .split("prepare_bundle \"$control\"")
+        .nth(1)
+        .unwrap()
+        .split("sign_bundle \"$control\"")
+        .next()
+        .unwrap();
+    assert!(
+        control_link.contains("_NSExtensionMain"),
+        "the WidgetKit control must enter through _NSExtensionMain so ExtensionFoundation can bootstrap"
+    );
 }

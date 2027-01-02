@@ -73,6 +73,121 @@ impl Strings {
         self.pick("正在切换本地模型…", "Switching local model…")
     }
 
+    pub fn uninstalling_model(&self) -> &'static str {
+        self.pick("正在卸载本地模型…", "Uninstalling local model…")
+    }
+
+    pub fn uninstall_model_btn(&self) -> &'static str {
+        self.pick("卸载", "Uninstall")
+    }
+
+    pub fn confirm_uninstall_btn(&self) -> &'static str {
+        self.pick("确认卸载", "Confirm Uninstall")
+    }
+
+    pub fn cancel_btn(&self) -> &'static str {
+        self.pick("取消", "Cancel")
+    }
+
+    pub fn uninstall_model_ax_label(&self, model_name: &str) -> String {
+        if self.is_zh() {
+            format!("卸载 {model_name}")
+        } else {
+            format!("Uninstall {model_name}")
+        }
+    }
+
+    pub fn uninstall_confirm_title(&self, model_name: &str) -> String {
+        if self.is_zh() {
+            format!("卸载 {model_name}？")
+        } else {
+            format!("Uninstall {model_name}?")
+        }
+    }
+
+    pub fn uninstall_confirm_body(&self, freed_size: &str) -> String {
+        if self.is_zh() {
+            format!("将从此 Mac 删除本地模型文件（约释放 {freed_size} 空间），之后可随时重新下载。")
+        } else {
+            format!(
+                "This removes the local model files ({freed_size}) from this Mac to free disk space. You can download it again anytime."
+            )
+        }
+    }
+
+    pub fn uninstall_active_switch_note(&self, fallback_name: &str) -> String {
+        if self.is_zh() {
+            format!("卸载后将自动切换至 {fallback_name}。")
+        } else {
+            format!("Active dictation will switch to {fallback_name}.")
+        }
+    }
+
+    pub fn uninstall_active_none_note(&self) -> &'static str {
+        self.pick(
+            "卸载后本机将没有已安装的语音模型，需要重新下载后才能听写。",
+            "No local speech model will remain installed until you download another one.",
+        )
+    }
+
+    pub fn uninstall_blocked_recording(&self) -> &'static str {
+        self.pick(
+            "正在录音或转写，请结束后再卸载模型",
+            "Finish recording or transcribing before uninstalling a model",
+        )
+    }
+
+    pub fn uninstall_blocked_loading(&self) -> &'static str {
+        self.pick(
+            "正在载入或切换模型，请稍后再卸载",
+            "Wait for model loading to finish before uninstalling",
+        )
+    }
+
+    pub fn uninstall_blocked_downloading(&self) -> &'static str {
+        self.pick(
+            "该模型正在下载，请先取消下载后再卸载",
+            "Cancel the active download before uninstalling this model",
+        )
+    }
+
+    pub fn uninstall_succeeded(&self, model_name: &str, freed_size: &str) -> String {
+        if self.is_zh() {
+            format!("已卸载 {model_name}（释放 {freed_size}）")
+        } else {
+            format!("Uninstalled {model_name} (freed {freed_size})")
+        }
+    }
+
+    pub fn uninstall_switching(
+        &self,
+        model_name: &str,
+        freed_size: &str,
+        fallback_name: &str,
+    ) -> String {
+        if self.is_zh() {
+            format!("已卸载 {model_name}（{freed_size}）· 切换至 {fallback_name}…")
+        } else {
+            format!("Uninstalled {model_name} ({freed_size}) · Switching to {fallback_name}…")
+        }
+    }
+
+    pub fn uninstall_no_model_left(&self, model_name: &str, freed_size: &str) -> String {
+        if self.is_zh() {
+            format!("已卸载 {model_name}（释放 {freed_size}）· 请下载模型")
+        } else {
+            format!("Uninstalled {model_name} (freed {freed_size}) · Download a model")
+        }
+    }
+
+    pub fn uninstall_failed(&self, model_name: &str) -> String {
+        if self.is_zh() {
+            format!("卸载 {model_name} 失败")
+        } else {
+            format!("Could not uninstall {model_name}")
+        }
+    }
+
     pub fn model_missing(&self) -> &'static str {
         self.pick(
             "本地模型未下载 · 请在「模型」下载",
@@ -420,5 +535,25 @@ mod tests {
         assert!(en
             .omit_trailing_period_hint()
             .contains("single-line, search, or address"));
+        assert_eq!(zh.uninstall_model_btn(), "卸载");
+        assert_eq!(en.uninstall_model_btn(), "Uninstall");
+        assert_eq!(zh.confirm_uninstall_btn(), "确认卸载");
+        assert_eq!(en.confirm_uninstall_btn(), "Confirm Uninstall");
+        assert!(zh
+            .uninstall_confirm_title("Qwen3-ASR 0.6B")
+            .contains("卸载"));
+        assert!(en
+            .uninstall_confirm_title("Qwen3-ASR 0.6B")
+            .contains("Uninstall"));
+        assert!(zh.uninstall_confirm_body("850 MB").contains("850 MB"));
+        assert!(en.uninstall_confirm_body("850 MB").contains("850 MB"));
+        assert_ne!(
+            zh.uninstall_blocked_recording(),
+            en.uninstall_blocked_recording()
+        );
+        assert_ne!(
+            zh.uninstall_blocked_downloading(),
+            en.uninstall_blocked_downloading()
+        );
     }
 }
