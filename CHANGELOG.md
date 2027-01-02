@@ -3,6 +3,9 @@
 ## Unreleased
 
 - fix(macos): update OpenRouter and Gemini default model presets to live Gemini 3.8 Flash and surface sanitized HTTP error messages on connection failures
+
+## 0.19.1
+
 - fix(macos): disable bundle relocation in the native Input Method pkg installer so PackageKit always installs into `/Library/Input Methods/ChimeIn.app`
 
 ## 0.19.0
