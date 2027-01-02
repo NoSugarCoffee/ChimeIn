@@ -185,6 +185,8 @@ pub struct IncrementalPreviewStabilizer {
     locked_prefix: String,
     last_window_hypothesis: String,
     last_emitted: Option<PreviewUpdate>,
+    /// One punctuation or final-character bounce is held so the caption does not flicker.
+    held_revision: bool,
 }
 
 impl IncrementalPreviewStabilizer {
@@ -203,6 +205,7 @@ impl IncrementalPreviewStabilizer {
             append_segment(&mut self.locked_prefix, cleaned);
         }
         self.last_window_hypothesis.clear();
+        self.held_revision = false;
     }
 
     /// Processes a new partial decode of the current active window and returns
@@ -218,7 +221,7 @@ impl IncrementalPreviewStabilizer {
             common_prefix_boundary(&self.last_window_hypothesis, normalized)
         };
         let window_fixed = &normalized[..lcp_len];
-        let window_tail = &normalized[lcp_len..];
+        let window_tail = strip_leading_preview_punct(&normalized[lcp_len..]);
 
         let mut fixed = self.locked_prefix.clone();
         let tail = if !window_fixed.is_empty() {
@@ -236,8 +239,18 @@ impl IncrementalPreviewStabilizer {
 
         let update = PreviewUpdate { fixed, tail };
         if self.last_emitted.as_ref() == Some(&update) {
+            self.held_revision = false;
             return None;
         }
+        if let Some(previous) = &self.last_emitted {
+            if !self.held_revision
+                && preview_revision_is_unstable(&previous.full_text(), &update.full_text())
+            {
+                self.held_revision = true;
+                return None;
+            }
+        }
+        self.held_revision = false;
         self.last_emitted = Some(update.clone());
         Some(update)
     }
@@ -246,23 +259,80 @@ impl IncrementalPreviewStabilizer {
         self.locked_prefix.clear();
         self.last_window_hypothesis.clear();
         self.last_emitted = None;
+        self.held_revision = false;
     }
 }
 
-/// Strips outer whitespace and a single trailing sentence-final period during
-/// live partial preview so incomplete utterances do not flicker with a hopping `。`.
+/// Strips outer whitespace and a trailing run of unstable preview punctuation.
+/// Ellipsis stays, so an unfinished `"..."` does not collapse into a period.
 fn normalize_partial(raw: &str) -> &str {
     let trimmed = raw.trim();
-    let without_trailing_period = trimmed
-        .strip_suffix('。')
-        .or_else(|| {
-            // Preserve ellipses ("...") and only strip a single trailing ASCII period.
-            trimmed
-                .strip_suffix('.')
-                .filter(|rest| !rest.ends_with('.'))
-        })
-        .unwrap_or(trimmed);
-    without_trailing_period.trim_end()
+    if trimmed.ends_with("...") || trimmed.ends_with('…') {
+        return trimmed;
+    }
+    let mut end = trimmed.len();
+    while let Some(ch) = trimmed[..end].chars().next_back() {
+        if is_preview_boundary_punct(ch) {
+            end -= ch.len_utf8();
+        } else {
+            break;
+        }
+    }
+    trimmed[..end].trim_end()
+}
+
+/// Hides a tentative punctuation mark that opens the unconfirmed tail.
+fn strip_leading_preview_punct(tail: &str) -> &str {
+    let mut rest = tail;
+    loop {
+        if rest.starts_with("...") || rest.starts_with('…') {
+            return rest;
+        }
+        let Some(ch) = rest.chars().next() else {
+            return rest;
+        };
+        if ch.is_whitespace() || is_preview_boundary_punct(ch) {
+            rest = &rest[ch.len_utf8()..];
+        } else {
+            return rest;
+        }
+    }
+}
+
+fn is_preview_boundary_punct(ch: char) -> bool {
+    matches!(
+        ch,
+        '。' | '！' | '？' | '，' | '、' | '；' | '：' | '.' | ',' | '!' | '?' | ';' | ':'
+    )
+}
+
+fn preview_content(text: &str) -> String {
+    text.chars()
+        .filter(|ch| !ch.is_whitespace() && !is_preview_boundary_punct(*ch))
+        .collect()
+}
+
+/// A bounce that only changes punctuation, or replaces the final character.
+fn preview_revision_is_unstable(previous: &str, next: &str) -> bool {
+    if previous == next {
+        return false;
+    }
+    let before = preview_content(previous);
+    let after = preview_content(next);
+    if before == after {
+        return true;
+    }
+    let mut before_chars = before.chars();
+    let mut after_chars = after.chars();
+    loop {
+        match (before_chars.next(), after_chars.next()) {
+            (Some(left), Some(right)) if left == right => {}
+            (Some(_), Some(_)) => {
+                return before_chars.next().is_none() && after_chars.next().is_none();
+            }
+            _ => return false,
+        }
+    }
 }
 
 fn is_ascii_word_char(c: char) -> bool {
@@ -558,6 +628,43 @@ mod tests {
         // Empty or punctuation-only partials are ignored.
         assert_eq!(s.push_partial("   "), None);
         assert_eq!(s.push_partial("。"), None);
+
+        let mut ellipsis = IncrementalPreviewStabilizer::new();
+        assert_eq!(
+            ellipsis.push_partial("明天再说...").unwrap().full_text(),
+            "明天再说..."
+        );
+    }
+
+    #[test]
+    fn stabilizer_hides_boundary_punctuation_and_holds_one_final_character_bounce() {
+        let mut s = IncrementalPreviewStabilizer::new();
+        let first = s.push_partial("今天先不要发布这个版本").unwrap();
+        assert_eq!(first.full_text(), "今天先不要发布这个版本");
+
+        // A premature sentence mark at the start of the new tail stays hidden.
+        let bounced = s
+            .push_partial("今天先不要发布这个版本。Don't listen")
+            .unwrap();
+        assert!(!bounced.full_text().contains('。'));
+        assert!(bounced.full_text().contains("Don't listen"));
+
+        let mut stable = IncrementalPreviewStabilizer::new();
+        assert_eq!(
+            stable.push_partial("明天再决").unwrap().full_text(),
+            "明天再决"
+        );
+        // Replacing only the final character is held for one partial.
+        assert_eq!(stable.push_partial("明天再定"), None);
+        assert_eq!(
+            stable.push_partial("明天再定").unwrap().full_text(),
+            "明天再定"
+        );
+        // Growth still appears immediately.
+        assert_eq!(
+            stable.push_partial("明天再决定").unwrap().full_text(),
+            "明天再决定"
+        );
     }
 
     #[test]

@@ -15,7 +15,7 @@ pub struct AsrCapabilities {
     pub id: String,
     pub native_streaming: bool,
     /// Model supports windowed incremental live preview using local re-decoding
-    /// (for example Qwen3-ASR 0.6B opt-in Live Preview).
+    /// (for example Qwen3-ASR 0.6B incremental Live Preview).
     pub incremental_live_preview: bool,
     pub supports_hotwords: bool,
     pub locality: Locality,

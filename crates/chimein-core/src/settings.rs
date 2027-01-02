@@ -590,7 +590,8 @@ pub struct Preferences {
     pub ui_language: Option<Locale>,
     pub selected_model_id: String,
     pub live_preview: bool,
-    /// Opt-in incremental live preview for Qwen3-ASR 0.6B (off by default).
+    /// Incremental live preview for Qwen3-ASR 0.6B. Clean profiles default on.
+    /// A missing field stays off so an older preferences file is not rewritten.
     #[serde(default)]
     pub qwen_live_preview: bool,
     #[serde(default = "default_true")]
@@ -632,7 +633,7 @@ impl Default for Preferences {
             ui_language: None,
             selected_model_id: crate::registry::QWEN_MODEL_ID.into(),
             live_preview: false,
-            qwen_live_preview: false,
+            qwen_live_preview: true,
             auto_space_cjk: true,
             learn_from_post_dictation_edits: true,
             hold_shortcut: None,
@@ -759,7 +760,7 @@ mod tests {
         let p = Preferences::default();
         assert_eq!(p.selected_model_id, crate::registry::QWEN_MODEL_ID);
         assert!(!p.live_preview);
-        assert!(!p.qwen_live_preview);
+        assert!(p.qwen_live_preview);
         assert!(p.auto_space_cjk);
         assert!(p.learn_from_post_dictation_edits);
         assert!(p.hold_shortcut.is_none());
@@ -776,12 +777,35 @@ mod tests {
     }
 
     #[test]
+    fn missing_preferences_file_defaults_qwen_live_preview_on() {
+        let tmp = tempfile::tempdir().unwrap();
+        let loaded = Preferences::load(&tmp.path().join("preferences.json")).unwrap();
+        assert!(loaded.qwen_live_preview);
+        assert!(!loaded.live_preview);
+    }
+
+    #[test]
+    fn saved_qwen_live_preview_false_survives_reload() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("preferences.json");
+        let mut prefs = Preferences::default();
+        prefs.save_live_preview(&file, false, false).unwrap();
+        let reloaded = Preferences::load(&file).unwrap();
+        assert!(!reloaded.qwen_live_preview);
+        assert!(!reloaded.live_preview);
+    }
+
+    #[test]
     fn save_live_preview_preserves_state_on_write_failure_and_checks_capabilities() {
         use crate::recognizer::{AsrCapabilities, Locality};
 
         let tmp = tempfile::tempdir().unwrap();
         let file = tmp.path().join("preferences.json");
-        let mut prefs = Preferences::default();
+        let mut prefs = Preferences {
+            live_preview: false,
+            qwen_live_preview: false,
+            ..Preferences::default()
+        };
         prefs.save_atomic(&file).unwrap();
 
         fs::create_dir(file.with_extension("json.tmp")).unwrap();

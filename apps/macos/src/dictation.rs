@@ -62,8 +62,9 @@ pub fn apply_model_load(
         if caps.native_streaming {
             prefs.live_preview = preview_requested;
         } else if caps.incremental_live_preview {
+            // Keep `live_preview` as the Nemotron preference so a default-on
+            // Qwen profile does not turn native streaming on by itself.
             prefs.qwen_live_preview = preview_requested;
-            prefs.live_preview = preview_requested;
         } else {
             prefs.live_preview = false;
         }
@@ -72,7 +73,7 @@ pub fn apply_model_load(
 
 /// Which preview state to request when loading `model_id` (startup or model switch).
 /// Switching from Nemotron (with Live Preview on) to Qwen3-ASR 0.6B respects
-/// `qwen_live_preview` instead of silently turning on beta preview.
+/// `qwen_live_preview` instead of copying the Nemotron preview flag.
 pub fn preview_request_for_model(prefs: &Preferences, model_id: &str) -> bool {
     if model_id == QWEN_MODEL_ID {
         prefs.qwen_live_preview
@@ -114,7 +115,7 @@ pub fn plan_live_preview_toggle(
         }
         if caps.incremental_live_preview {
             return LivePreviewPlan::SaveInPlace {
-                live_preview: want,
+                live_preview: prefs.live_preview,
                 qwen_live_preview: want,
             };
         }
@@ -383,7 +384,7 @@ mod tests {
         save_model_load(&mut prefs, true, &stream, &path).unwrap();
         assert_eq!(prefs.selected_model_id, NEMOTRON_MODEL_ID);
         assert!(prefs.live_preview);
-        assert!(!prefs.qwen_live_preview);
+        assert!(prefs.qwen_live_preview);
         assert_eq!(Preferences::load(&path).unwrap(), prefs);
         std::fs::remove_file(path).unwrap();
         std::fs::remove_dir(root).unwrap();
@@ -402,7 +403,7 @@ mod tests {
         apply_model_load(&mut prefs, true, None);
         assert_eq!(prefs.selected_model_id, QWEN_MODEL_ID);
         assert!(!prefs.live_preview);
-        assert!(!prefs.qwen_live_preview);
+        assert!(prefs.qwen_live_preview);
 
         apply_model_load(&mut prefs, false, Some(&stream));
         assert_eq!(prefs.selected_model_id, NEMOTRON_MODEL_ID);
@@ -413,7 +414,8 @@ mod tests {
         assert_eq!(prefs.selected_model_id, NEMOTRON_MODEL_ID);
         assert!(prefs.live_preview);
 
-        // Switching from Nemotron (live on) back to Qwen respects qwen_live_preview (default false).
+        // Switching from Nemotron back to Qwen respects a saved qwen_live_preview off choice.
+        prefs.qwen_live_preview = false;
         assert!(!preview_request_for_model(&prefs, QWEN_MODEL_ID));
         let qwen = AsrCapabilities {
             id: QWEN_MODEL_ID.into(),
@@ -423,10 +425,10 @@ mod tests {
         };
         apply_model_load(&mut prefs, false, Some(&qwen));
         assert_eq!(prefs.selected_model_id, QWEN_MODEL_ID);
-        assert!(!prefs.live_preview);
+        assert!(prefs.live_preview);
         assert!(!prefs.qwen_live_preview);
 
-        // Explicitly opting into Qwen live preview enables both flags on Qwen.
+        // Qwen preview changes only qwen_live_preview and leaves the Nemotron flag alone.
         apply_model_load(&mut prefs, true, Some(&qwen));
         assert!(prefs.live_preview);
         assert!(prefs.qwen_live_preview);
@@ -469,22 +471,23 @@ mod tests {
             locality: chimein_core::recognizer::Locality::Local,
         };
 
-        // On Qwen3-ASR 0.6B: toggles in-place even if Nemotron is not installed.
+        // On Qwen3-ASR 0.6B: clean profiles start on, and the switch turns preview off in place.
         let mut prefs = Preferences::default();
+        assert!(prefs.qwen_live_preview);
         assert_eq!(
             plan_live_preview_toggle(&prefs, Some(&qwen), true, false),
             LivePreviewPlan::SaveInPlace {
-                live_preview: true,
-                qwen_live_preview: true,
+                live_preview: false,
+                qwen_live_preview: false,
             }
         );
-        prefs.live_preview = true;
-        prefs.qwen_live_preview = true;
+        prefs.live_preview = false;
+        prefs.qwen_live_preview = false;
         assert_eq!(
             plan_live_preview_toggle(&prefs, Some(&qwen), true, true),
             LivePreviewPlan::SaveInPlace {
                 live_preview: false,
-                qwen_live_preview: false,
+                qwen_live_preview: true,
             }
         );
 
@@ -531,8 +534,8 @@ mod tests {
 
         let zh = Strings::new(Locale::ZhHans);
         let en = Strings::new(Locale::En);
-        assert!(live_preview_hint(zh, QWEN_MODEL_ID).contains("试用"));
-        assert!(live_preview_hint(en, QWEN_MODEL_ID).contains("Beta"));
+        assert!(live_preview_hint(zh, QWEN_MODEL_ID).contains("默认开启"));
+        assert!(live_preview_hint(en, QWEN_MODEL_ID).contains("On by default"));
         assert!(live_preview_hint(en, NEMOTRON_MODEL_ID).contains("Nemotron"));
         assert!(live_preview_hint(zh, SENSEVOICE_SMALL_MODEL_ID).contains("切换"));
     }

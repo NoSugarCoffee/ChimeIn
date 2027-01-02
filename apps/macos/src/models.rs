@@ -393,7 +393,7 @@ impl Panel {
         } else if model.experimental_live_preview {
             header = header.child(pill(
                 pal,
-                s.pick("实时预览 · 试用", "Live Preview · Beta"),
+                s.pick("实时预览", "Live Preview"),
                 false,
             ));
         }
