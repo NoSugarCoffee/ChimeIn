@@ -1,5 +1,6 @@
 pub mod ax;
 pub mod delivery;
+pub mod diag;
 pub mod dialogs;
 pub mod edit_learn;
 pub mod keychain;

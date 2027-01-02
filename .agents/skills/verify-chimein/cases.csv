@@ -239,8 +239,8 @@ N014,privacy-permissions-recheck,M112,Grants,Press Recheck Permissions with rest
 N015,privacy-permissions-recheck,M112,Grants,"Repeat Recheck Permissions for denied mic only, denied AX only and both denied",System Settings guidance names precisely the missing grants
 N016,privacy-permissions-recheck,M112,Fault,"Simulate unknown access in permissions tests, repeat with guest reader unavailable if possible","Check incomplete and retry guidance, no success, keep simulation separate"
 N017,writing-add-connection,M118,Fault,"Save keyed A, force failure of the next key update, Edit and replace key, acknowledge Save Failed with OK","Dialog closes, previous account and profile still usable"
-N018,dictation-cross-app,M77,Voice,"Hold the Push to talk shortcut in empty scratch chat A, release and immediately switch to empty B then back to A, repeat by keyboard","Both buffers empty, no send or clipboard change, failure retained and next hold works"
-N019,dictation-cross-app,M76,Voice,Dictate into a disposable custom canvas unable to supply readback,"At most one Unicode pair, Check original field and one uncertain draft"
+N018,dictation-cross-app,M77,Voice,"Hold the Push to talk shortcut in empty scratch chat A, release and immediately switch to empty B then back to A, repeat by keyboard","Both buffers empty, no send or Cmd+V paste, final auto-copied to local clipboard with five-minute backup draft retained and next hold works"
+N019,dictation-cross-app,M76,Voice,Dictate into a disposable custom canvas unable to supply readback,"At most one Unicode pair, Unconfirmed · Copied (check field before pasting) with local clipboard copy and one uncertain backup draft"
 N020,dictation-bindings,M108,Voice,Click a different scratch field while modifier is arming,"No capture or write to either field, next fresh hold works"
 N021,dictation-bindings,M102,Guest,With a conflicting guest shortcut installed try the same chord in recorder then test it,"No claim that external registration was verified, conflict disclosed, alternate binding usable"
 N022,dictation-bindings,M100,Guest,Save a binding then relaunch after changing guest keyboard layout,"Saved binding still identifiable, no silent reassignment"
@@ -264,12 +264,12 @@ R016,dictation-cross-app,M59,Voice,Switch to secure input during capture,"Sessio
 R017,dictation-cross-app,M59,Voice,Start with no identifiable writable field,No write or false success. If safety is unknown require no capture
 R018,dictation-cross-app,M79,Delayed,Delay readback 200 ms by delaying guest AX updates to the virtual prompt,"Single write, read-only polling confirms result"
 R019,dictation-cross-app,M76,Harness,"Run mac::target::tests::terminal_never_executes for controls, line breaks, function keys and 8193 UTF-16 units",Zero Unicode events and no submission in every case
-R020,dictation-cross-app,M110,Delayed,Suppress receipt after successful insertion,"Unconfirmed · Check original field before pasting, one draft and zero repeated submissions"
-R021,dictation-cross-app,M110,Delayed,Delay a final past three then five seconds,"Cancellable explanation at three, zero new writes after five"
-R022,dictation-recovery-slot,M67,Dual,Inspect failure after lost focus and attempt a new hold,"Not inserted with menu bar copy guidance, immediate next recording, failed text intact for five minutes"
+R020,dictation-cross-app,M110,Delayed,Suppress receipt after successful insertion,"Unconfirmed · Copied (check field before pasting), local clipboard copy, one backup draft and zero repeated submissions"
+R021,dictation-cross-app,M110,Delayed,Delay a final past three then five seconds,"Cancellable explanation at three, zero new writes after five and auto-copy with backup draft on non-secure expiry"
+R022,dictation-recovery-slot,M67,Dual,Inspect failure after lost focus and attempt a new hold,"Not inserted · Copied (⌘V to paste) with local clipboard copy, immediate next recording, failed text intact for five minutes"
 P001,dictation-cross-app,M121,Voice,"With a dictionary correction enabled dictate twice by shortcut on the desktop and again on a focused button","One local clipboard change per final with corrected text and Copied · Ready to paste, no preview copy or paste, earlier failed draft unchanged"
-P002,dictation-cross-app,M121,Delayed,"During a no-editor final replace the guest clipboard with a second sentinel before releasing the worker","New sentinel survives, copy unconfirmed and final available as a five-minute draft"
-P003,dictation-cross-app,M121,Voice,"Start on the desktop and move to a scratch field then back before release. Repeat with Esc and lock separately","No clipboard change or field write, no late success, lock purges both slots"
+P002,dictation-cross-app,M121,Delayed,"Simulate pasteboard write/readback failure during a non-secure fallback copy","Copy failed · Draft kept for 5 min shown and final stays recoverable in the five-minute draft slot"
+P003,dictation-cross-app,M121,Voice,"Start on the desktop and cancel with Esc and screen lock separately","No clipboard change or field write, no late success, lock purges both slots"
 P004,dictation-cross-app,M121,Voice,"Dictate by shortcut in a browser page whose focused element is a read-only web area","One clipboard write of the final, Copied · Ready to paste, no insertion and no paste"
 P005,dictation-cross-app,M121,Voice,"Focus a password field and dictate by shortcut with a clipboard sentinel present","No field write, clipboard sentinel unchanged, protected denial and no automatic copy"
 P006,dictation-cross-app,M121,Voice,"Dictate by shortcut into a plain TextEdit scratch document while a clipboard sentinel is present","One insertion at the caret, sentinel unchanged, Inserted feedback and no Copied receipt"

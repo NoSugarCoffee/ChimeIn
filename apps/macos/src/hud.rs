@@ -27,7 +27,7 @@ pub enum Overlay {
     Live,
 }
 
-const WIDTH: f32 = 388.0;
+const WIDTH: f32 = 440.0;
 const HEIGHT: f32 = 90.0;
 const ROOM: f32 = 234.0;
 const FONT: &str = "500 14px system-ui";
@@ -59,6 +59,8 @@ pub enum Phase {
     SilentExit,
     Copied,
     ReadyToPaste,
+    CopiedFallback,
+    UncertainCopied,
     CopyDraftFailed,
     CopyFailed,
     Protected,
@@ -78,6 +80,8 @@ impl Phase {
             Self::NotReady => s.mic_not_ready(),
             Self::Copied => s.copied(),
             Self::ReadyToPaste => s.ready_to_paste(),
+            Self::CopiedFallback => s.not_inserted_copied(),
+            Self::UncertainCopied => s.unconfirmed_copied(),
             Self::CopyDraftFailed => s.copy_draft_failed(),
             Self::CopyFailed => s.copy_failed(),
             Self::Protected => s.protected_input(),
@@ -96,7 +100,9 @@ impl Phase {
     fn is_recovery_amber(self) -> bool {
         matches!(
             self,
-            Self::CopyDraftFailed
+            Self::CopiedFallback
+                | Self::UncertainCopied
+                | Self::CopyDraftFailed
                 | Self::DraftOnly
                 | Self::CheckTarget
                 | Self::DurationWarning
@@ -110,7 +116,11 @@ impl Phase {
             Self::Done => (if has_caption { HOLD } else { 0.0 }, SHRINK),
             Self::Copied | Self::ReadyToPaste => (1.25, 0.30),
             Self::SilentExit => (1.10, 0.28),
-            Self::CheckTarget | Self::DraftOnly | Self::CopyDraftFailed => (3.5, 0.34),
+            Self::CopiedFallback
+            | Self::UncertainCopied
+            | Self::CheckTarget
+            | Self::DraftOnly
+            | Self::CopyDraftFailed => (3.5, 0.34),
             _ => (2.10, 0.34),
         }
     }
@@ -914,26 +924,32 @@ mod tests {
 
     #[test]
     fn automatic_copy_has_distinct_bilingual_receipts() {
-        for (locale, success, failure) in [
+        for (locale, success, fallback, uncertain, failure) in [
             (
                 Locale::En,
                 "Copied · Ready to paste",
-                "Copy unconfirmed · Draft kept for 5 min",
+                "Not inserted · Copied (⌘V to paste)",
+                "Unconfirmed · Copied (check field before pasting)",
+                "Copy failed · Draft kept for 5 min",
             ),
             (
                 Locale::ZhHans,
                 "已复制，可直接粘贴",
-                "复制未确认 · 草稿保留 5 分钟",
+                "未能直接写入，已复制到剪贴板（⌘V 粘贴）",
+                "写入未确认，已复制（粘贴前请核对输入框）",
+                "复制失败 · 草稿保留 5 分钟",
             ),
         ] {
-            for (phase, text) in [
-                (Phase::ReadyToPaste, success),
-                (Phase::CopyDraftFailed, failure),
+            for (phase, text, amber) in [
+                (Phase::ReadyToPaste, success, false),
+                (Phase::CopiedFallback, fallback, true),
+                (Phase::UncertainCopied, uncertain, true),
+                (Phase::CopyDraftFailed, failure, true),
             ] {
                 let mut band = Band::new(false, false, locale, Some(Overlay::Wave));
                 band.transition(0., phase);
                 assert_eq!(texts(&band.paint(0.5).finish()), [text]);
-                assert_eq!(phase.is_recovery_amber(), phase == Phase::CopyDraftFailed);
+                assert_eq!(phase.is_recovery_amber(), amber);
             }
         }
     }

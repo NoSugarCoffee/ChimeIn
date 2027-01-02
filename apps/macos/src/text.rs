@@ -111,3 +111,28 @@ pub fn copy_final(
         CopyOutcome::Unconfirmed
     }
 }
+
+/// Write a local-only fallback copy to the pasteboard and verify readback.
+/// Used when direct insertion could not complete for a non-secure session.
+/// Never reads or restores prior clipboard content and never copies empty or
+/// NUL-containing text.
+pub fn copy_fallback(_: MainThreadMarker, board: &NSPasteboard, text: &str) -> bool {
+    if text.trim().is_empty() || text.contains('\0') {
+        return false;
+    }
+    let item = NSPasteboardItem::new();
+    let ty = unsafe { NSPasteboardTypeString };
+    let value = NSString::from_str(text);
+    if !item.setString_forType(&value, ty) {
+        return false;
+    }
+    let writer: &ProtocolObject<dyn NSPasteboardWriting> = ProtocolObject::from_ref(&*item);
+    let items = NSArray::from_slice(&[writer]);
+    let owned =
+        board.prepareForNewContentsWithOptions(NSPasteboardContentsOptions::CurrentHostOnly);
+    board.changeCount() == owned
+        && board.writeObjects(&items)
+        && board.changeCount() == owned
+        && board.stringForType(ty).as_deref() == Some(&*value)
+        && board.changeCount() == owned
+}

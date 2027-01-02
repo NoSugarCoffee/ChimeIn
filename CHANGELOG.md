@@ -4,6 +4,7 @@
 
 - perf(macos): eliminate dictation startup critical-path waste (P0) by parallelizing Accessibility target snapshots with audio capture start, deduplicating AX IPCs (-58% to -65%), caching microphone permission and event-driven device lists, short-circuiting system-default device lookup, making edit-learning flush non-blocking, reusing the Silero VAD session across dictations, preserving the warm ASR worker on recording-phase cancel, and rescuing crisp single-syllable voiced utterances at stop
 - feat(macos): add confirmed Uninstall (`卸载`) for downloaded local speech models with on-disk size reporting, strict managed-directory path safety, graceful worker unload, and automatic fallback or unselected state recovery
+- fix(macos): tolerate Chromium/Electron `AXSelectedTextRanges` `-25200` errors, support multiline `Shift+Return` insertion on web editors (and single-line newline collapsing), harden AX focus watching and non-inline Unicode routing, align LLM write permits to 12 s, add privacy-safe delivery diagnostic logging, and automatically copy non-secure failed/unconfirmed writes to the local clipboard (`⌘V` to paste) while preserving secure/cancel/empty/lock/success boundaries
 
 ## 0.19.1
 

@@ -1,4 +1,5 @@
 use super::*;
+use objc2_core_graphics::CGEventField;
 use std::{cell::RefCell, time::Duration};
 
 #[derive(Default)]
@@ -37,14 +38,29 @@ impl Host for Fake {
         !self.borrow().post_denied
     }
     fn post(&self, packet: &Packet) {
-        let [down, up] = &packet.0;
-        for e in [down, up] {
-            assert!(CGEvent::flags(Some(e)).is_empty())
+        let mut combined = Vec::new();
+        for [down, up] in &packet.0 {
+            let flags = CGEvent::flags(Some(down));
+            assert_eq!(flags, CGEvent::flags(Some(up)));
+            if flags == CGEventFlags::MaskShift {
+                assert_eq!(
+                    CGEvent::integer_value_field(Some(down), CGEventField::KeyboardEventKeycode),
+                    KEY_RETURN as i64
+                );
+                assert_eq!(
+                    CGEvent::integer_value_field(Some(up), CGEventField::KeyboardEventKeycode),
+                    KEY_RETURN as i64
+                );
+                combined.push(b'\n' as u16);
+            } else {
+                assert!(flags.is_empty());
+                let units = Packet::units(down);
+                assert_eq!(units, Packet::units(up));
+                combined.extend(units);
+            }
+            self.borrow_mut().pairs += 1;
         }
-        let units = Packet::units(down);
-        assert_eq!(units, Packet::units(up));
-        self.borrow_mut().pairs += 1;
-        self.borrow_mut().record(units)
+        self.borrow_mut().record(combined);
     }
     fn insert(&self, text: &str) -> bool {
         let mut f = self.borrow_mut();
@@ -235,7 +251,7 @@ fn no_setter_requires_positive_evidence_even_when_focused() {
             ..canvas()
         },
         Capabilities {
-            selected_empty: None,
+            selected_empty: Some(false),
             ..canvas()
         },
     ] {
@@ -244,6 +260,32 @@ fn no_setter_requires_positive_evidence_even_when_focused() {
             ..Default::default()
         }))
         .is_none());
+    }
+    // Custom/ProseMirror/Monaco/canvas inputs that return NoValue for both
+    // AXSelectedTextRange and AXSelectedText still route to Unicode when
+    // focused and explicitly editable or writable.
+    for caps in [
+        Capabilities {
+            selected_empty: None,
+            ..canvas()
+        },
+        Capabilities {
+            selection: None,
+            selected_empty: None,
+            ..native()
+        },
+        Capabilities {
+            selection: None,
+            selected_empty: None,
+            ..terminal()
+        },
+    ] {
+        let target = Target::capture(RefCell::new(Fixture {
+            caps,
+            ..Default::default()
+        }))
+        .expect("focused editable/writable control without AX selection should use Unicode");
+        assert_eq!(target.route(), Route::Unicode);
     }
 }
 
@@ -400,6 +442,7 @@ fn capabilities() {
         },
         Capabilities {
             selection: None,
+            focused: None,
             ..native()
         },
         Capabilities {
@@ -634,4 +677,89 @@ fn capture_from_capabilities_matches_standard_capture_and_verifies_on_write() {
     // Subsequent writes still enforce full Host::valid() checks.
     target.host.borrow_mut().password = true;
     assert!(!target.matches(true));
+}
+
+#[test]
+fn web_multiline_segments_with_shift_return_and_rejects_dangerous_controls() {
+    let web_caps = Capabilities {
+        web: true,
+        ..native()
+    };
+    let text = "发布前检查：\r\n1. 跑 Rust 单测\n2. 看 CI 是否全绿";
+    let expected = "发布前检查：\n1. 跑 Rust 单测\n2. 看 CI 是否全绿";
+    let target = Target::capture(RefCell::new(Fixture {
+        caps: web_caps.clone(),
+        ..Default::default()
+    }))
+    .unwrap();
+    assert_eq!(target.route(), Route::Web);
+    assert_eq!(target.prepared_text(text).as_deref(), Some(expected));
+
+    let permit = Permit::new();
+    permit.begin(7);
+    let result = target.write(
+        text,
+        || true,
+        || permit.claim(7, Instant::now() + Duration::from_secs(1)),
+    );
+    assert_eq!(result, Edit::Uncertain);
+    assert!(target.pollable());
+    assert!(target.verified(expected));
+    let f = target.host.borrow();
+    // 3 Unicode chunks + 2 Shift+Return newline pairs = 5 pairs total.
+    assert_eq!(f.pairs, 5);
+    assert_eq!(f.writes, vec![expected.encode_utf16().collect::<Vec<_>>()]);
+
+    // Dangerous control characters (including bare \r, \t, \x1b, \0, \u{7f}) are still rejected on Route::Web.
+    for bad in [
+        "a\rb",
+        "a\tb",
+        "a\x1bb",
+        "a\0b",
+        "a\u{7f}b",
+        "a\u{2028}b",
+        "a\u{f700}b",
+    ] {
+        exercise(web_caps.clone(), bad, |_| {}, Edit::Unavailable, 0);
+    }
+}
+
+#[test]
+fn single_line_fields_collapse_newlines_to_single_space() {
+    let single_direct = Capabilities {
+        single_line: true,
+        ..native()
+    };
+    let target = Target::capture(RefCell::new(Fixture {
+        caps: single_direct,
+        ..Default::default()
+    }))
+    .unwrap();
+    assert_eq!(target.route(), Route::Direct);
+    let permit = Permit::new();
+    permit.begin(8);
+    let res = target.write(
+        "第一行\r\n\r\n第二行\n第三行",
+        || true,
+        || permit.claim(8, Instant::now() + Duration::from_secs(1)),
+    );
+    assert_eq!(res, Edit::Applied);
+    assert_eq!(
+        target.host.borrow().writes,
+        vec!["第一行 第二行 第三行".encode_utf16().collect::<Vec<_>>()]
+    );
+
+    // Single-line Unicode route also collapses newlines safely and still rejects tabs/ESC.
+    let single_unicode = Capabilities {
+        single_line: true,
+        ..terminal()
+    };
+    let t2 = Target::capture(RefCell::new(Fixture {
+        caps: single_unicode.clone(),
+        ..Default::default()
+    }))
+    .unwrap();
+    assert_eq!(t2.prepared_text("foo\n\nbar").as_deref(), Some("foo bar"));
+    assert_eq!(t2.prepared_text("foo\tbar"), None);
+    assert_eq!(t2.prepared_text("\n\n"), None);
 }
