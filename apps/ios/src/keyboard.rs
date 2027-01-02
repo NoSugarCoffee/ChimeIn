@@ -792,24 +792,11 @@ impl Controller {
         );
         let cancel_armed = self.ivars().space.borrow().cancel_armed();
         let palette = self.palette();
-        let title = if cancel_armed {
-            if chinese {
-                "松手取消"
-            } else {
-                "Release to cancel"
-            }
-        } else if listening {
-            if chinese {
-                "松手结束 · 上滑取消"
-            } else {
-                "Release to finish · Slide up to cancel"
-            }
-        } else if chinese {
-            "空格 · 长按语音"
-        } else {
-            "Space · Hold to speak"
-        };
-        button.setTitle_forState(Some(&NSString::from_str(title)), UIControlState::Normal);
+        let copy = crate::space::space_key_copy(chinese, listening, cancel_armed);
+        button.setTitle_forState(
+            Some(&NSString::from_str(copy.title)),
+            UIControlState::Normal,
+        );
         let fill = if listening {
             palette.voice
         } else {
@@ -831,11 +818,7 @@ impl Controller {
             button.setImage_forState(Some(&image), UIControlState::Normal);
         }
         button.setAccessibilityLabel(
-            Some(&NSString::from_str(if chinese {
-                "空格，长按说话"
-            } else {
-                "Space, hold to speak"
-            })),
+            Some(&NSString::from_str(copy.accessibility_label)),
             self.mtm(),
         );
     }

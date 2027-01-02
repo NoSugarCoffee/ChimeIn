@@ -134,10 +134,21 @@ fn keyboard_stays_free_of_asr_and_requests_open_access_for_local_ipc() {
     assert!(keyboard_src.contains("setMarkedText_selectedRange"));
     assert!(keyboard_src.contains("chimeSpaceDown:withEvent:"));
     assert!(keyboard_src.contains("mic.fill"));
-    assert!(keyboard_src.contains("空格 · 长按语音"));
-    assert!(keyboard_src.contains("Space · Hold to speak"));
-    assert!(keyboard_src.contains("松手结束 · 上滑取消"));
-    assert!(keyboard_src.contains("松手取消"));
+    assert!(keyboard_src.contains("space_key_copy(chinese, listening, cancel_armed)"));
+    assert!(keyboard_src.contains("copy.accessibility_label"));
+    assert!(
+        !keyboard_src.contains("空格，长按说话"),
+        "Space VoiceOver must not stay on the idle label while dictation is active"
+    );
+    let space_src = include_str!("../src/space.rs");
+    assert!(space_src.contains("空格 · 长按语音"));
+    assert!(space_src.contains("Space · Hold to speak"));
+    assert!(space_src.contains("松手结束 · 上滑取消"));
+    assert!(space_src.contains("Release to finish · Slide up to cancel"));
+    assert!(space_src.contains("松手取消"));
+    assert!(space_src.contains("Release to cancel"));
+    assert!(space_src.contains("空格，长按说话"));
+    assert!(space_src.contains("Space, hold to speak"));
     assert!(keyboard_src.contains("长按空格说话"));
     assert!(keyboard_src.contains("Hold Space to speak"));
     assert!(!keyboard_src.contains("点按顶部语音键开始听写"));
