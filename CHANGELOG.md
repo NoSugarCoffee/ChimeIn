@@ -4,7 +4,7 @@
 
 ## 0.16.0
 
-- feat(core): learn repeated Inline pinyin choices into the dictionary
+- feat(core): suggest repeated Inline pinyin choices for the personal dictionary
 - fix(ios): keep the keyboard alive when UIKit returns a nil document id
 
 ## 0.15.0
