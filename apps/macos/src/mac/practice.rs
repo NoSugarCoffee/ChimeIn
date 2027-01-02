@@ -227,6 +227,14 @@ pub fn open() {
         }
     })
 }
+/// True when a shortcut should insert into the practice pad instead of copying.
+pub fn pad_focused() -> bool {
+    PAD.with_borrow(|pad| {
+        pad.as_ref().is_some_and(|pad| {
+            pad.field.window.isVisible() && pad.field.focused() && pad.field.window.isKeyWindow()
+        })
+    })
+}
 pub fn begin(m: MainThreadMarker, sample: bool, live: bool) -> Option<Composition<Field>> {
     PAD.with_borrow_mut(|p| {
         if sample && p.is_none() {

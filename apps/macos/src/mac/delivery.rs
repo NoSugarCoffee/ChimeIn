@@ -212,13 +212,43 @@ enum Origin {
     External(Option<Box<External>>),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum OwnAppRoute {
+    Local,
+    Protected,
+    External,
+}
+
+/// The practice pad is the only local editor. Any other ChimeIn focus,
+/// including a settings or dictionary field, uses the same external capture
+/// as another app. A failed capture stays external so finish keeps a draft
+/// instead of reporting a local success with no write.
+fn own_app_route(pad_focused: bool, blocked: bool) -> OwnAppRoute {
+    if pad_focused {
+        OwnAppRoute::Local
+    } else if blocked {
+        OwnAppRoute::Protected
+    } else {
+        OwnAppRoute::External
+    }
+}
+
 pub fn snapshot(m: MainThreadMarker, held: Option<HeldKey>) -> Result<u64, Key> {
     if chimein_macos::secure_input() {
         return Err(Key::Protected);
     }
     let app = ax::front().ok_or(Key::NeedsAccess)?;
     let origin = if app.processIdentifier() == std::process::id() as i32 {
-        Origin::Local
+        let pad_focused = practice::pad_focused();
+        // A focused practice pad is local. Do not query Accessibility for a
+        // protected field on that path; snapshot already rejected Secure Input.
+        match own_app_route(pad_focused, !pad_focused && ax::blocked()) {
+            OwnAppRoute::Local => Origin::Local,
+            OwnAppRoute::Protected => return Err(Key::Protected),
+            OwnAppRoute::External => {
+                Origin::External(External::capture(m, app, held).map(Box::new))
+            }
+        }
     } else {
         if !ax::trusted() {
             return Err(Key::NeedsAccess);
@@ -971,6 +1001,34 @@ mod tests {
             Receipt::Draft(Rejection::CopyFailed)
         );
         assert_eq!(attempts.get(), 1);
+    }
+
+    #[test]
+    fn chimein_editor_outside_the_practice_pad_uses_external_capture() {
+        assert_eq!(own_app_route(true, false), OwnAppRoute::Local);
+        assert_eq!(own_app_route(true, true), OwnAppRoute::Local);
+        assert_eq!(own_app_route(false, true), OwnAppRoute::Protected);
+        assert_eq!(own_app_route(false, false), OwnAppRoute::External);
+    }
+
+    #[test]
+    fn practice_pad_route_skips_the_blocked_accessibility_query() {
+        let queried = Cell::new(false);
+        let pad_focused = true;
+        let blocked = !pad_focused && {
+            queried.set(true);
+            true
+        };
+        assert!(!queried.get());
+        assert_eq!(own_app_route(pad_focused, blocked), OwnAppRoute::Local);
+
+        let pad_focused = false;
+        let blocked = !pad_focused && {
+            queried.set(true);
+            true
+        };
+        assert!(queried.get());
+        assert_eq!(own_app_route(pad_focused, blocked), OwnAppRoute::Protected);
     }
 
     #[test]
