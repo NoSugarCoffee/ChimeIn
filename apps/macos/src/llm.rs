@@ -89,6 +89,47 @@ pub fn run_v11_pipeline(
     )
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum AuthorizedPlan {
+    None,
+    CloudOrganizeOnly,
+    CloudProofreadOnly { then_local_organize: bool },
+    CloudOrganizeAndProofread,
+}
+
+fn plan_non_translate_tasks(
+    writing: &WritingConfig,
+    active_conn: Option<&ConnectionProfile>,
+    consent: &PrivacyConsent,
+    force_require_cloud_consent: bool,
+) -> AuthorizedPlan {
+    let Some(conn) = active_conn else {
+        return AuthorizedPlan::None;
+    };
+    let cloud_org = writing.smart_organization
+        && is_authorized_checked(
+            consent,
+            ConsentFeature::Organize,
+            conn,
+            force_require_cloud_consent,
+        );
+    let cloud_en = writing.english_proofread
+        && is_authorized_checked(
+            consent,
+            ConsentFeature::ProofreadEn,
+            conn,
+            force_require_cloud_consent,
+        );
+    match (cloud_org, cloud_en) {
+        (true, true) => AuthorizedPlan::CloudOrganizeAndProofread,
+        (true, false) => AuthorizedPlan::CloudOrganizeOnly,
+        (false, true) => AuthorizedPlan::CloudProofreadOnly {
+            then_local_organize: writing.smart_organization,
+        },
+        (false, false) => AuthorizedPlan::None,
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn run_v11_pipeline_inner(
     raw_text: &str,
@@ -175,64 +216,53 @@ fn run_v11_pipeline_inner(
         );
     }
 
-    // Determine whether an authorized LLM connection can handle the requested mode(s)
-    if let Some(conn) = active_conn {
-        let org_ok = !writing.smart_organization
-            || is_authorized_checked(
-                consent,
-                ConsentFeature::Organize,
-                conn,
-                force_require_cloud_consent,
-            );
-        let en_ok = !writing.english_proofread
-            || is_authorized_checked(
-                consent,
-                ConsentFeature::ProofreadEn,
-                conn,
-                force_require_cloud_consent,
-            );
-
-        if org_ok && en_ok {
-            let Ok(key) = fetch_key(&conn.id) else {
-                return finish_output(
-                    dict_applied,
-                    original_raw,
-                    passthrough_route(),
-                    auto_space_cjk,
-                );
-            };
-            let (task, also_en) = if writing.smart_organization {
-                (TextTask::Organize, writing.english_proofread)
-            } else {
-                (TextTask::ProofreadEn, false)
-            };
-            match invoke_llm(conn, key.as_deref(), &task, &dict_applied, also_en) {
-                Ok(edited) if !edited.trim().is_empty() => {
-                    let route = if conn.is_local_loopback() && !force_require_cloud_consent {
-                        RouteUsed::LocalLlm(conn.name.clone())
-                    } else {
-                        RouteUsed::ByokCloud(conn.name.clone())
-                    };
-                    return finish_output(edited, original_raw, route, auto_space_cjk);
-                }
-                Ok(_) => {}
-                Err(e) => {
-                    // Fallback locally if Smart Organization is enabled, else untouched raw
-                    if writing.smart_organization {
-                        let local = LocalRuleOrganizer::organize(&dict_applied);
+    // Construct the exact authorized task plan so an unauthorized feature NEVER
+    // blocks an authorized one and NEVER leaks unauthorized instructions into the prompt.
+    let plan = plan_non_translate_tasks(writing, active_conn, consent, force_require_cloud_consent);
+    if plan != AuthorizedPlan::None {
+        if let Some(conn) = active_conn {
+            if let Ok(key) = fetch_key(&conn.id) {
+                let (task, also_en, then_local_organize) = match plan {
+                    AuthorizedPlan::CloudOrganizeAndProofread => (TextTask::Organize, true, false),
+                    AuthorizedPlan::CloudOrganizeOnly => (TextTask::Organize, false, false),
+                    AuthorizedPlan::CloudProofreadOnly {
+                        then_local_organize,
+                    } => (TextTask::ProofreadEn, false, then_local_organize),
+                    AuthorizedPlan::None => unreachable!(),
+                };
+                match invoke_llm(conn, key.as_deref(), &task, &dict_applied, also_en) {
+                    Ok(edited) if !edited.trim().is_empty() => {
+                        let final_edited = if then_local_organize {
+                            LocalRuleOrganizer::organize(&edited)
+                        } else {
+                            edited
+                        };
+                        let route = if conn.is_local_loopback() && !force_require_cloud_consent {
+                            RouteUsed::LocalLlm(conn.name.clone())
+                        } else {
+                            RouteUsed::ByokCloud(conn.name.clone())
+                        };
+                        return finish_output(final_edited, original_raw, route, auto_space_cjk);
+                    }
+                    Ok(_) => {}
+                    Err(e) => {
+                        // Fallback locally if Smart Organization is enabled, else untouched raw
+                        if writing.smart_organization {
+                            let local = LocalRuleOrganizer::organize(&dict_applied);
+                            return finish_output(
+                                local,
+                                original_raw,
+                                RouteUsed::FallbackRaw(e.to_string()),
+                                auto_space_cjk,
+                            );
+                        }
                         return finish_output(
-                            local,
+                            dict_applied,
                             original_raw,
                             RouteUsed::FallbackRaw(e.to_string()),
                             auto_space_cjk,
                         );
                     }
-                    return finish_output(
-                        dict_applied,
-                        original_raw,
-                        RouteUsed::FallbackRaw(e.to_string()),
-                        auto_space_cjk,
-                    );
                 }
             }
         }
@@ -1131,6 +1161,202 @@ mod tests {
             format_http_error(502, "<html>Bad Gateway</html>", None),
             "Provider returned HTTP 502"
         );
+    }
+
+    #[test]
+    fn local_cleanup_and_cloud_proofread_coexist_without_leaking_organize_prompt() {
+        let resp = json!({
+            "choices": [{
+                "message": { "content": "嗯，明天三点，不，四点 we need to check 3 API endpoints。" }
+            }]
+        })
+        .to_string();
+        let (base_url, hits, bodies) = start_mock_server(200, resp);
+        let conn = ConnectionProfile {
+            id: "coexist-1".into(),
+            name: "Mock Cloud".into(),
+            kind: ProviderKind::OpenAiCompatible,
+            base_url,
+            model: "openai/gpt-4.1-mini".into(),
+        };
+        let mut consent = PrivacyConsent::default();
+        // ProofreadEn authorized, Organize NOT authorized (stays local!)
+        consent.set_feature_consent(ConsentFeature::ProofreadEn, true, &conn);
+
+        let writing = WritingConfig {
+            smart_organization: true,
+            english_proofread: true,
+            explicit_translation: false,
+            translation_target: "English".into(),
+        };
+
+        let out = run_v11_pipeline_inner(
+            "嗯，明天三点，不，四点 we needs to check 3 API endpoint。",
+            &writing,
+            true,
+            &PersonalDictionary::default(),
+            Some(&conn),
+            &consent,
+            |_| Ok(Some("sk-test".into())),
+            true,
+        );
+
+        assert_eq!(hits.load(Ordering::SeqCst), 1);
+        assert_eq!(out.route_used, RouteUsed::ByokCloud("Mock Cloud".into()));
+        // Cloud proofread ran first, then local cleanup stripped "嗯，" and resolved "三点，不，四点" -> "四点"!
+        assert_eq!(
+            out.final_text,
+            "明天四点 we need to check 3 API endpoints。"
+        );
+
+        // Verify the HTTP prompt contained ONLY ProofreadEn instructions, never Organize instructions
+        let req = bodies.lock().unwrap()[0].clone();
+        let (_, body_str) = req.split_once("\n\n").unwrap();
+        let body: Value = serde_json::from_str(body_str).unwrap();
+        let system_prompt = body["messages"][0]["content"].as_str().unwrap();
+        assert!(system_prompt.contains("Light English proofreader"));
+        assert!(!system_prompt.contains("Remove spoken fillers"));
+    }
+
+    #[test]
+    fn all_eight_feature_consent_combinations_respect_exact_task_boundaries() {
+        let resp = json!({
+            "choices": [{
+                "message": { "content": "CLOUD_RESULT" }
+            }]
+        })
+        .to_string();
+        let (base_url, hits, bodies) = start_mock_server(200, resp);
+        let conn = ConnectionProfile {
+            id: "matrix-1".into(),
+            name: "Matrix Cloud".into(),
+            kind: ProviderKind::OpenAiCompatible,
+            base_url,
+            model: "openai/gpt-4.1-mini".into(),
+        };
+        let dict = PersonalDictionary::default();
+
+        // Test every combination of (allow_org, allow_en, allow_tr) with all 3 features enabled
+        let writing_all_on = WritingConfig {
+            smart_organization: true,
+            english_proofread: true,
+            explicit_translation: true,
+            translation_target: "Japanese".into(),
+        };
+
+        for bits in 0u8..8 {
+            let allow_org = (bits & 1) != 0;
+            let allow_en = (bits & 2) != 0;
+            let allow_tr = (bits & 4) != 0;
+
+            let mut consent = PrivacyConsent::default();
+            if allow_org {
+                consent.set_feature_consent(ConsentFeature::Organize, true, &conn);
+            }
+            if allow_en {
+                consent.set_feature_consent(ConsentFeature::ProofreadEn, true, &conn);
+            }
+            if allow_tr {
+                consent.set_feature_consent(ConsentFeature::Translate, true, &conn);
+            }
+
+            // 1. Ordinary dictation (no translation trigger)
+            let before_hits = hits.load(Ordering::SeqCst);
+            let ordinary = run_v11_pipeline_inner(
+                "嗯，we needs to check API。",
+                &writing_all_on,
+                true,
+                &dict,
+                Some(&conn),
+                &consent,
+                |_| Ok(Some("sk-matrix".into())),
+                true,
+            );
+            let ordinary_calls = hits.load(Ordering::SeqCst) - before_hits;
+            if allow_org || allow_en {
+                assert_eq!(ordinary_calls, 1, "bits={bits:03b}");
+                assert_eq!(
+                    ordinary.route_used,
+                    RouteUsed::ByokCloud("Matrix Cloud".into())
+                );
+                let req = bodies.lock().unwrap().last().unwrap().clone();
+                let (_, body_str) = req.split_once("\n\n").unwrap();
+                let body: Value = serde_json::from_str(body_str).unwrap();
+                let sys = body["messages"][0]["content"].as_str().unwrap();
+                match (allow_org, allow_en) {
+                    (true, true) => {
+                        assert!(sys.contains("Remove spoken fillers"));
+                        assert!(sys.contains("Lightly fix English grammar"));
+                    }
+                    (true, false) => {
+                        assert!(sys.contains("Remove spoken fillers"));
+                        assert!(!sys.contains("Lightly fix English grammar"));
+                    }
+                    (false, true) => {
+                        assert!(sys.contains("Light English proofreader"));
+                        assert!(!sys.contains("Remove spoken fillers"));
+                    }
+                    (false, false) => unreachable!(),
+                }
+            } else {
+                assert_eq!(ordinary_calls, 0, "bits={bits:03b}");
+                assert_eq!(ordinary.route_used, RouteUsed::LocalRules);
+                assert_eq!(ordinary.final_text, "we needs to check API。");
+            }
+
+            // 2. Explicit translation trigger
+            let before_tr_hits = hits.load(Ordering::SeqCst);
+            let translated = run_v11_pipeline_inner(
+                "明天开会，翻译一下。",
+                &writing_all_on,
+                true,
+                &dict,
+                Some(&conn),
+                &consent,
+                |_| Ok(Some("sk-matrix".into())),
+                true,
+            );
+            let tr_calls = hits.load(Ordering::SeqCst) - before_tr_hits;
+            if allow_tr {
+                assert_eq!(tr_calls, 1, "bits={bits:03b}");
+                assert_eq!(
+                    translated.route_used,
+                    RouteUsed::ByokCloud("Matrix Cloud".into())
+                );
+                let req = bodies.lock().unwrap().last().unwrap().clone();
+                let (_, body_str) = req.split_once("\n\n").unwrap();
+                let body: Value = serde_json::from_str(body_str).unwrap();
+                let sys = body["messages"][0]["content"].as_str().unwrap();
+                assert!(sys.contains("into Japanese"));
+                assert!(!sys.contains("Remove spoken fillers"));
+                assert!(!sys.contains("Light English proofreader"));
+            } else {
+                // Unauthorized translation must NEVER silently reroute to Organize or Proofread!
+                assert_eq!(tr_calls, 0, "bits={bits:03b}");
+                assert_eq!(translated.final_text, "明天开会，翻译一下。");
+            }
+        }
+
+        // 3. Concurrent revocation (fetch_key fails) falls back cleanly to LocalRules with 0 HTTP calls
+        let mut consent = PrivacyConsent::default();
+        consent.set_feature_consent(ConsentFeature::Organize, true, &conn);
+        let before = hits.load(Ordering::SeqCst);
+        let revoked_out = run_v11_pipeline_inner(
+            "嗯，明天三点，不，四点开会。",
+            &WritingConfig {
+                smart_organization: true,
+                ..Default::default()
+            },
+            true,
+            &dict,
+            Some(&conn),
+            &consent,
+            |_| bail!("Authorization changed"),
+            true,
+        );
+        assert_eq!(hits.load(Ordering::SeqCst), before);
+        assert_eq!(revoked_out.route_used, RouteUsed::LocalRules);
+        assert_eq!(revoked_out.final_text, "明天四点开会。");
     }
 }
 

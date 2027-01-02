@@ -38,7 +38,7 @@ The [acceptance register](mac-acceptance-register.csv) owns repetitions and cand
 
 ## 2. Settings across the full product
 
-See [Design System — macOS settings](../DESIGN.md#62-macos-settings). Voice Input is the home screen; Smart Organization, Dictionary, Models (unified Speech Models and Text Models), and Permissions & Privacy live in dedicated sidebar destinations. On Mac, the left rail keeps Voice Input, Smart Organization, Dictionary, Models and Permissions & Privacy available while the right pane switches cleanly without flicker. [First-use verification](../apps/macos/tests/first_dictation.py) covers five-destination navigation, an offline sample with a clean profile, and that navigation leaves preferences unchanged.
+See [Design System — macOS settings](../DESIGN.md#62-macos-settings). Dictation is the home screen (including collapsible Permissions & Other Apps); Text Processing (including BYOK Text Service & Cloud Access, Auto Polish, and Voice Commands), Dictionary, and Speech Models live in dedicated left-rail destinations. On Mac, the left rail keeps all four destinations available while the right pane switches cleanly without flicker. [First-use verification](../apps/macos/tests/first_dictation.py) covers four-destination navigation, an offline sample with a clean profile, and that navigation leaves preferences unchanged.
 
 **A small home screen with a clear route to every important choice.** The three everyday controls stay together. Other capabilities have an entry point when they are useful. A feature can be automatic, an action, an optional setting or a safety rule. Only a lasting preference needs a control.
 
@@ -46,8 +46,8 @@ See [Design System — macOS settings](../DESIGN.md#62-macos-settings). Voice In
 
 | Entry | Default | What opens from here |
 |---|---|---|
-| Speech to text | One local speech model. | Open Models to download one explicitly, or switch installed models in the speech row under **Voice Input**. During setup or in Dictation Help, Play Sample shows a real local result without microphone access, text-organization services or external insertion. |
-| Optional text organization | Off. Local dictionary corrections still apply. | Open **Smart Organization** to view the active **Text Engine**, toggle organization/proofreading/translation, and grant per-feature cloud consent inline when using a BYOK connection configured under **Models**. Selecting a provider alone grants no consent. |
+| Speech to text | One local speech model. | Open **Speech Models** to download one explicitly, or switch installed models in the Speech Model row under **Dictation**. During setup or in Dictation Help, Play Sample shows a real local result without microphone access, text-processing services or external insertion. |
+| Optional text processing | Off. Local dictionary corrections still apply. | Open **Text Processing** to configure a BYOK connection, toggle **Auto Polish** (`Clean Up Speech`, `Proofread English`) or **Voice Commands** (`Translate on Request`), confirm cloud sharing per feature in one step, or click `Revoke All Cloud Access`. Selecting or testing a provider alone grants no consent. |
 | Shortcuts | Use a button until a shortcut is chosen. Preserve an existing user choice. | Record, test, change or clear hold and hands-free bindings independently. Explain conflicts, unsupported keys and cancellation. On mobile, use the keyboard microphone. |
 | Microphone | Follow the system device. | Show its actual name, test input, choose another available device and restore the system default. On disconnect, stop safely and explain the change. |
 | Live Preview | On for `Qwen3-ASR 0.6B` on a clean profile. Nemotron stays off until enabled. | Show words at the caret when a verified client is ready, otherwise on the overlay. The switch can turn preview off, and a saved off choice stays off after restart. Turning it off keeps the downloaded files. |
@@ -68,7 +68,7 @@ For each cloud-capable feature, show whether text can leave the device, the reci
 
 Saving a key makes no request. Test Connection is an explicit action using a fixed sample. Never send a draft or clipboard content in a test. A successful test means the service is reachable. It grants no permission to process user text.
 
-**Example.** A user connects a provider in **Models** and authorizes only translation inline in **Smart Organization**. Grammar correction stays off/local. Turning off cloud translation (or clicking **Revoke All Cloud Authorizations** in **Permissions & Privacy**) leaves the connection saved. Removing the connection disables all dependent cloud features.
+**Example.** A user connects a provider in **Text Processing** and turns on **Translate on Request** with one explicit confirmation. Clean Up Speech stays local/off and Proofread English stays off. Turning off Translate on Request (or clicking **Revoke All Cloud Access** in **Text Processing**) leaves the connection saved. Removing the connection disables all dependent cloud features.
 
 ### Optional capabilities
 
