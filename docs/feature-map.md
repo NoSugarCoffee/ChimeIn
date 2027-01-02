@@ -50,7 +50,7 @@ See [Design System — macOS settings](../DESIGN.md#62-macos-settings). Voice In
 | Optional text organization | Off. Local dictionary corrections still apply. | Open **Smart Organization** to view the active **Text Engine**, toggle organization/proofreading/translation, and grant per-feature cloud consent inline when using a BYOK connection configured under **Models**. Selecting a provider alone grants no consent. |
 | Shortcuts | Use a button until a shortcut is chosen. Preserve an existing user choice. | Record, test, change or clear hold and hands-free bindings independently. Explain conflicts, unsupported keys and cancellation. On mobile, use the keyboard microphone. |
 | Microphone | Follow the system device. | Show its actual name, test input, choose another available device and restore the system default. On disconnect, stop safely and explain the change. |
-| Live Preview | Off. Prioritize the final transcript. | Explain the accuracy and download cost before activation. Show words at the caret when a verified client is ready, otherwise on the overlay. Turning it off keeps the downloaded files. |
+| Live Preview | On for `Qwen3-ASR 0.6B` on a clean profile. Nemotron stays off until enabled. | Show words at the caret when a verified client is ready, otherwise on the overlay. The switch can turn preview off, and a saved off choice stays off after restart. Turning it off keeps the downloaded files. |
 
 <a id="privacy"></a>
 
