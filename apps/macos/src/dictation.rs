@@ -169,6 +169,103 @@ pub fn model_name(id: &str) -> &str {
         .unwrap_or(id)
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UninstallBlockReason {
+    RecordingOrTranscribing,
+    ModelLoading,
+    DownloadingTarget,
+    AlreadyUninstalling,
+}
+
+impl UninstallBlockReason {
+    pub fn label(self, s: Strings) -> &'static str {
+        match self {
+            Self::RecordingOrTranscribing => s.uninstall_blocked_recording(),
+            Self::ModelLoading | Self::AlreadyUninstalling => s.uninstall_blocked_loading(),
+            Self::DownloadingTarget => s.uninstall_blocked_downloading(),
+        }
+    }
+}
+
+/// Guards model uninstall against active dictation, model loading/switching,
+/// concurrent uninstall, or an active download for the same model.
+pub fn check_uninstall_guard(
+    recording_or_transcribing: bool,
+    model_loading: bool,
+    downloading_model_id: Option<&str>,
+    uninstalling_model_id: Option<&str>,
+    target_model_id: &str,
+) -> Result<(), UninstallBlockReason> {
+    if recording_or_transcribing {
+        return Err(UninstallBlockReason::RecordingOrTranscribing);
+    }
+    if uninstalling_model_id.is_some() {
+        return Err(UninstallBlockReason::AlreadyUninstalling);
+    }
+    if model_loading {
+        return Err(UninstallBlockReason::ModelLoading);
+    }
+    if downloading_model_id == Some(target_model_id) {
+        return Err(UninstallBlockReason::DownloadingTarget);
+    }
+    Ok(())
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PostUninstallAction {
+    /// Inactive model removed; keep current loaded engine and preferences intact.
+    KeepCurrent,
+    /// Active model still has a verified shared cache copy; reload it from shared cache.
+    ReloadSharedCache(String),
+    /// Active model removed; switch preferences to fallback installed model and load it.
+    SwitchToFallback(String),
+    /// Active model was the last installed model; clear selection and enter not-installed state.
+    EnterNoModelState,
+}
+
+/// Plans runtime and preference transition after managed files for `uninstalled_id` are removed.
+pub fn plan_post_uninstall(
+    uninstalled_id: &str,
+    was_active: bool,
+    still_ready_in_shared_cache: bool,
+    fallback_installed_id: Option<String>,
+) -> PostUninstallAction {
+    if !was_active {
+        return PostUninstallAction::KeepCurrent;
+    }
+    if still_ready_in_shared_cache {
+        return PostUninstallAction::ReloadSharedCache(uninstalled_id.to_owned());
+    }
+    match fallback_installed_id {
+        Some(next) => PostUninstallAction::SwitchToFallback(next),
+        None => PostUninstallAction::EnterNoModelState,
+    }
+}
+
+/// Persists preference changes required by [`PostUninstallAction`] atomically without
+/// corrupting `preferences.json` or mutating in-memory preferences on write failure.
+pub fn apply_post_uninstall_prefs(
+    prefs: &mut Preferences,
+    action: &PostUninstallAction,
+    path: &std::path::Path,
+) -> anyhow::Result<()> {
+    let mut next = prefs.clone();
+    match action {
+        PostUninstallAction::KeepCurrent | PostUninstallAction::ReloadSharedCache(_) => {
+            return Ok(());
+        }
+        PostUninstallAction::SwitchToFallback(fallback_id) => {
+            next.selected_model_id.clone_from(fallback_id);
+        }
+        PostUninstallAction::EnterNoModelState => {
+            next.selected_model_id.clear();
+        }
+    }
+    next.save_atomic(path)?;
+    *prefs = next;
+    Ok(())
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EngineSummary {
     pub title: String,
@@ -710,5 +807,109 @@ mod tests {
         );
         assert!(cross_app_hint(en, Some(false), false).contains("shortcut and Accessibility"));
         assert!(cross_app_hint(en, Some(true), true).contains("cursor"));
+    }
+
+    #[test]
+    fn uninstall_guard_blocks_recording_loading_downloading_and_concurrent_uninstall() {
+        assert_eq!(
+            check_uninstall_guard(true, false, None, None, QWEN_MODEL_ID),
+            Err(UninstallBlockReason::RecordingOrTranscribing)
+        );
+        assert_eq!(
+            check_uninstall_guard(false, true, None, None, QWEN_MODEL_ID),
+            Err(UninstallBlockReason::ModelLoading)
+        );
+        assert_eq!(
+            check_uninstall_guard(false, false, Some(QWEN_MODEL_ID), None, QWEN_MODEL_ID),
+            Err(UninstallBlockReason::DownloadingTarget)
+        );
+        assert_eq!(
+            check_uninstall_guard(
+                false,
+                false,
+                Some(SENSEVOICE_SMALL_MODEL_ID),
+                None,
+                QWEN_MODEL_ID
+            ),
+            Ok(())
+        );
+        assert_eq!(
+            check_uninstall_guard(false, false, None, Some(NEMOTRON_MODEL_ID), QWEN_MODEL_ID),
+            Err(UninstallBlockReason::AlreadyUninstalling)
+        );
+        assert_eq!(
+            check_uninstall_guard(false, false, None, None, QWEN_MODEL_ID),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn post_uninstall_plans_and_persists_fallback_or_no_model_state_cleanly() {
+        let dir = std::env::temp_dir().join(format!("chimein-uninstall-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("preferences.json");
+
+        let mut prefs = Preferences {
+            selected_model_id: QWEN_MODEL_ID.into(),
+            ..Preferences::default()
+        };
+        prefs.save_atomic(&path).unwrap();
+
+        // 1. Inactive model removal keeps active selection untouched
+        let keep = plan_post_uninstall(
+            SENSEVOICE_SMALL_MODEL_ID,
+            false,
+            false,
+            Some(QWEN_MODEL_ID.into()),
+        );
+        assert_eq!(keep, PostUninstallAction::KeepCurrent);
+        apply_post_uninstall_prefs(&mut prefs, &keep, &path).unwrap();
+        assert_eq!(prefs.selected_model_id, QWEN_MODEL_ID);
+        assert_eq!(
+            Preferences::load(&path).unwrap().selected_model_id,
+            QWEN_MODEL_ID
+        );
+
+        // 2. Active model with shared cache remaining reloads shared copy
+        let reload = plan_post_uninstall(
+            QWEN_MODEL_ID,
+            true,
+            true,
+            Some(SENSEVOICE_SMALL_MODEL_ID.into()),
+        );
+        assert_eq!(
+            reload,
+            PostUninstallAction::ReloadSharedCache(QWEN_MODEL_ID.into())
+        );
+
+        // 3. Active model with fallback installed switches selection atomically
+        let switch = plan_post_uninstall(
+            QWEN_MODEL_ID,
+            true,
+            false,
+            Some(SENSEVOICE_SMALL_MODEL_ID.into()),
+        );
+        assert_eq!(
+            switch,
+            PostUninstallAction::SwitchToFallback(SENSEVOICE_SMALL_MODEL_ID.into())
+        );
+        apply_post_uninstall_prefs(&mut prefs, &switch, &path).unwrap();
+        assert_eq!(prefs.selected_model_id, SENSEVOICE_SMALL_MODEL_ID);
+        assert_eq!(
+            Preferences::load(&path).unwrap().selected_model_id,
+            SENSEVOICE_SMALL_MODEL_ID
+        );
+
+        // 4. Uninstalling the last installed model transitions cleanly to unselected state
+        let none_left = plan_post_uninstall(SENSEVOICE_SMALL_MODEL_ID, true, false, None);
+        assert_eq!(none_left, PostUninstallAction::EnterNoModelState);
+        apply_post_uninstall_prefs(&mut prefs, &none_left, &path).unwrap();
+        assert!(prefs.selected_model_id.is_empty());
+        let reloaded = Preferences::load(&path).unwrap();
+        assert!(reloaded.selected_model_id.is_empty());
+        assert_eq!(reloaded.schema_version, prefs.schema_version);
+
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
