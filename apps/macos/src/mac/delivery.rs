@@ -212,24 +212,39 @@ enum Origin {
     External(Option<Box<External>>),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum OwnAppRoute {
+    Local,
+    Protected,
+    External,
+}
+
+/// The practice pad is the only local editor. Any other ChimeIn focus,
+/// including a settings or dictionary field, uses the same external capture
+/// as another app. A failed capture stays external so finish keeps a draft
+/// instead of reporting a local success with no write.
+fn own_app_route(pad_focused: bool, blocked: bool) -> OwnAppRoute {
+    if pad_focused {
+        OwnAppRoute::Local
+    } else if blocked {
+        OwnAppRoute::Protected
+    } else {
+        OwnAppRoute::External
+    }
+}
+
 pub fn snapshot(m: MainThreadMarker, held: Option<HeldKey>) -> Result<u64, Key> {
     if chimein_macos::secure_input() {
         return Err(Key::Protected);
     }
     let app = ax::front().ok_or(Key::NeedsAccess)?;
     let origin = if app.processIdentifier() == std::process::id() as i32 {
-        // The practice pad is the only local editor. Anywhere else in ChimeIn
-        // with no writable field uses the same clipboard destination as other apps.
-        if practice::pad_focused() {
-            Origin::Local
-        } else if ax::blocked() {
-            return Err(Key::Protected);
-        } else if ax::trusted()
-            && Focus::capture(app.clone()).is_some_and(|focus| focus.non_text().is_some())
-        {
-            Origin::External(External::capture(m, app, held).map(Box::new))
-        } else {
-            Origin::Local
+        match own_app_route(practice::pad_focused(), ax::blocked()) {
+            OwnAppRoute::Local => Origin::Local,
+            OwnAppRoute::Protected => return Err(Key::Protected),
+            OwnAppRoute::External => {
+                Origin::External(External::capture(m, app, held).map(Box::new))
+            }
         }
     } else {
         if !ax::trusted() {
@@ -983,6 +998,14 @@ mod tests {
             Receipt::Draft(Rejection::CopyFailed)
         );
         assert_eq!(attempts.get(), 1);
+    }
+
+    #[test]
+    fn chimein_editor_outside_the_practice_pad_uses_external_capture() {
+        assert_eq!(own_app_route(true, false), OwnAppRoute::Local);
+        assert_eq!(own_app_route(true, true), OwnAppRoute::Local);
+        assert_eq!(own_app_route(false, true), OwnAppRoute::Protected);
+        assert_eq!(own_app_route(false, false), OwnAppRoute::External);
     }
 
     #[test]
