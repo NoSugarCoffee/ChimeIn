@@ -3,6 +3,9 @@
 ## Unreleased
 
 - feat(core): drop a trailing statement period for mid-sentence insertion, single-line fields, and the optional Omit trailing period switch
+
+## 0.17.1
+
 - fix(macos): rename dictation shortcut labels to Push to talk and Hands-free dictation
 
 ## 0.17.0
