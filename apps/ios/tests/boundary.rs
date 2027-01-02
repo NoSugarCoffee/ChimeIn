@@ -1,6 +1,22 @@
 // This test runs on Linux before any vendored iOS dependencies are available.
 use std::{fs, path::Path};
 
+fn assert_match_heads_release_mut_borrows(src: &str) {
+    let mut rest = src;
+    while let Some(at) = rest.find("match ") {
+        let after = &rest[at + "match ".len()..];
+        let end = after
+            .find('{')
+            .expect("keyboard match expressions end with a block");
+        let head = &after[..end];
+        assert!(
+            !head.contains("borrow_mut()"),
+            "a match must not keep borrow_mut alive across its arms: {head}"
+        );
+        rest = &after[end + 1..];
+    }
+}
+
 #[test]
 fn project_instructions_keep_the_platform_decision() {
     let guide = include_str!("../../../AGENTS.md");
@@ -86,6 +102,35 @@ fn keyboard_stays_free_of_asr_and_requests_open_access_for_local_ipc() {
     assert!(package.contains("crates/chimein-rime/data/pinyin_simp.dict.yaml"));
     let keyboard_src = include_str!("../src/keyboard.rs");
     assert!(keyboard_src.contains("needsInputModeSwitchKey"));
+    // A non-optional msg_send would still satisfy a bare selector check and abort on nil.
+    assert!(
+        keyboard_src.contains(
+            "let identifier: Option<Retained<NSUUID>> = unsafe { msg_send![&*p, documentIdentifier] };"
+        ) && keyboard_src.contains("let identifier = identifier?;"),
+        "documentIdentifier must be read as an optional value and treated as absent when nil"
+    );
+    assert!(
+        !keyboard_src.contains("p.documentIdentifier()"),
+        "a non-null documentIdentifier read aborts when UIKit returns nil"
+    );
+    assert!(
+        !keyboard_src.contains("let identifier: Retained<NSUUID>"),
+        "a non-optional documentIdentifier binding aborts when UIKit returns nil"
+    );
+    // Bind the result first so the RefMut temporary ends before a match arm borrows again.
+    assert!(
+        keyboard_src
+            .contains("let cleanup = self.ivars().marked.borrow_mut().on_selection_changed();")
+            && keyboard_src
+                .contains("let cleanup = self.ivars().marked.borrow_mut().on_focus_lost();"),
+        "release marked.borrow_mut before matching cleanup"
+    );
+    assert!(
+        keyboard_src
+            .contains("let layout_action = self.ivars().layout.borrow_mut().apply_control(label);"),
+        "release layout.borrow_mut before matching layout_action"
+    );
+    assert_match_heads_release_mut_borrows(keyboard_src);
     assert!(keyboard_src.contains("setMarkedText_selectedRange"));
     assert!(keyboard_src.contains("chimeSpaceDown:withEvent:"));
     assert!(keyboard_src.contains("warm::voice_session_url(request_id)"));
