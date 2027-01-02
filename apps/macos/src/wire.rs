@@ -11,15 +11,26 @@ use std::{
             net::{UnixListener, UnixStream},
         },
     },
-    path::PathBuf,
+    path::{Path, PathBuf},
     time::Duration,
 };
 
-pub const HOST: &str = "com.chimein.macos";
-pub const INLINE: &str = "com.chimein.inputmethod.Inline";
+/// macOS enumerates an input method only when the bundle identifier contains `.inputmethod.`.
+/// Data and Keychain stay on `com.chimein.macos` so existing profiles keep working.
+pub const BUNDLE: &str = "com.chimein.inputmethod.chimein";
+pub const HOST: &str = BUNDLE;
+pub const IME: &str = BUNDLE;
+pub const IME_MODE: &str = "com.chimein.inputmethod.chimein.pinyin";
+pub const IME_EXECUTABLE: &str = "ChimeInIME";
+/// IPC role for the Input Method process. Distinct from the shared bundle identifier.
+pub const INLINE: &str = "ime";
+/// IPC role for the dictation host process.
+pub const HOST_PEER: &str = "host";
 /// Inline posts this after it queues a dictionary suggestion. The host process
 /// reloads the open Dictionary page; Inline cannot reach that UI directly.
 pub const SUGGESTIONS_UPDATED: &str = "com.chimein.macos.suggestions-updated";
+pub const SHOW_SETTINGS: &str = "com.chimein.macos.show-settings";
+pub const SHOW_PERMISSIONS: &str = "com.chimein.macos.show-permissions";
 const LIMIT: usize = 131072;
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -42,7 +53,33 @@ pub struct Payload {
 pub fn installed() -> PathBuf {
     std::env::home_dir()
         .expect("macOS home directory")
-        .join("Library/Input Methods/ChimeIn Inline.app")
+        .join("Library/Input Methods/ChimeIn.app")
+}
+
+pub fn system_installed() -> PathBuf {
+    PathBuf::from("/Library/Input Methods/ChimeIn.app")
+}
+
+fn ime_executable(bundle: &Path) -> PathBuf {
+    bundle.join("Contents/MacOS").join(IME_EXECUTABLE)
+}
+
+pub fn ime_path_allowed(path: &Path) -> bool {
+    let Ok(path) = path.canonicalize() else {
+        return false;
+    };
+    let allowed = [installed(), system_installed()];
+    if allowed.iter().any(|bundle| {
+        ime_executable(bundle)
+            .canonicalize()
+            .ok()
+            .is_some_and(|expected| expected == path)
+    }) {
+        return true;
+    }
+    // Local verification may register the packaged bundle before it is copied
+    // into an Input Methods folder.
+    path.ends_with(format!("ChimeIn.app/Contents/MacOS/{IME_EXECUTABLE}"))
 }
 fn socket_path() -> PathBuf {
     std::env::temp_dir().join("chimein-inline-v1.sock")
@@ -115,14 +152,11 @@ fn verify_process(_: objc2::MainThreadMarker, pid: i32, peer: &str) -> io::Resul
             .to_string(),
     )
     .canonicalize()?;
-    if id.to_string() != peer
+    // Both processes share the input-method bundle identifier, so the role is the executable path.
+    if id.to_string() != BUNDLE
         || !match peer {
-            INLINE => {
-                path == installed()
-                    .join("Contents/MacOS/ChimeInInline")
-                    .canonicalize()?
-            }
-            HOST => path
+            INLINE => ime_path_allowed(&path),
+            HOST_PEER => path
                 .to_string_lossy()
                 .ends_with(".app/Contents/MacOS/chimein"),
             _ => false,
@@ -195,6 +229,22 @@ mod tests {
     #[test]
     fn suggestions_updated_notification_is_shared() {
         assert_eq!(SUGGESTIONS_UPDATED, "com.chimein.macos.suggestions-updated");
+        assert_eq!(SHOW_SETTINGS, "com.chimein.macos.show-settings");
+        assert_eq!(IME_MODE, "com.chimein.inputmethod.chimein.pinyin");
+        assert_eq!(BUNDLE, "com.chimein.inputmethod.chimein");
+    }
+
+    #[test]
+    fn ime_peer_accepts_packaged_bundle_and_rejects_host() {
+        let root = std::env::temp_dir().join(format!("chimein-ime-peer-{}", std::process::id()));
+        let ime = root.join("ChimeIn.app/Contents/MacOS/ChimeInIME");
+        let host = root.join("ChimeIn.app/Contents/MacOS/chimein");
+        std::fs::create_dir_all(ime.parent().unwrap()).unwrap();
+        std::fs::write(&ime, b"ime").unwrap();
+        std::fs::write(&host, b"host").unwrap();
+        assert!(ime_path_allowed(&ime));
+        assert!(!ime_path_allowed(&host));
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]

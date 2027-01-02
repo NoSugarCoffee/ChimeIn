@@ -208,6 +208,15 @@ pub fn setup(icon: PathBuf, strings: crate::Strings, choice: Option<crate::Local
             Distributed::new(m, chimein_macos::wire::SUGGESTIONS_UPDATED, |_| {
                 send(Message::EditLearningUpdated)
             }),
+            Distributed::new(m, chimein_macos::wire::SHOW_SETTINGS, |m| {
+                NSApplication::sharedApplication(m).activate();
+                send(Message::ShowMainWindow)
+            }),
+            Distributed::new(m, chimein_macos::wire::SHOW_PERMISSIONS, |m| {
+                NSApplication::sharedApplication(m).activate();
+                send(Message::SelectTab(crate::NavTab::Privacy));
+                send(Message::ShowMainWindow)
+            }),
             Distributed::new(m, "com.apple.screenIsLocked", |_| emit(Key::Purge)),
             Distributed::new(m, "AppleInterfaceThemeChangedNotification", |_| {
                 on_main(refresh)

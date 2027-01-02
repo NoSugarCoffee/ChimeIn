@@ -18,7 +18,7 @@ Personal dictionary lets a user add preferred spellings (names, product terms, a
 - `dict-edit-learn-review` shows `Suggested from edits` only when pending pairs exist, and hides that group when the queue is empty.
 - `dict-edit-learn-accept` adds a suggested pair to `dictionary.json` and removes it from `edit_suggestions.json`.
 - `dict-edit-learn-dismiss` dismisses one pair or clears the queue and suppresses those pairs while they remain in the retained dismissal history of 200 pairs.
-- `dict-typing-habit-threshold` counts a non-default ChimeIn Inline commit only while `Learn from post-dictation edits` is on, and shows the pair under `Suggested from edits` only after the third local count of that spelling and page-0 candidate. An already open Dictionary page shows that pair without leaving the tab.
+- `dict-typing-habit-threshold` counts a non-default ChimeIn commit only while `Learn from post-dictation edits` is on, and shows the pair under `Suggested from edits` only after the third local count of that spelling and page-0 candidate. An already open Dictionary page shows that pair without leaving the tab.
 - `dict-voice-alias-pinyin` keeps a voice alias from replacing the normal pinyin candidate for that alias.
 
 ## How to get to it (user POV)
@@ -30,7 +30,7 @@ Personal dictionary lets a user add preferred spellings (names, product terms, a
 - Choose `Import…`, select UTF-8 text or TSV, review each page and choose `Cancel` or `Import new terms`.
 - At the bottom of the Dictionary page, read **Pinyin Typing Dictionary**, choose `Import Rime dictionary…` to pick a local `.dict.yaml` or `.schema.yaml` file or directory, or choose `Restore default` after a custom import.
 - Toggle `AXCheckBox (Learn from post-dictation edits)`. When suggestions exist, choose `Add`, `Dismiss`, or `Clear suggestions`.
-- Open Dictionary, then commit a non-default ChimeIn Inline candidate three times outside a password field while `Learn from post-dictation edits` is on. The first commit leaves the suggestion list unchanged. The open Dictionary page shows the queued pair after the third commit, and choosing `Add` stores it.
+- Open Dictionary, then commit a non-default ChimeIn candidate three times outside a password field while `Learn from post-dictation edits` is on. The first commit leaves the suggestion list unchanged. The open Dictionary page shows the queued pair after the third commit, and choosing `Add` stores it.
 
 ## Driving it with verify-chimein & cua-driver
 

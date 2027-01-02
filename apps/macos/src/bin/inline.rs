@@ -31,11 +31,13 @@ use objc2_app_kit::{
     NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua,
     NSApplication, NSBackingStoreType, NSBezierPath, NSColor, NSEvent, NSEventMask,
     NSEventModifierFlags, NSEventType, NSFont, NSFontAttributeName, NSFontWeightMedium,
-    NSFontWeightRegular, NSForegroundColorAttributeName, NSPanel, NSScreen, NSStringDrawing,
-    NSView, NSWindowCollectionBehavior, NSWindowStyleMask, NSWorkspace,
+    NSFontWeightRegular, NSForegroundColorAttributeName, NSMenu, NSMenuItem, NSPanel,
+    NSRunningApplication, NSScreen, NSStringDrawing, NSView, NSWindowCollectionBehavior,
+    NSWindowStyleMask, NSWorkspace,
 };
 use objc2_foundation::{
-    NSArray, NSBundle, NSDictionary, NSNotFound, NSPoint, NSRange, NSRect, NSSize, NSString,
+    NSArray, NSBundle, NSDictionary, NSLocale, NSNotFound, NSPoint, NSRange, NSRect, NSSize,
+    NSString,
 };
 use objc2_input_method_kit::{IMKInputController, IMKServer};
 use std::{
@@ -904,6 +906,36 @@ define_class!(
             }))
         }
 
+        #[unsafe(method_id(menu))]
+        fn menu(&self) -> Option<Retained<NSMenu>> {
+            MainThreadMarker::new().map(|mtm| ime_menu(mtm, self))
+        }
+
+        #[unsafe(method(showPreferences:))]
+        fn show_preferences(&self, _sender: Option<&AnyObject>) {
+            boundary((), || open_host(HostRequest::Settings));
+        }
+
+        #[unsafe(method(checkDictationPermissions:))]
+        fn check_permissions(&self, _sender: Option<&AnyObject>) {
+            boundary((), || open_host(HostRequest::Permissions));
+        }
+
+        #[unsafe(method(toggleLanguage:))]
+        fn toggle_language(&self, _sender: Option<&AnyObject>) {
+            boundary((), || {
+                let actions = SESSION.with_borrow_mut(|slot| {
+                    slot.as_mut()
+                        .map(InlineSession::toggle_mode)
+                        .unwrap_or_default()
+                });
+                if let Some(mtm) = MainThreadMarker::new() {
+                    let client: Option<Retained<AnyObject>> = unsafe { msg_send![self, client] };
+                    let _ = apply_actions(mtm, client.as_deref(), actions);
+                }
+            });
+        }
+
         #[unsafe(method(inputText:client:))]
         fn input_text(&self, string: Option<&NSString>, client: Option<&AnyObject>) -> Bool {
             Bool::new(boundary(false, || {
@@ -1125,8 +1157,176 @@ fn verify_typing_and_panel(mtm: MainThreadMarker, bundle: &NSBundle) -> anyhow::
     Ok(())
 }
 
+fn ui_zh() -> bool {
+    NSLocale::preferredLanguages()
+        .firstObject()
+        .is_some_and(|lang| lang.to_string().starts_with("zh"))
+}
+
+fn ime_menu_titles(zh: bool, english: bool) -> [&'static str; 3] {
+    [
+        if zh {
+            "茶米输入法设置…"
+        } else {
+            "ChimeIn Settings…"
+        },
+        if zh {
+            "检查语音听写权限…"
+        } else {
+            "Check Dictation Permissions…"
+        },
+        if english {
+            if zh {
+                "切换到中文"
+            } else {
+                "Switch to Chinese"
+            }
+        } else if zh {
+            "切换到英文"
+        } else {
+            "Switch to English"
+        },
+    ]
+}
+
+fn ime_menu(mtm: MainThreadMarker, controller: &Controller) -> Retained<NSMenu> {
+    let zh = ui_zh();
+    let menu = NSMenu::new(mtm);
+    let english = SESSION.with_borrow(|slot| {
+        slot.as_ref()
+            .is_some_and(|session| session.mode() == chimein_core::typing::TypingMode::English)
+    });
+    let titles = ime_menu_titles(zh, english);
+    let actions = [
+        sel!(showPreferences:),
+        sel!(checkDictationPermissions:),
+        sel!(toggleLanguage:),
+    ];
+    let items = titles.into_iter().zip(actions);
+    for (title, action) in items {
+        let item = unsafe {
+            NSMenuItem::initWithTitle_action_keyEquivalent(
+                NSMenuItem::alloc(mtm),
+                &NSString::from_str(title),
+                Some(action),
+                &NSString::from_str(""),
+            )
+        };
+        unsafe { item.setTarget(Some(controller)) };
+        menu.addItem(&item);
+    }
+    menu
+}
+
+enum HostRequest {
+    Background,
+    Settings,
+    Permissions,
+}
+
+fn host_running() -> bool {
+    NSRunningApplication::runningApplicationsWithBundleIdentifier(&NSString::from_str(wire::HOST))
+        .iter()
+        .any(|app| {
+            app.executableURL()
+                .and_then(|url| url.path())
+                .is_some_and(|path| path.to_string().ends_with("/Contents/MacOS/chimein"))
+        })
+}
+
+fn open_host(request: HostRequest) {
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
+    let Some(host) = exe.parent().map(|dir| dir.join("chimein")) else {
+        return;
+    };
+    if !host.is_file() {
+        return;
+    }
+    let flag = match request {
+        HostRequest::Background => "--ime-service",
+        HostRequest::Settings => "--show-settings",
+        HostRequest::Permissions => "--show-permissions",
+    };
+    if host_running() {
+        if !matches!(request, HostRequest::Background) {
+            let name = NSString::from_str(match request {
+                HostRequest::Permissions => wire::SHOW_PERMISSIONS,
+                _ => wire::SHOW_SETTINGS,
+            });
+            unsafe {
+                objc2_foundation::NSDistributedNotificationCenter::defaultCenter()
+                    .postNotificationName_object(&name, None);
+            }
+        }
+        return;
+    }
+    let mut command = std::process::Command::new(&host);
+    command.arg(flag);
+    if let Ok(dir) = std::env::var("CHIMEIN_DATA_DIR") {
+        command.env("CHIMEIN_DATA_DIR", dir);
+    }
+    let _ = command.spawn();
+}
+
+fn input_method_bundle_path() -> anyhow::Result<std::path::PathBuf> {
+    let exe = std::env::current_exe()?;
+    let macos = exe
+        .parent()
+        .ok_or_else(|| anyhow::anyhow!("Input method executable has no parent directory"))?;
+    let contents = macos
+        .parent()
+        .ok_or_else(|| anyhow::anyhow!("Input method executable is outside Contents/MacOS"))?;
+    let bundle = contents
+        .parent()
+        .ok_or_else(|| anyhow::anyhow!("Input method bundle path is incomplete"))?;
+    anyhow::ensure!(
+        macos.file_name().and_then(|name| name.to_str()) == Some("MacOS")
+            && contents.file_name().and_then(|name| name.to_str()) == Some("Contents")
+            && bundle.extension().and_then(|ext| ext.to_str()) == Some("app"),
+        "Input method executable must live in ChimeIn.app/Contents/MacOS"
+    );
+    Ok(bundle.to_path_buf())
+}
+
+fn refresh_launch_services(bundle: &std::path::Path) {
+    let lsregister =
+        "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";
+    if std::path::Path::new(lsregister).is_file() {
+        let _ = std::process::Command::new(lsregister)
+            .arg("-f")
+            .arg(bundle)
+            .status();
+    }
+}
+
+fn register_input_source() -> anyhow::Result<()> {
+    // A bare Contents/MacOS launch makes NSBundle.mainBundle point at the
+    // executable directory, which TISRegisterInputSource ignores.
+    let path = input_method_bundle_path()?;
+    refresh_launch_services(&path);
+    let url = objc2_core_foundation::CFURL::from_directory_path(&path)
+        .ok_or_else(|| anyhow::anyhow!("Invalid input method path"))?;
+    let status = unsafe { TISRegisterInputSource(&url) };
+    anyhow::ensure!(
+        status == 0,
+        "TISRegisterInputSource failed with status {status}"
+    );
+    println!("{status}");
+    Ok(())
+}
+
+#[link(name = "Carbon", kind = "framework")]
+unsafe extern "C" {
+    fn TISRegisterInputSource(url: &objc2_core_foundation::CFURL) -> i32;
+}
+
 fn main() -> anyhow::Result<()> {
     let mtm = MainThreadMarker::new().unwrap();
+    if std::env::args().any(|a| a == "--register-input-source") {
+        return register_input_source();
+    }
     let app = NSApplication::sharedApplication(mtm);
     let _ = Controller::class();
     let _ = CandidatePanel::class();
@@ -1136,19 +1336,23 @@ fn main() -> anyhow::Result<()> {
         .objectForInfoDictionaryKey(&NSString::from_str("InputMethodConnectionName"))
         .and_then(|v| v.downcast::<NSString>().ok())
         .ok_or_else(|| anyhow::anyhow!("Missing IMK connection name"))?;
+    let bundle_id = bundle
+        .bundleIdentifier()
+        .unwrap_or_else(|| NSString::from_str(wire::IME));
     let _server = unsafe {
-        IMKServer::initWithName_bundleIdentifier(
-            IMKServer::alloc(),
-            Some(&name),
-            Some(&NSString::from_str(wire::INLINE)),
-        )
+        IMKServer::initWithName_bundleIdentifier(IMKServer::alloc(), Some(&name), Some(&bundle_id))
     }
     .ok_or_else(|| anyhow::anyhow!("IMK server unavailable"))?;
     if std::env::args().any(|a| a == "--verify-server") {
         verify_typing_and_panel(mtm, &bundle)?;
-        println!("ChimeInInline IMKServer initialized; ChimeInInputController loaded");
+        anyhow::ensure!(
+            ime_menu_titles(ui_zh(), false).len() == 3,
+            "input method menu is incomplete"
+        );
+        println!("ChimeIn IMKServer initialized; ChimeInInputController loaded");
         return Ok(());
     }
+    open_host(HostRequest::Background);
 
     match init_typing_session(&bundle) {
         Ok((session, shared_dir)) => {
@@ -1165,7 +1369,7 @@ fn main() -> anyhow::Result<()> {
         for mut stream in listener.incoming().flatten() {
             boundary((), || {
                 autoreleasepool(|_| {
-                    if wire::authenticate(&stream, wire::HOST).is_err() {
+                    if wire::authenticate(&stream, wire::HOST_PEER).is_err() {
                         return;
                     }
                     let Ok(p) = wire::receive(&mut stream) else {
@@ -1223,6 +1427,18 @@ mod tests {
             });
         }
         last
+    }
+
+    #[test]
+    fn register_path_requires_app_bundle_layout() {
+        let err = input_method_bundle_path().unwrap_err().to_string();
+        assert!(
+            err.contains("ChimeIn.app/Contents/MacOS")
+                || err.contains("Contents/MacOS")
+                || err.contains("bundle path is incomplete")
+                || err.contains("no parent directory"),
+            "{err}"
+        );
     }
 
     #[test]

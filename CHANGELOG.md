@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- feat(macos): ship ChimeIn as the native Input Method bundle and pkg installer. The input-method bundle identifier is `com.chimein.inputmethod.chimein` so macOS lists it; settings, dictionaries, models, and Keychain items stay under `com.chimein.macos`.
+
 ## 0.17.0
 
 - feat(macos): enable Qwen3-ASR Live Preview by default and steady preview punctuation

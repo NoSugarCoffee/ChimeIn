@@ -77,6 +77,8 @@ jobs:
           bash -n scripts/prepare-librime.sh
           bash -n scripts/prepare-macos.sh
           bash -n apps/macos/package.sh
+          bash -n apps/macos/package-pkg.sh
+          bash -n apps/macos/pkg-scripts/postinstall
           bash -n apps/ios/package.sh
           bash -n apps/ios/prepare-librime-ios.sh
           bash -n apps/macos/test-native.sh
@@ -122,18 +124,18 @@ jobs:
       - name: Verify IMK server initialization
         working-directory: apps/macos
         run: |
-          IME="$RUNNER_TEMP/ChimeIn Inline.app/Contents"
-          rm -rf "$RUNNER_TEMP/ChimeIn Inline.app"
+          IME="$RUNNER_TEMP/ChimeIn.app/Contents"
+          rm -rf "$RUNNER_TEMP/ChimeIn.app"
           mkdir -p "$IME/MacOS" "$IME/Frameworks" "$IME/Resources/rime"
-          cp InlineInfo.plist "$IME/Info.plist"
+          cp Info.plist "$IME/Info.plist"
           cp ../../vendor/librime/lib/librime.1.19.2.dylib "$IME/Frameworks/"
           chmod 755 "$IME/Frameworks/librime.1.19.2.dylib"
           install_name_tool -id "@loader_path/librime.1.19.2.dylib" "$IME/Frameworks/librime.1.19.2.dylib"
           cp ../../crates/chimein-rime/data/{default.yaml,chimein_pinyin.schema.yaml,pinyin_simp.dict.yaml} "$IME/Resources/rime/"
-          cp target/release/ChimeInInline "$IME/MacOS/"
-          install_name_tool -change "@rpath/librime.1.dylib" "@loader_path/../Frameworks/librime.1.19.2.dylib" "$IME/MacOS/ChimeInInline"
-          otool -L "$IME/MacOS/ChimeInInline" | grep -F "@loader_path/../Frameworks/librime.1.19.2.dylib"
-          CHIMEIN_DATA_DIR="$RUNNER_TEMP/inline-verify-data" "$IME/MacOS/ChimeInInline" --verify-server
+          cp target/release/ChimeInIME "$IME/MacOS/"
+          install_name_tool -change "@rpath/librime.1.dylib" "@loader_path/../Frameworks/librime.1.19.2.dylib" "$IME/MacOS/ChimeInIME"
+          otool -L "$IME/MacOS/ChimeInIME" | grep -F "@loader_path/../Frameworks/librime.1.19.2.dylib"
+          CHIMEIN_DATA_DIR="$RUNNER_TEMP/inline-verify-data" "$IME/MacOS/ChimeInIME" --verify-server
 
   macos-rust:
     name: macOS App (Rust + NSH + Metal ASR)

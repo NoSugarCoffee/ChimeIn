@@ -170,50 +170,48 @@ pub fn dictionary(zh: bool) {
     })
 }
 
-fn install_inline() -> anyhow::Result<i32> {
-    let path = wire::installed();
-    let source = NSBundle::mainBundle()
-        .resourcePath()
-        .ok_or_else(|| anyhow::anyhow!("Missing resources"))?;
-    let source = PathBuf::from(source.to_string()).join("ChimeIn Inline.app");
+fn register_input_method() -> anyhow::Result<i32> {
+    let bundle = NSBundle::mainBundle().bundlePath().to_string();
+    let path = if PathBuf::from(&bundle)
+        .join("Contents/MacOS/ChimeInIME")
+        .is_file()
+    {
+        PathBuf::from(bundle)
+    } else if wire::system_installed().is_dir() {
+        wire::system_installed()
+    } else {
+        wire::installed()
+    };
     anyhow::ensure!(
-        source.is_dir(),
-        "ChimeIn Inline.app not found inside app bundle"
+        path.join("Contents/MacOS/ChimeInIME").is_file(),
+        "ChimeIn.app is not installed in Library/Input Methods"
     );
-    let parent = path.parent().unwrap();
-    std::fs::create_dir_all(parent)?;
-    let staging = parent.join(format!(".ChimeIn-{}", NSUUID::UUID().UUIDString()));
-    let fm = NSFileManager::defaultManager();
-    fm.copyItemAtPath_toPath_error(
-        &ns(&source.to_string_lossy()),
-        &ns(&staging.to_string_lossy()),
-    )
-    .map_err(|e| anyhow::anyhow!("{e}"))?;
-    let backup = staging.with_extension("backup");
-    if path.exists() {
-        std::fs::rename(&path, &backup)?
+    let lsregister =
+        "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";
+    if std::path::Path::new(lsregister).is_file() {
+        let _ = std::process::Command::new(lsregister)
+            .arg("-f")
+            .arg(&path)
+            .status();
     }
-    if let Err(e) = std::fs::rename(staging, &path) {
-        if backup.exists() {
-            std::fs::rename(backup, &path)?
-        }
-        return Err(e.into());
-    }
-    if backup.exists() {
-        std::fs::remove_dir_all(backup)?
-    }
-    let url = CFURL::from_directory_path(path)
+    let url = CFURL::from_directory_path(&path)
         .ok_or_else(|| anyhow::anyhow!("Invalid input method path"))?;
-    Ok(ax::register(&url))
+    let status = ax::register(&url);
+    if status == 0 {
+        let _ = std::process::Command::new("/usr/bin/killall")
+            .arg("imklaunchagent")
+            .status();
+    }
+    Ok(status)
 }
 pub fn cross_app(zh: bool) {
     on_main(move |m| {
         let p = |cn, en| pick(zh, cn, en);
         let trusted = ax::trusted();
         let body = if zh {
-            format!("先在「语音输入」设置快捷键，并允许麦克风和辅助功能。将光标放入聊天或文档输入框后使用快捷键。\n\n在桌面等没有输入框的地方，听写结果会复制到剪贴板。若焦点切换，剪贴板不变，可在 5 分钟内从菜单栏复制草稿。\n\n如需在支持的应用里体验框内实时预览，可安装并选用可选输入源「ChimeIn Inline」。\n\n当前辅助功能权限：{}",if trusted{"已开启"}else{"未开启"})
+            format!("先在「语音输入」设置快捷键，并允许麦克风和辅助功能。将光标放入聊天或文档输入框后使用快捷键。\n\n在桌面等没有输入框的地方，听写结果会复制到剪贴板。若焦点切换，剪贴板不变，可在 5 分钟内从菜单栏复制草稿。\n\n要打拼音并在光标处看到实时预览，请在「系统设置 → 键盘 → 输入法」中添加「茶米输入法」。\n\n当前辅助功能权限：{}",if trusted{"已开启"}else{"未开启"})
         } else {
-            format!("Set a shortcut in Voice Input and allow Microphone and Accessibility access. Use the shortcut at the cursor in a chat or document.\n\nWith no text field, dictation copies to the clipboard. If focus moves, the clipboard stays intact and you can copy the draft from the menu bar for 5 minutes.\n\nFor optional inline caret previews in compatible apps, install and select the optional input source \"ChimeIn Inline\".\n\nCurrent Accessibility status: {}",if trusted{"Granted"}else{"Not Granted"})
+            format!("Set a shortcut in Voice Input and allow Microphone and Accessibility access. Use the shortcut at the cursor in a chat or document.\n\nWith no text field, dictation copies to the clipboard. If focus moves, the clipboard stays intact and you can copy the draft from the menu bar for 5 minutes.\n\nTo type Pinyin and see live preview at the caret, add ChimeIn in System Settings → Keyboard → Input Sources.\n\nCurrent Accessibility status: {}",if trusted{"Granted"}else{"Not Granted"})
         };
         let a = alert(
             m,
@@ -222,7 +220,7 @@ pub fn cross_app(zh: bool) {
             &[
                 p("完成", "Done"),
                 p("打开辅助功能", "Open Accessibility"),
-                p("安装 ChimeIn Inline", "Install ChimeIn Inline"),
+                p("添加茶米输入法", "Add ChimeIn"),
                 p("取消", "Cancel"),
             ],
         );
@@ -233,16 +231,16 @@ pub fn cross_app(zh: bool) {
         if response != NSAlertThirdButtonReturn {
             return;
         }
-        match install_inline() {
+        match register_input_method() {
             Ok(status) => {
                 let message = if zh {
-                    format!("请在「系统设置 → 键盘 → 输入法 → 编辑 → ＋」中添加 ChimeIn Inline（状态码：{status}）。")
+                    format!("请在「系统设置 → 键盘 → 输入法」中添加「茶米输入法」（状态码：{status}）。")
                 } else {
-                    format!("Add ChimeIn Inline in System Settings → Keyboard → Input Sources → Edit → + (status: {status}).")
+                    format!("Add ChimeIn in System Settings → Keyboard → Input Sources (status: {status}).")
                 };
                 let info = alert(
                     m,
-                    p("ChimeIn Inline 已安装", "ChimeIn Inline Installed"),
+                    p("已登记茶米输入法", "ChimeIn Input Source Registered"),
                     &message,
                     &[
                         p("打开键盘设置", "Open Keyboard Settings"),
