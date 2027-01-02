@@ -47,8 +47,8 @@ U045,dictation-recovery-slot,M111,Dual,Click recent slot Dismiss,Failure and ori
 U046,dictation-recovery-slot,M117,Changed,Click Copy Original then paste in scratch,"Exact original with Lisa, no replacement term"
 U047,dictation-recovery-slot,M83,Fault,With Changed fixture force pasteboard write failure then click Copy Original,"Failure shown without false Copied, original remains retrievable"
 U048,dictation-recovery-slot,M111,Dual,"Create a long changed success alongside draft, scroll recovery panel top to bottom","All three texts and corresponding actions reachable, correct slot labels"
-U049,dictation-bindings,M93,Ready,Activate Hold to speak before and after setting it,"The same keycap shows Press keys… without a new window, Esc restores its previous label"
-U050,dictation-bindings,M93,Ready,Activate Toggle dictation before and after setting it,"Only the toggle keycap enters capture, Esc restores its previous label"
+U049,dictation-bindings,M93,Ready,Activate Push to talk before and after setting it,"The same keycap shows Press keys… without a new window, Esc restores its previous label"
+U050,dictation-bindings,M93,Ready,Activate Hands-free dictation before and after setting it,"Only the toggle keycap enters capture, Esc restores its previous label"
 U051,dictation-bindings,M94,Recorder,Select a saved binding and press that key again,Pressed label appears in place and release confirms without audio or HUD
 U052,dictation-bindings,M94,Recorder,"Tab to a shortcut, activate with Space and press Tab again",Focus moves and editing ends with both values unchanged
 U053,dictation-bindings,M94,Recorder,"Record and release left Option, repeat with right Option","Correct side on each label, no microphone activation"
@@ -66,8 +66,8 @@ U064,dictation-bindings,M94,Recorder,Hold Left Shift during inline editing then 
 U065,dictation-bindings,M95,Recorder,"Record F6 and Option+D on keydown and Control+Option by releasing modifiers in either order",One commit per gesture with canonical keycap labels and no audio or HUD
 U066,dictation-bindings,M95,Recorder,Save Hold as Left Shift then relaunch,"Only hold_shortcut changes, restored label and binding"
 U067,dictation-bindings,M96,Recorder,Save Toggle as Option+D then relaunch,"Only hands_free_shortcut changes, Hold still works"
-U068,dictation-bindings,M101,Recorder,With both bound click Clear hold shortcut then relaunch,"Null hold_shortcut, Toggle intact and Hold shows setup"
-U069,dictation-bindings,M101,Recorder,With both bound click Clear toggle shortcut then relaunch,"Null hands_free_shortcut, Hold intact and Toggle shows setup"
+U068,dictation-bindings,M101,Recorder,With both bound click Clear push-to-talk shortcut then relaunch,"Null hold_shortcut, Toggle intact and Hold shows setup"
+U069,dictation-bindings,M101,Recorder,With both bound click Clear hands-free dictation shortcut then relaunch,"Null hands_free_shortcut, Hold intact and Toggle shows setup"
 U070,dictation-bindings,M98,Recorder,Close settings during capture and reopen,No saved change and prior shortcut responds again
 U071,dictation-bindings,M98,Recorder,"Start recording a shortcut, switch to scratch, return",Editing automatically ends with no binding change or inadvertent capture
 U072,dictation-record,M87,Voice,Hold the left modifier for 400 ms then speak,"No listening before 250 ms, then one capture for initial target"
