@@ -222,6 +222,7 @@ pub fn setup(icon: PathBuf, strings: crate::Strings, choice: Option<crate::Local
                 on_main(refresh)
             }),
         ]);
+        chimein_macos::wire::mark_host_ready();
         watch_audio_devices();
     })
 }

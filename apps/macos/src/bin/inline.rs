@@ -1218,23 +1218,43 @@ fn ime_menu(mtm: MainThreadMarker, controller: &Controller) -> Retained<NSMenu> 
     menu
 }
 
+#[derive(Clone, Copy)]
 enum HostRequest {
     Background,
     Settings,
     Permissions,
 }
 
-fn host_running() -> bool {
+struct PendingHostRequest {
+    request: HostRequest,
+    attempts: u8,
+}
+
+thread_local! {
+    static PENDING_HOST_REQUEST: RefCell<Option<PendingHostRequest>> = const { RefCell::new(None) };
+}
+
+fn host_running_pid() -> Option<i32> {
     NSRunningApplication::runningApplicationsWithBundleIdentifier(&NSString::from_str(wire::HOST))
         .iter()
-        .any(|app| {
-            app.executableURL()
-                .and_then(|url| url.path())
-                .is_some_and(|path| path.to_string().ends_with("/Contents/MacOS/chimein"))
+        .find_map(|app| {
+            let path = PathBuf::from(app.executableURL()?.path()?.to_string());
+            wire::host_path_allowed(&path).then(|| app.processIdentifier())
         })
 }
 
-fn open_host(request: HostRequest) {
+fn post_host_notification(request: HostRequest) {
+    let name = NSString::from_str(match request {
+        HostRequest::Permissions => wire::SHOW_PERMISSIONS,
+        HostRequest::Settings | HostRequest::Background => wire::SHOW_SETTINGS,
+    });
+    unsafe {
+        objc2_foundation::NSDistributedNotificationCenter::defaultCenter()
+            .postNotificationName_object(&name, None);
+    }
+}
+
+fn spawn_host(request: HostRequest) {
     let Ok(exe) = std::env::current_exe() else {
         return;
     };
@@ -1249,25 +1269,61 @@ fn open_host(request: HostRequest) {
         HostRequest::Settings => "--show-settings",
         HostRequest::Permissions => "--show-permissions",
     };
-    if host_running() {
-        if !matches!(request, HostRequest::Background) {
-            let name = NSString::from_str(match request {
-                HostRequest::Permissions => wire::SHOW_PERMISSIONS,
-                _ => wire::SHOW_SETTINGS,
-            });
-            unsafe {
-                objc2_foundation::NSDistributedNotificationCenter::defaultCenter()
-                    .postNotificationName_object(&name, None);
-            }
-        }
-        return;
-    }
     let mut command = std::process::Command::new(&host);
     command.arg(flag);
     if let Ok(dir) = std::env::var("CHIMEIN_DATA_DIR") {
         command.env("CHIMEIN_DATA_DIR", dir);
     }
     let _ = command.spawn();
+}
+
+fn flush_pending_host_request(_: MainThreadMarker) {
+    let Some(mut pending) = PENDING_HOST_REQUEST.take() else {
+        return;
+    };
+    match host_running_pid() {
+        Some(pid) if wire::is_host_ready(pid) => {
+            post_host_notification(pending.request);
+        }
+        Some(_) if pending.attempts < 40 => {
+            pending.attempts += 1;
+            PENDING_HOST_REQUEST.set(Some(pending));
+            later(Duration::from_millis(150), flush_pending_host_request);
+        }
+        Some(_) => {
+            // Best-effort final delivery after waiting ~6s for cold startup.
+            post_host_notification(pending.request);
+        }
+        None => {
+            spawn_host(pending.request);
+        }
+    }
+}
+
+fn open_host(request: HostRequest) {
+    if let Some(pid) = host_running_pid() {
+        if matches!(request, HostRequest::Background) {
+            return;
+        }
+        if wire::is_host_ready(pid) {
+            PENDING_HOST_REQUEST.set(None);
+            post_host_notification(request);
+            return;
+        }
+        // Host is still finishing cold startup before registering distributed observers;
+        // queue the latest UI request and deliver it once the ready marker appears.
+        let already_scheduled = PENDING_HOST_REQUEST.with_borrow(Option::is_some);
+        PENDING_HOST_REQUEST.set(Some(PendingHostRequest {
+            request,
+            attempts: 0,
+        }));
+        if !already_scheduled {
+            later(Duration::from_millis(150), flush_pending_host_request);
+        }
+        return;
+    }
+    PENDING_HOST_REQUEST.set(None);
+    spawn_host(request);
 }
 
 fn input_method_bundle_path() -> anyhow::Result<std::path::PathBuf> {

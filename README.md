@@ -54,12 +54,13 @@ Build from source on **Apple silicon with macOS 14 or later**. You’ll need Xco
 
 The [packaging script](apps/macos/package.sh) also uses Apple’s Tingting voice for the sample and local Silero VAD v6.2 F32 weights. If it can’t find the weights, place the [pinned weights file](https://github.com/cjpais/Handy/blob/cbde284ecdd9c157a9fea81ee7459b4967f9d840/src-tauri/resources/models/silero-vad-v6.2-F32.gguf) at `apps/macos/out/silero.gguf`.
 
-From the repository root, [build the app](apps/macos/README.md#build--package) and open it.
+From the repository root, [build the input method bundle and `.pkg` installer](apps/macos/README.md#build--package):
 
 ```sh
-(cd apps/macos && ./package.sh)
-Install the `.pkg`, or copy `apps/macos/out/ChimeIn.app` to `~/Library/Input Methods/ChimeIn.app` for a local test. Then add **ChimeIn** in System Settings → Keyboard → Input Sources.
+(cd apps/macos && CHIMEIN_BUILD_PKG=1 ./package.sh)
 ```
+
+Install the generated `apps/macos/out/ChimeIn-<version>-<build>.pkg` (or copy `apps/macos/out/ChimeIn.app` to `~/Library/Input Methods/ChimeIn.app` for a local test), then add **ChimeIn** in System Settings → Keyboard → Input Sources.
 
 1. In **Models**, download **Qwen3-ASR 0.6B** if needed and make it active (you can also compare speech models from **Voice Input**). On a clean profile, Live Preview starts on and can be turned off.
 2. In **Voice Input**, choose **Play Sample** to transcribe the sentence above without microphone access or an API key.

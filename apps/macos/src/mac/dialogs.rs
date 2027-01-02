@@ -177,7 +177,10 @@ fn register_input_method() -> anyhow::Result<i32> {
         .is_file()
     {
         PathBuf::from(bundle)
-    } else if wire::system_installed().is_dir() {
+    } else if wire::system_installed()
+        .join("Contents/MacOS/ChimeInIME")
+        .is_file()
+    {
         wire::system_installed()
     } else {
         wire::installed()
@@ -197,11 +200,13 @@ fn register_input_method() -> anyhow::Result<i32> {
     let url = CFURL::from_directory_path(&path)
         .ok_or_else(|| anyhow::anyhow!("Invalid input method path"))?;
     let status = ax::register(&url);
-    if status == 0 {
-        let _ = std::process::Command::new("/usr/bin/killall")
-            .arg("imklaunchagent")
-            .status();
-    }
+    anyhow::ensure!(
+        status == 0,
+        "TISRegisterInputSource failed with status {status}"
+    );
+    let _ = std::process::Command::new("/usr/bin/killall")
+        .arg("imklaunchagent")
+        .status();
     Ok(status)
 }
 pub fn cross_app(zh: bool) {

@@ -44,7 +44,7 @@
 
 围绕共享 Rust 契约推进的跨端路线 — **macOS**：现已可用 · **iOS**：即将推出（开发中） · **Android**：暂缓。
 
-- **macOS（现已可用）** — 面向 Apple 芯片（macOS 14+）。原生 Rust 应用，含本机 Metal 语音识别、快捷键听写、实时预览、统一的 **茶米输入法** 输入法、模型下载、写作工具和个人词典。目前从源码构建，尚未提供公开签名安装包。详见[更新日志](CHANGELOG.md)与 [macOS 指南](apps/macos/README.md)。
+- **macOS（现已可用）** — 面向 Apple 芯片（macOS 14+）。原生 Rust 应用，含本机 Metal 语音识别、快捷键听写、实时预览、统一的 **茶米输入法**、模型下载、写作工具和个人词典。目前从源码构建，尚未提供公开签名安装包。详见[更新日志](CHANGELOG.md)与 [macOS 指南](apps/macos/README.md)。
 - **iOS（即将推出 · 开发中，iOS 18+）** — 第二阶段开发版，需从源码构建。宿主应用为轻量安装（架构目标约 30 MB），不再内置约 850 MB 的语音权重；首次使用语音时再下载本地模型。键盘扩展是 26 键 librime 拼音/英文键盘。本阶段内存预算目标为 35 MB，真机峰值尚未验收。先打开一次宿主以部署打字词库，再点键盘上的「语音」键，经本机 App Group 完成听写闭环。未安装语音模型时仍可离线打字。详见 [iPhone 指南](apps/ios/README.md)。
 - **Android（暂缓）** — 规划中的系统输入法，尚未开发。
 
@@ -54,12 +54,13 @@
 
 [打包脚本](apps/macos/package.sh)使用系统语音 Tingting（婷婷）生成样音，还需要 Silero VAD v6.2 F32 语音活动检测模型。如果脚本找不到它，请将[指定版本的权重](https://github.com/cjpais/Handy/blob/cbde284ecdd9c157a9fea81ee7459b4967f9d840/src-tauri/resources/models/silero-vad-v6.2-F32.gguf)保存为 `apps/macos/out/silero.gguf`。
 
-在仓库根目录运行以下命令，[构建并打开应用](apps/macos/README.md#build--package)。
+在仓库根目录运行以下命令，[构建输入法包与 `.pkg` 安装器](apps/macos/README.md#build--package)：
 
 ```sh
-(cd apps/macos && ./package.sh)
-安装 `.pkg`，或把 `apps/macos/out/ChimeIn.app` 复制到 `~/Library/Input Methods/ChimeIn.app` 做本地验证。然后在「系统设置 → 键盘 → 输入法」中添加 **茶米输入法**。
+(cd apps/macos && CHIMEIN_BUILD_PKG=1 ./package.sh)
 ```
+
+安装生成的 `apps/macos/out/ChimeIn-<version>-<build>.pkg`（或把 `apps/macos/out/ChimeIn.app` 复制到 `~/Library/Input Methods/ChimeIn.app` 做本地验证），然后在「系统设置 → 键盘 → 输入法」中添加 **茶米输入法**。
 
 1. 打开「模型」，找到千问 Qwen3-ASR 0.6B。若未安装，先点「下载」；确认模型显示「当前使用」，否则点「切换使用」（也可以在「语音输入」页进入模型对比）。全新配置下实时预览默认开启，不需要时可关闭。
 2. 回到「语音输入」，点「播放样音」。这一步无需麦克风权限或 API 密钥，也不会把文字写入其他应用。

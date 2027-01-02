@@ -162,12 +162,11 @@ The main queue sends `Message::Delivery(ticket, Receipt)` to the NSH event loop.
 
 - **Bundle ID:** `com.chimein.inputmethod.chimein` for both processes. macOS enumerates an input source only when the identifier contains `.inputmethod.`. The Input Method executable is `ChimeInIME`; the dictation host executable is `chimein`. Both live in `/Library/Input Methods/ChimeIn.app` (local tests may use `~/Library/Input Methods/ChimeIn.app`).
 - **Input mode ID:** `com.chimein.inputmethod.chimein.pinyin`.
-- **Display names:** UTF-16 `InfoPlist.strings` in `Resources/`, `zh-Hans.lproj`, and `en.lproj`. Simplified Chinese is `茶米输入法`; English is `ChimeIn`. The root strings file is the TIS fallback, matching installed macOS input methods.
+- **Display names:** UTF-16 `InfoPlist.strings` in `Resources/zh-Hans.lproj/InfoPlist.strings` (`茶米输入法`) and `Resources/en.lproj/InfoPlist.strings` (`ChimeIn`). With `CFBundleDevelopmentRegion=en`, locales outside `zh-Hans` automatically fall back to `en.lproj/InfoPlist.strings`; no unlocalized root `Resources/InfoPlist.strings` is bundled because CoreFoundation resolves root strings ahead of `.lproj` localizations.
 - **Socket path:** `<NSTemporaryDirectory()>/chimein-inline-v1.sock`, permissions `0600` (user-only).
 - **Peer authentication (both sides):**
   - Checks `getpeereid(fd) == getuid()` and `LOCAL_PEERPID`.
-  - Both processes present bundle ID `com.chimein.inputmethod.chimein`. The host accepts an IMK peer only when the executable is `ChimeInIME` inside an installed or packaged `ChimeIn.app`. Data stays in `~/Library/Application Support/com.chimein.macos/` and BYOK keys stay in Keychain service `com.chimein.macos.byok`.
-  - The IMK process accepts a host peer only when the bundle ID matches and the executable path ends in `.app/Contents/MacOS/chimein`.
+  - Both processes present bundle ID `com.chimein.inputmethod.chimein`. Each side accepts only the canonical installed peer executable under `/Library/Input Methods/ChimeIn.app` or `~/Library/Input Methods/ChimeIn.app`, or its own exact canonical sibling executable inside the same `.app` bundle during local testing (never an arbitrary suffix-matched path). Data stays in `~/Library/Application Support/com.chimein.macos/` and BYOK keys stay in Keychain service `com.chimein.macos.byok`.
 - **Wire framing:** `uint32_be length` (`<= 131,072` bytes) + UTF-8 JSON `{"op":"begin|update|finish|cancel","session":"<uuid>","target":<pid>,"text":"..."}` → 1-byte `EditResult` reply (`0=unavailable, 1=applied, 2=interrupted, 3=uncertain, 4=guarded`), `650 ms` socket timeout, 70 s stale-lease reaper.
 
 ---

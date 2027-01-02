@@ -110,8 +110,8 @@ To rehearse on GitHub-hosted macOS, run **macOS release checks** manually on `ma
 ## Distribute only with owner approval
 
 1. Record owner approval for the exact tag, build, main SHA, release channel and notes. Verify a fresh checkout against upstream main, tags and GitHub Releases including drafts. Stop on any collision or missing CI evidence. Rehearse that SHA. Complete the [product gates](mac-v1-spec.md#s8) and applicable [acceptance cases](mac-acceptance-register.csv), including real permissions, IMK, clean install, upgrade and rollback. Confirm third-party notices and redistribution rights for every bundled resource.
-2. Use a trusted signing Mac with the approved Developer ID Application identity and a Keychain profile for notarization. Local Apple Development signatures support development and TCC continuity. Neither they nor ad-hoc signatures qualify for distribution. Keep credentials out of source, logs, workflow inputs and artifacts.
-3. Use Bash with `set -euo pipefail` for the signing and notarization commands. In a fresh directory on that Mac, stage a copy of the verified input method bundle from the exact rehearsal ZIP. Sign nested code inside out, then the outer app. Set `IDENTITY` to the approved certificate identifier and `PROFILE` to the Keychain profile name. Run each step only after the previous one succeeds. Then build the installer with `apps/macos/package-pkg.sh` after the signed app is staged as `apps/macos/out/ChimeIn.app`, or an equivalent `pkgbuild` whose payload root is `Library/Input Methods/ChimeIn.app`.
+2. Use a trusted signing Mac with the approved Developer ID Application identity, Developer ID Installer identity, and a Keychain profile for notarization. Local Apple Development signatures support development and TCC continuity. Neither they nor ad-hoc signatures qualify for distribution. Keep credentials out of source, logs, workflow inputs and artifacts.
+3. Use Bash with `set -euo pipefail` for the signing and notarization commands. In a fresh directory on that Mac, stage a copy of the verified input method bundle from the exact rehearsal ZIP. Sign nested code inside out, then the outer app. Set `IDENTITY` to the approved Developer ID Application certificate identifier, `INSTALLER_IDENTITY` to the approved Developer ID Installer certificate identifier, and `PROFILE` to the Keychain profile name. Run each step only after the previous one succeeds.
 
 ```bash
 app=ChimeIn.app
@@ -130,21 +130,42 @@ ditto -c -k --keepParent "$app" submission.zip
 xcrun notarytool submit submission.zip --keychain-profile "$PROFILE" --wait
 ```
 
-5. Staple the ticket, validate Gatekeeper, then create a fresh final ZIP and checksum with the approved notes in the staging directory.
+5. Staple the ticket to the app, validate Gatekeeper, then build the signed `.pkg` from the final stapled app (payload root `Library/Input Methods/ChimeIn.app`), notarize and staple the `.pkg`, verify both artifacts, and write checksums with the approved notes in the staging directory.
 
 ```bash
 xcrun stapler staple "$app"
 xcrun stapler validate "$app"
 codesign --verify --deep --strict "$app"
 spctl --assess --type execute --verbose=4 "$app"
+
+# Build the installer from the notarized and stapled app, signed with Developer ID Installer.
+pkg_stage=$(mktemp -d)
+mkdir -p "$pkg_stage/root/Library/Input Methods" "$pkg_stage/scripts"
+ditto "$app" "$pkg_stage/root/Library/Input Methods/ChimeIn.app"
+cp apps/macos/pkg-scripts/postinstall "$pkg_stage/scripts/postinstall"
+chmod 755 "$pkg_stage/scripts/postinstall"
+VERSION="$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")"
+BUILD="$(plutil -extract CFBundleVersion raw "$app/Contents/Info.plist")"
+pkgbuild --root "$pkg_stage/root" --identifier com.chimein.macos.pkg \
+  --version "$VERSION" --install-location / --scripts "$pkg_stage/scripts" \
+  "$pkg_stage/ChimeIn-component.pkg"
+pkg="ChimeIn-$TAG-macos-arm64.pkg"
+productbuild --sign "$INSTALLER_IDENTITY" --package "$pkg_stage/ChimeIn-component.pkg" "$pkg"
+rm -rf "$pkg_stage"
+xcrun notarytool submit "$pkg" --keychain-profile "$PROFILE" --wait
+xcrun stapler staple "$pkg"
+xcrun stapler validate "$pkg"
+pkgutil --check-signature "$pkg"
+spctl --assess --type install --verbose=4 "$pkg"
+
 archive="ChimeIn-$TAG-macos-arm64.zip"
 ditto -c -k --keepParent "$app" "$archive"
-shasum -a 256 "$archive" ReleaseNotes.md > SHA256SUMS
+shasum -a 256 "$archive" "$pkg" ReleaseNotes.md > SHA256SUMS
 shasum -a 256 -c SHA256SUMS
 ```
 
-6. Extract the final archive in a new location. Recheck signatures, stapling, Gatekeeper and launch on a clean Mac. From the approved source root run `cargo run --locked -p chimein-release -- bundle /absolute/path/to/ChimeIn.app`. Verify ID `com.chimein.inputmethod.chimein`, executable `ChimeInIME`, and the localized names `茶米输入法` and `ChimeIn`. Record the final digest, notarization ID and owner sign-off. Install the approved `.pkg` to `/Library/Input Methods/ChimeIn.app`, then add the input source in System Settings → Keyboard → Input Sources.
-7. Reconfirm the SHA, tag availability and approval immediately before publication. A maintainer creates an annotated tag at that SHA, pushes only that tag without force and verifies the remote peeled commit. Create a draft GitHub Release against that existing tag. Use the reviewed notes, attach only the final ZIP, notes and SHA256SUMS, mark beta/RC as prereleases and keep them off Latest. Verify the draft and attachments before manually publishing. Download and check the published bytes against the recorded digest.
+6. Extract the final archive and inspect the notarized, stapled `.pkg` in a new location. Recheck signatures, stapling, Gatekeeper (`spctl --assess --type execute` on the app and `spctl --assess --type install` on the `.pkg`), and launch on a clean Mac. From the approved source root run `cargo run --locked -p chimein-release -- bundle /absolute/path/to/ChimeIn.app`. Verify ID `com.chimein.inputmethod.chimein`, executable `ChimeInIME`, and the localized names `茶米输入法` and `ChimeIn`. Record the final digests, notarization IDs and owner sign-off. Install the notarized and stapled `.pkg` to `/Library/Input Methods/ChimeIn.app`, then add the input source in System Settings → Keyboard → Input Sources.
+7. Reconfirm the SHA, tag availability and approval immediately before publication. A maintainer creates an annotated tag at that SHA, pushes only that tag without force and verifies the remote peeled commit. Create a draft GitHub Release against that existing tag. Use the reviewed notes, attach only the final `.pkg`, ZIP, notes and SHA256SUMS, mark beta/RC as prereleases and keep them off Latest. Verify the draft and attachments before manually publishing. Download and check the published bytes against the recorded digest.
 
 ## Recovery
 

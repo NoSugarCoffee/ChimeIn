@@ -104,9 +104,9 @@ U102,window-cross-app-and-inline,M112,Ready,Open Cross-App Setup and choose Done
 U103,window-cross-app-and-inline,M112,Ready,Open Cross-App Setup and choose Cancel,"No installation, grant or setting change"
 U104,window-cross-app-and-inline,M112,Guest,Click Open Accessibility in Cross-App Setup,"Correct Accessibility pane opens, no grant made"
 U105,window-cross-app-and-inline,M112,Guest,Click Add ChimeIn on a clean guest,"Input source registered, registration status zero, and System Settings guidance to add 茶米输入法"
-U106,window-cross-app-and-inline,M112,Guest,Repeat installation over previous guest copy,"Replaced bundle matches nested version, launchable, no backup left"
-U107,window-cross-app-and-inline,M112,Guest,Install from guest test bundle missing the nested helper,"Installation Incomplete with reason, prior installation intact"
-U108,window-cross-app-and-inline,M112,Guest,Use a guest debugger to substitute a nonzero register return at install_inline then install,"Record status, fail if success is claimed for rejected registration"
+U106,window-cross-app-and-inline,M112,Guest,Repeat input-source registration over an updated guest ChimeIn.app copy,"Updated ChimeIn.app registers with status zero, remains launchable, and leaves no stray legacy ChimeIn Inline.app copy"
+U107,window-cross-app-and-inline,M112,Guest,Click Add ChimeIn from a guest test bundle missing Contents/MacOS/ChimeInIME,"Installation Incomplete with reason, prior installation intact"
+U108,window-cross-app-and-inline,M112,Guest,Use a guest debugger to substitute a nonzero register return at register_input_method then click Add ChimeIn,"Installation Incomplete reports the nonzero status, fail if success is claimed or Keyboard settings opens for rejected registration"
 U109,window-cross-app-and-inline,M112,Guest,From successful install choose Open Keyboard Settings,Keyboard input source settings opens
 U110,window-cross-app-and-inline,M112,Guest,From successful install choose Later,Dialog closes without opening settings
 U111,window-cross-app-and-inline,M112,Guest,Click OK after missing-helper failure,Dialog closes and Settings remains operable
@@ -303,12 +303,12 @@ R045,dictation-display,M113,Guest,Turn on Reduce Motion in guest then exercise b
 R046,dictation-display,M113,Guest,"Tab through all controls with VoiceOver, activate focused buttons with Space","Visible ordered focus, one announcement per state, no per-frame chatter"
 R047,window-menubar-identity,M114,Ready,Inspect app and status AX items,"ChimeIn title and help, no host placeholder name"
 R048,window-menubar-identity,M89,Guest,Inspect status item against packaged template in both appearances,"Crisp G-M3 B template at 18 pt with an open C and three separate bars (left shortest, middle tallest), no dot or plain C fallback"
-R049,window-cross-app-and-inline,M75,Inline,"Select Inline, enable Live and dictate","Marked range at caret only, waveform without duplicate caption, one commit"
+R049,window-cross-app-and-inline,M75,Inline,"Select ChimeIn input source, enable Live and dictate","Marked range at caret only, waveform without duplicate caption, one commit"
 R050,window-cross-app-and-inline,M75,Inline,Repeat with Live off and Qwen,"No interim words, one final commit"
 R051,window-cross-app-and-inline,M78,Inline,Change active input client during marked text,No final in new client or duplicate caption
 R052,window-cross-app-and-inline,M78,Inline,Press Esc on active marked range,"Own mark cancelled, Esc consumed and neighbors intact"
 R053,window-cross-app-and-inline,M78,Inline,Type X over active composition then repeat committing input source,"Lease invalidated, X handled by editor, no delayed replacement"
-R054,window-cross-app-and-inline,M78,Inline,Disconnect helper mid-composition then repeat with mismatched peer fixture,No duplicate or cross-process delivery and no stale lease accepted
+R054,window-cross-app-and-inline,M78,Inline,Disconnect ChimeInIME mid-composition then repeat with mismatched peer fixture,No duplicate or cross-process delivery and no stale lease accepted
 R055,writing-toggles,M115,Remote,"Inspect Smart Organization Text Engine and inline feature sub-rows with no model, local Ollama, unauthorized cloud and granted cloud fixtures, then revoke","Local rules only, Local model Offline, Cloud BYOK URL and per-feature consent hints match enabled tools"
 R056,writing-toggles,M115,Voice,Disable all writing and clear dictionary then dictate the reference,"Output exactly equals raw transcript, no request"
 R057,writing-local-fallback,M115,Voice,"Enable Smart Organization with no connection and dictate correction, list, names and negation fixtures","Corrected time and numbered tasks, names remain prose, negation retained, no network"

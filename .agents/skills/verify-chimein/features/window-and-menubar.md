@@ -18,7 +18,7 @@ Window lifecycle ensures ChimeIn behaves like a resident macOS menu-bar voice in
 - Click the `ChimeIn` icon in the macOS menu bar and choose `Open ChimeIn Settings…`.
 - Open the ChimeIn status item and choose `语言 / Language` → `简体中文`, `English` or `Follow System` / `跟随系统`.
 - Choose `Practice` during setup or choose `Show Help` under `Dictation Help` after setup. `Cross-App Setup` stays on Voice Input. Navigate via the five tab buttons (`Voice Input`, `Smart Organization`, `Dictionary`, `Models`, `Permissions & Privacy`) or the `Speech model` menu, `Add Text Model →` / `Switch Model →` / `Configure`, and `Open Smart Organization`. Use the `Voice Input` rail button to return.
-- Add `茶米输入法` / `ChimeIn` in System Settings → Keyboard → Input Sources. Run `ChimeIn.app/Contents/MacOS/ChimeInIME --verify-server` from a terminal.
+- Add `茶米输入法` / `ChimeIn` in System Settings → Keyboard → Input Sources. Run `"/Library/Input Methods/ChimeIn.app/Contents/MacOS/ChimeInIME" --verify-server` (or `apps/macos/out/ChimeIn.app/Contents/MacOS/ChimeInIME --verify-server` for a local build) from a terminal.
 
 ## Driving it with verify-chimein & cua-driver
 

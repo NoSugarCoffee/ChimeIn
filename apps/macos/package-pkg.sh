@@ -35,8 +35,10 @@ pkgbuild \
 if [[ -n "${CHIMEIN_INSTALLER_SIGN_IDENTITY+x}" ]]; then
   INSTALLER_SIGN_ID="$CHIMEIN_INSTALLER_SIGN_IDENTITY"
 else
+  # Direct /Library/Input Methods installers must use Developer ID Installer.
+  # Alternate signing identities require an explicit CHIMEIN_INSTALLER_SIGN_IDENTITY override.
   INSTALLER_SIGN_ID="$(security find-identity -v 2>/dev/null \
-    | awk -F'"' '/Developer ID Installer:|3rd Party Mac Developer Installer:/ { print $2; exit }')"
+    | awk -F'"' '/Developer ID Installer:/ { print $2; exit }')"
 fi
 
 OUT="out/ChimeIn-${VERSION}-${BUILD}.pkg"

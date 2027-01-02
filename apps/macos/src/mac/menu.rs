@@ -129,6 +129,7 @@ pub fn update(s: MenuState) {
             "q",
             Rc::new(|m| {
                 emit(Key::Purge);
+                chimein_macos::wire::clear_host_ready();
                 NSApplication::sharedApplication(m).terminate(None)
             }),
         );

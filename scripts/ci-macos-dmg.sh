@@ -126,7 +126,7 @@ Internal testing only. Input method bundle signed ad hoc. Unsigned DMG.
 Not notarized. Gatekeeper may block launch. Use an isolated test Mac.
 Includes pinned Silero VAD v6.2 F32 and a synthetic sample.
 No ASR models included. Download a speech model in the app before dictation.
-Install the product with the signed pkg into /Library/Input Methods/ChimeIn.app.
+This test DMG contains only ChimeIn.app (not a .pkg). To build a .pkg installer for /Library/Input Methods/ChimeIn.app, run apps/macos/package-pkg.sh separately; for isolated testing from this DMG, copy ChimeIn.app to ~/Library/Input Methods/ChimeIn.app.
 Check with shasum -a 256 -c SHA256SUMS, then mount the test image.
 NOTES
 (cd "$dest" && shasum -a 256 "$name.dmg" BUILD.txt > SHA256SUMS && shasum -a 256 -c SHA256SUMS)

@@ -3,6 +3,9 @@
 ## Unreleased
 
 - feat(macos): ship ChimeIn as the native Input Method bundle and pkg installer. The input-method bundle identifier is `com.chimein.inputmethod.chimein` so macOS lists it; settings, dictionaries, models, and Keychain items stay under `com.chimein.macos`.
+
+## 0.17.1
+
 - fix(macos): rename dictation shortcut labels to Push to talk and Hands-free dictation
 
 ## 0.17.0

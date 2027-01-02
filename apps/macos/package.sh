@@ -89,8 +89,10 @@ cp "$RIME_DATA_SRC/default.yaml" \
    "$RIME_DATA_SRC/pinyin_simp.dict.yaml" \
    "$DEST/Resources/rime/"
 # macOS Input Method bundles resolve display names from UTF-16 InfoPlist.strings
-# inside each .lproj directory. Avoid an unlocalized root Resources/InfoPlist.strings,
-# which overrides en.lproj under CoreFoundation/LaunchServices.
+# inside each .lproj directory. With CFBundleDevelopmentRegion=en, locales outside
+# zh-Hans automatically fall back to en.lproj/InfoPlist.strings ("ChimeIn"), while
+# an unlocalized root Resources/InfoPlist.strings would override all .lproj files
+# under CoreFoundation/LaunchServices.
 write_infoplist_strings() {
   local dest="$1"
   local display="$2"
