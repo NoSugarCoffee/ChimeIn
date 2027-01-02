@@ -14,7 +14,9 @@ ADAPTED = {
     "engine_supervisor/supervisor.rs",
     "audio_toolkit/audio/sink.rs",
     "audio_toolkit/audio/sink/tests.rs",
+    "audio_toolkit/vad/mod.rs",
     "audio_toolkit/vad/silero.rs",
+    "audio_toolkit/vad/smoothed.rs",
 }
 
 

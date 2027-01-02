@@ -15,11 +15,31 @@ For iOS builds and extension checks, follow [the iPhone guide](apps/ios/README.m
 
 ## Source of Truth
 
+- **Documentation map:** [docs/README.md](docs/README.md)
 - **Product & boundaries:** [PRODUCT.md](PRODUCT.md), [docs/product-brief.md](docs/product-brief.md), [docs/feature-map.md](docs/feature-map.md)
 - **Design system & brand:** [DESIGN.md](DESIGN.md) (Material 3 Expressive Light & Dark; G-M3 B mark in [assets/brand/](assets/brand/))
 - **Architecture & ADRs:** [docs/architecture.md](docs/architecture.md), [docs/adr/](docs/adr/), [docs/upstream/HANDY_LEDGER.md](docs/upstream/HANDY_LEDGER.md)
+- **Performance & benchmarks:** [docs/performance/README.md](docs/performance/README.md), [docs/performance/mac-startup-latency.md](docs/performance/mac-startup-latency.md)
 - **Active macOS specs & matrix:** [docs/mac-v1-spec.md](docs/mac-v1-spec.md), [docs/mac-v1-tech-spec.md](docs/mac-v1-tech-spec.md), [docs/mac-v1.1-tech-spec.md](docs/mac-v1.1-tech-spec.md), [docs/mac-acceptance-register.csv](docs/mac-acceptance-register.csv)
 - **End-to-end verification skill:** [.agents/skills/verify-chimein/SKILL.md](.agents/skills/verify-chimein/SKILL.md) and its 6-feature map in [.agents/skills/verify-chimein/features/README.md](.agents/skills/verify-chimein/features/README.md)
+
+## Documentation Hygiene (`docs/`)
+
+- **Where documents belong:**
+  - **Current specs** (`PRODUCT.md`, `DESIGN.md`, `docs/architecture.md`, `docs/mac-*-spec.md`, `docs/feature-map.md`): authoritative current behavior and contracts.
+  - **`docs/adr/`**: Architecture Decision Records explaining *why* a design was chosen over alternatives (especially irreversible seams or privacy/UX tradeoffs).
+  - **`docs/performance/`**: Performance budgets, reproducible profiling methodology, bottleneck deep-dives, and before/after benchmark ledgers.
+  - **`docs/investigations/`**: Concise 1-page postmortems for subtle OS/platform traps (`symptom -> root cause -> fix & regression test -> PR`).
+  - **`docs/upstream/`**: Upstream attribution and license ledgers.
+- **When to add or update docs in the same PR:**
+  - Architecture or privacy/UX tradeoff → add/update an ADR in `docs/adr/`.
+  - Performance profiling or optimization → update budgets/ledgers in `docs/performance/`.
+  - Tricky OS/platform crash, TCC quirk, or hardware trap → record a 1-page postmortem in `docs/investigations/`.
+  - User-facing or contract behavior change → update the relevant final-state spec in the same PR.
+- **Anti-rot & public-repo rules:**
+  - Write specs in their **final state** (no conversation history, decision diaries, or changelogs inside specs — user-facing history belongs in `CHANGELOG.md`).
+  - **Link instead of duplicating** facts across documents.
+  - **Never commit** secrets, API keys, personal device names, or local user filesystem paths.
 
 ## Non-Negotiable Invariants
 

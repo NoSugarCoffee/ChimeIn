@@ -692,16 +692,32 @@ fn trigger(m: MainThreadMarker, toggle: bool, watch: bool) {
         KEYS.with_borrow(|k| k.held)
     };
     timing!("shortcut_recognized toggle={toggle}");
-    match delivery::snapshot(m, held) {
-        Ok(token) => {
-            timing!("target_snapshot token={token}");
+    match delivery::preflight_snapshot() {
+        Ok(preflight) => {
+            let token = preflight.token;
+            // Send immediately so the UI task spawns audio capture in parallel
+            // while the main thread completes the AX target snapshot. GCD main
+            // queue FIFO ensures `complete_snapshot` finishes before `delivery::start`.
             send(if toggle {
                 Message::HandsFreeToggle(token)
             } else {
                 Message::HoldPress(token)
             });
-            if watch {
-                watch_release(KEYS.with_borrow(|k| k.generation))
+            match delivery::complete_snapshot(m, preflight, held) {
+                Ok(()) => {
+                    if watch {
+                        watch_release(KEYS.with_borrow(|k| k.generation))
+                    }
+                }
+                Err(e) => {
+                    if !toggle {
+                        KEYS.with_borrow_mut(|k| {
+                            k.held = None;
+                            k.phase = Phase::Ignored;
+                        })
+                    }
+                    emit(e)
+                }
             }
         }
         Err(e) => {

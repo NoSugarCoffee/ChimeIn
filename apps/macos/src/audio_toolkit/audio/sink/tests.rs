@@ -183,3 +183,80 @@ fn finish_returns_the_detector_for_the_next_recording() {
     assert_eq!(captured.vad.frame_samples(), FRAME);
     assert_eq!(captured.vad.hangover_for(VadPolicy::Streaming), 20);
 }
+
+#[test]
+fn finish_rescues_single_frame_short_utterance_and_feeds_stream() {
+    use crate::audio_toolkit::vad::SmoothedVad;
+
+    let inner = ScriptedVad {
+        frame_samples: FRAME,
+        ..Default::default()
+    };
+    let smoothed = SmoothedVad::new(Box::new(inner), 2, 10, 2);
+    let fed = Arc::new(Mutex::new(Vec::new()));
+    let on_audio: AudioFrameCallback = {
+        let fed = Arc::clone(&fed);
+        Arc::new(move |frame: &[f32]| fed.lock().unwrap().extend_from_slice(frame))
+    };
+    let mut sink = CaptureSink::new(
+        CaptureVad::new(Box::new(smoothed), 10, 20),
+        VadPolicy::Offline,
+        Arc::new(|_| {}),
+        on_audio,
+        || {},
+    );
+
+    // Prefill silence, then a single voiced frame (< onset=2), then trailing silence.
+    sink.process_chunk(chunk(&[0.0, 0.01, 0.0, 0.0], FRAME));
+    sink.process_chunk(chunk(&[0.5, 0.5, 0.5, 0.5], FRAME));
+    sink.process_chunk(chunk(&[0.0, 0.02, 0.0, 0.0], FRAME));
+    assert!(
+        fed.lock().unwrap().is_empty(),
+        "onset=2 should not emit during capture after a single voiced frame"
+    );
+
+    let captured = sink.finish();
+    let expected = [
+        [0.0, 0.01, 0.0, 0.0],
+        [0.5, 0.5, 0.5, 0.5],
+        [0.0, 0.02, 0.0, 0.0],
+    ]
+    .concat();
+    assert_eq!(captured.samples, expected);
+    assert_eq!(*fed.lock().unwrap(), expected);
+    assert!(!captured.input_silent);
+}
+
+#[test]
+fn finish_keeps_pure_silence_and_unvoiced_noise_empty() {
+    use crate::audio_toolkit::vad::SmoothedVad;
+
+    for samples in [
+        vec![[0.0; FRAME], [0.0; FRAME]],
+        vec![[0.0, 0.01, 0.0, 0.0], [0.0, 0.02, 0.0, 0.0]],
+    ] {
+        let inner = ScriptedVad {
+            frame_samples: FRAME,
+            ..Default::default()
+        };
+        let smoothed = SmoothedVad::new(Box::new(inner), 2, 10, 2);
+        let fed = Arc::new(Mutex::new(Vec::new()));
+        let on_audio: AudioFrameCallback = {
+            let fed = Arc::clone(&fed);
+            Arc::new(move |frame: &[f32]| fed.lock().unwrap().extend_from_slice(frame))
+        };
+        let mut sink = CaptureSink::new(
+            CaptureVad::new(Box::new(smoothed), 10, 20),
+            VadPolicy::Offline,
+            Arc::new(|_| {}),
+            on_audio,
+            || {},
+        );
+        for frame in &samples {
+            sink.process_chunk(chunk(frame, FRAME));
+        }
+        let captured = sink.finish();
+        assert!(captured.samples.is_empty());
+        assert!(fed.lock().unwrap().is_empty());
+    }
+}

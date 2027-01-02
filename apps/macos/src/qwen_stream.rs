@@ -22,6 +22,7 @@ struct SharedState {
     samples: Vec<f32>,
     stopped: bool,
     cancelled: bool,
+    decoding: bool,
     window_rolled: bool,
     last_full_preview: Option<(usize, String)>,
 }
@@ -100,16 +101,17 @@ impl QwenLiveStream {
     }
 
     /// Marks the session cancelled and interrupts an in-flight preview decode.
-    /// Any in-flight partial result is discarded and never emitted.
+    /// Any in-flight partial result is discarded and never emitted. When no
+    /// preview decode is in flight, the warm transcription worker is left alive.
     pub fn cancel(&self) {
         let (lock, cv) = &*self.shared;
         let mut state = lock.lock().unwrap_or_else(|e| e.into_inner());
-        let already_cancelled = state.cancelled;
+        let should_abort = !state.cancelled && state.decoding;
         state.cancelled = true;
         state.last_full_preview = None;
         cv.notify_all();
         drop(state);
-        if !already_cancelled {
+        if should_abort {
             if let Some(abort) = &self.abort {
                 abort();
             }
@@ -202,11 +204,13 @@ fn run_preview_loop<F>(
                 match next {
                     IncrementalAction::RollWindow { cut_sample } => {
                         let chunk = state.samples[window_start..cut_sample].to_vec();
+                        state.decoding = true;
                         break LoopWork::Roll { cut_sample, chunk };
                     }
                     IncrementalAction::DecodeWindow => {
                         let end = state.samples.len();
                         let slice = state.samples[window_start..end].to_vec();
+                        state.decoding = true;
                         break LoopWork::Decode { end, slice };
                     }
                     IncrementalAction::Wait => {
@@ -226,10 +230,12 @@ fn run_preview_loop<F>(
 
         match action {
             LoopWork::Roll { cut_sample, chunk } => {
-                match decoder(chunk) {
+                let res = decoder(chunk);
+                let (lock, _) = &*shared;
+                let mut state = lock.lock().unwrap_or_else(|e| e.into_inner());
+                state.decoding = false;
+                match res {
                     Ok(segment_text) => {
-                        let (lock, _) = &*shared;
-                        let mut state = lock.lock().unwrap_or_else(|e| e.into_inner());
                         if state.cancelled {
                             return;
                         }
@@ -255,10 +261,11 @@ fn run_preview_loop<F>(
             LoopWork::Decode { end, slice } => {
                 let decoded = decoder(slice);
                 last_decode_at = Instant::now();
+                let (lock, _) = &*shared;
+                let mut state = lock.lock().unwrap_or_else(|e| e.into_inner());
+                state.decoding = false;
                 match decoded {
                     Ok(text) => {
-                        let (lock, _) = &*shared;
-                        let mut state = lock.lock().unwrap_or_else(|e| e.into_inner());
                         if state.cancelled {
                             return;
                         }
@@ -423,6 +430,25 @@ mod tests {
             1,
             "repeat cancel must not abort the engine twice"
         );
+    }
+
+    #[test]
+    fn cancel_while_idle_does_not_abort_warm_worker() {
+        let notify: Notify = Arc::new(|_| {});
+        let aborted = Arc::new(AtomicUsize::new(0));
+        let aborted_hook = Arc::clone(&aborted);
+        let mut stream = QwenLiveStream::start_with_hooks(
+            notify,
+            Duration::from_millis(5),
+            |_pcm| Ok("unused".into()),
+            Some(Arc::new(move || {
+                aborted_hook.fetch_add(1, Ordering::SeqCst);
+            })),
+        );
+        // Cancel before enough speech accumulated to start a decode.
+        stream.cancel();
+        stream.reap();
+        assert_eq!(aborted.load(Ordering::SeqCst), 0);
     }
 
     #[test]
