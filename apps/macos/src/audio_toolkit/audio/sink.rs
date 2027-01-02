@@ -142,6 +142,16 @@ impl CaptureSink {
         self.vad
     }
 
+    /// Signals readiness immediately on the first non-empty hardware audio
+    /// callback, before a full 512-sample 16 kHz VAD frame has accumulated.
+    /// Idempotent: subsequent calls and `process_chunk` will not fire `ready` twice.
+    pub fn mark_live(&mut self) {
+        if let Some(ready) = self.ready.take() {
+            timing!("first_callback_ready");
+            ready();
+        }
+    }
+
     /// Hands back the recording and the detector. Logs what VAD still held
     /// back when the recording stopped, and rescues a crisp single-syllable
     /// utterance whose voiced frames were shorter than `onset_frames`.

@@ -1976,10 +1976,8 @@ fn surface() -> impl IntoElement {
                     let notify = Arc::new(move |ev| send(Message::Audio(new_id, ev)));
                     let capture = capture::Capture::prepare(loaded, streaming, notify);
                     thread::spawn(move || {
-                        let capture_device =
-                            capture_recorder_id_for_target(preferred_capture_target.as_deref());
-                        if let Err(e) =
-                            capture.and_then(|job| job.run(source, control, capture_device))
+                        if let Err(e) = capture
+                            .and_then(|job| job.run(source, control, preferred_capture_target))
                         {
                             send(Message::Audio(new_id, Event::Failed(e.to_string())));
                         }

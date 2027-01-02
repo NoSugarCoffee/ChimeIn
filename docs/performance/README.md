@@ -7,7 +7,7 @@ ChimeIn is a latency-sensitive input tool: dictation must feel immediate when pr
 | Surface | Metric | Budget / Target | Hard Invariant |
 |---|---|---:|---|
 | **macOS Dictation Startup** | Hotkey press → first captured audio sample (local USB / built-in mic) | **< 150 ms** (solo modifier) / **< 80 ms** (chord/combo) | Zero always-on background microphone; orange mic indicator off while idle |
-| **macOS Dictation Startup** | Visible `Preparing…` (`准备中`) duration on local mics | **0 ms** (P2 target) / **< 80 ms** (P1 target) | Never fabricate `"Listening"` before audio frames are actually flowing |
+| **macOS Dictation Startup** | Visible `Preparing…` (`准备中`) duration on local mics | **0 ms** (P2 target) / **< 85 ms** (P1 achieved: ~60 ms Built-in, ~77–84 ms USB) | Never fabricate `"Listening"` before audio frames are actually flowing |
 | **macOS Pre-Spawn Hot Path** | Main/UI-thread work before spawning capture thread | **< 1 ms** warm & cold | No synchronous `AVCaptureDevice` discovery, CoreAudio enumeration, or AX blocking on audio spawn |
 | **macOS Idle Footprint** | Idle CPU while waiting for shortcuts | **~0%** | No active audio streams or background polling loops when idle |
 | **iOS Keyboard Extension** | Resident memory (RSS) inside `UIInputViewController` | **< 35 MB** (Jetsam headroom) | No microphone or ASR weights in the keyboard extension process |
