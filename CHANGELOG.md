@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- fix(macos): rename dictation shortcut labels to Push to talk and Hands-free dictation
+
 ## 0.17.0
 
 - feat(macos): enable Qwen3-ASR Live Preview by default and steady preview punctuation
