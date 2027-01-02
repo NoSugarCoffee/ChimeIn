@@ -571,6 +571,26 @@ mod tests {
     }
 
     #[test]
+    fn import_preview_must_be_rebuilt_after_dictionary_metadata_changes() {
+        let mut dict = PersonalDictionary::default();
+        dict.upsert("1".into(), "Cursor".into(), vec![]).unwrap();
+        let preview = dict.preview(b"NebulaGraph\n").unwrap();
+        assert!(dict.record_use("Cursor"));
+        let rebuilt = dict.preview(b"NebulaGraph\n").unwrap();
+        assert_ne!(preview.merged, rebuilt.merged);
+        assert_eq!(
+            rebuilt
+                .merged
+                .entries
+                .iter()
+                .find(|entry| entry.preferred == "Cursor")
+                .unwrap()
+                .use_count,
+            1
+        );
+    }
+
+    #[test]
     fn older_dictionary_json_loads_as_manual_entries() {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("dictionary.json");

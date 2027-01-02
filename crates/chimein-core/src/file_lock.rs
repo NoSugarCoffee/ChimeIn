@@ -1,21 +1,19 @@
 //! Exclusive updates for the small JSON files shared by the host and Inline.
 
-use anyhow::{bail, Result};
+use anyhow::Result;
 use std::{
     fs,
     path::Path,
     sync::{Mutex, MutexGuard},
-    thread,
-    time::Duration,
 };
 
 static PROCESS_GUARD: Mutex<()> = Mutex::new(());
 
 /// Run `op` while this process and other ChimeIn processes are excluded from `path`.
 ///
-/// `std::fs::File::try_lock` uses flock, which does not exclude threads in the
+/// `std::fs::File::lock` uses flock, which does not exclude threads in the
 /// same process. The process mutex covers the host UI and its background writers;
-/// the lock file covers ChimeIn Inline.
+/// the lock file covers ChimeIn Inline. The file lock waits instead of timing out.
 pub fn with_exclusive_lock<T>(path: &Path, op: impl FnOnce() -> Result<T>) -> Result<T> {
     let _process = lock_process();
     let _file = lock_file(path)?;
@@ -59,12 +57,37 @@ fn lock_file(path: &Path) -> Result<fs::File> {
         .truncate(false)
         .write(true)
         .open(path.with_extension("lock"))?;
-    for _ in 0..50 {
-        match lock.try_lock() {
-            Ok(()) => return Ok(lock),
-            Err(fs::TryLockError::WouldBlock) => thread::sleep(Duration::from_millis(10)),
-            Err(fs::TryLockError::Error(err)) => return Err(err.into()),
-        }
+    // A short timeout dropped habit and edit updates when Inline or the host
+    // held the lock. These critical sections are small JSON reloads, so wait.
+    lock.lock()?;
+    Ok(lock)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{fs::File, thread, time::Duration};
+
+    #[test]
+    fn waits_for_a_held_lock_instead_of_dropping_the_update() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("dictionary.json");
+        let lock_path = path.with_extension("lock");
+        let held = File::options()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(&lock_path)
+            .unwrap();
+        held.lock().unwrap();
+        let waiter = thread::spawn({
+            let path = path.clone();
+            move || {
+                with_exclusive_lock(&path, || Ok(())).expect("lock should become available");
+            }
+        });
+        thread::sleep(Duration::from_millis(40));
+        drop(held);
+        waiter.join().unwrap();
     }
-    bail!("Timed out waiting for {}", path.display());
 }

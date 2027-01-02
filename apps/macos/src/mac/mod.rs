@@ -183,7 +183,10 @@ pub fn setup(icon: PathBuf, strings: crate::Strings, choice: Option<crate::Local
                 Observer::new(
                     local.clone(),
                     NSApplicationWillTerminateNotification,
-                    |_| emit(Key::Purge),
+                    |_| {
+                        edit_learn::finish_on_main();
+                        emit(Key::Purge);
+                    },
                 ),
                 Observer::new(local.clone(), NSWindowDidResignKeyNotification, |_| {
                     shortcuts::blur()

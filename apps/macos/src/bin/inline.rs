@@ -709,13 +709,19 @@ fn apply_actions(mtm: MainThreadMarker, client: Option<&AnyObject>, actions: Ime
     if let Some(habit) = actions.habit.as_ref() {
         let secure = secure_input();
         if !chimein_core::typing_habit::ignore_secure_commit(secure) {
-            let queued = chimein_core::typing_habit::record_inline_commit(
-                &chimein_core::typing_habit::InlineCommit {
-                    spelling: habit.spelling.clone(),
-                    displaced: habit.displaced.clone(),
-                    secure,
-                },
-            );
+            let commit = chimein_core::typing_habit::InlineCommit {
+                spelling: habit.spelling.clone(),
+                displaced: habit.displaced.clone(),
+                secure,
+            };
+            let mut queued = chimein_core::typing_habit::record_inline_commit(&commit);
+            for _ in 0..2 {
+                if queued.is_ok() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+                queued = chimein_core::typing_habit::record_inline_commit(&commit);
+            }
             if matches!(queued, Ok(true)) {
                 notify_suggestions_updated();
             }

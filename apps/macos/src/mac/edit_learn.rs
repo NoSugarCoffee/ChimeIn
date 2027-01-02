@@ -12,9 +12,15 @@ use objc2_application_services::AXUIElement;
 use objc2_core_foundation::CFRetained;
 use std::{
     cell::{Cell, RefCell},
-    sync::atomic::{AtomicBool, Ordering},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Mutex,
+    },
+    thread::JoinHandle,
     time::Duration,
 };
+
+static WRITER: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
 
 static LEARN_ENABLED: AtomicBool = AtomicBool::new(true);
 
@@ -86,14 +92,21 @@ pub fn arm_verified_insertion(inserted: &str, pid: i32, field: CFRetained<AXUIEl
 }
 
 /// Evaluate the watch on the main thread. Callers on the UI task must wait so a
-/// later insertion cannot arm before the previous watch is closed.
+/// later insertion cannot arm before the previous watch is closed. Shutdown and
+/// the next dictation also wait for the background writer.
 pub fn finish_on_main() {
-    chimein_macos::on_main_sync(|_| finish());
+    chimein_macos::on_main_sync(|_| {
+        finish();
+        join_writer();
+    });
 }
 
 /// Drop the watch on the main thread.
 pub fn cancel_on_main() {
-    chimein_macos::on_main_sync(|_| cancel());
+    chimein_macos::on_main_sync(|_| {
+        cancel();
+        join_writer();
+    });
 }
 
 /// Drop the in-memory snapshot without reading the field or saving suggestions.
@@ -125,7 +138,21 @@ pub fn finish() {
         return;
     }
     let inserted = snapshot.inserted;
-    std::thread::spawn(move || persist_edit(&inserted, &edited));
+    join_writer();
+    let handle = std::thread::spawn(move || persist_edit(&inserted, &edited));
+    *WRITER
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(handle);
+}
+
+fn join_writer() {
+    let handle = WRITER
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .take();
+    if let Some(handle) = handle {
+        let _ = handle.join();
+    }
 }
 
 fn persist_edit(inserted: &str, edited: &str) {
@@ -135,16 +162,22 @@ fn persist_edit(inserted: &str, edited: &str) {
     let Ok(store_path) = EditLearningStore::default_path() else {
         return;
     };
-    let Ok(dict) = PersonalDictionary::load(&dict_path) else {
-        return;
-    };
-    let Ok((_, changed)) =
-        EditLearningStore::update_at(&store_path, |store| store.observe(inserted, edited, &dict))
-    else {
-        return;
-    };
-    if changed {
-        crate::send(crate::Message::EditLearningUpdated);
+    for attempt in 0..3 {
+        let Ok(dict) = PersonalDictionary::load(&dict_path) else {
+            return;
+        };
+        match EditLearningStore::update_at(&store_path, |store| {
+            store.observe(inserted, edited, &dict)
+        }) {
+            Ok((_, changed)) => {
+                if changed {
+                    crate::send(crate::Message::EditLearningUpdated);
+                }
+                return;
+            }
+            Err(_) if attempt < 2 => std::thread::sleep(Duration::from_millis(20)),
+            Err(_) => return,
+        }
     }
 }
 

@@ -97,7 +97,11 @@ impl EditLearningStore {
             store.accept_suggestion(wrong, right, &mut dictionary)?;
             dictionary.save_atomic(dict_path)?;
             if let Err(err) = store.save_atomic(learn_path) {
-                let _ = previous.save_atomic(dict_path);
+                if let Err(rollback) = previous.save_atomic(dict_path) {
+                    anyhow::bail!(
+                        "Suggestion save failed ({err}); dictionary rollback failed ({rollback})"
+                    );
+                }
                 return Err(err);
             }
             Ok((dictionary, store))
@@ -865,6 +869,49 @@ mod tests {
             .unwrap();
         assert!(entry.voice_aliases.iter().any(|alias| alias == "查米"));
         assert!(!entry.aliases.iter().any(|alias| alias == "查米"));
+        assert_eq!(entry.source, EntrySource::Manual);
+    }
+
+    #[test]
+    fn accept_at_rolls_back_the_dictionary_when_the_suggestion_save_fails() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dict_dir = tmp.path().join("dict");
+        let learn_dir = tmp.path().join("learn");
+        std::fs::create_dir_all(&dict_dir).unwrap();
+        std::fs::create_dir_all(&learn_dir).unwrap();
+        let dict_path = dict_dir.join("dictionary.json");
+        let learn_path = learn_dir.join("edit_suggestions.json");
+        let dict = PersonalDictionary::default();
+        let mut store = EditLearningStore::default();
+        assert!(store.observe("科瑟", "Cursor", &dict));
+        dict.save_atomic(&dict_path).unwrap();
+        store.save_atomic(&learn_path).unwrap();
+        let before = PersonalDictionary::load(&dict_path).unwrap();
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mut permissions = std::fs::metadata(&learn_dir).unwrap().permissions();
+            permissions.set_mode(0o555);
+            std::fs::set_permissions(&learn_dir, permissions).unwrap();
+        }
+        let result = EditLearningStore::accept_at(&dict_path, &learn_path, "科瑟", "Cursor");
+        let mut permissions = std::fs::metadata(&learn_dir).unwrap().permissions();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            permissions.set_mode(0o755);
+        }
+        #[cfg(not(unix))]
+        permissions.set_readonly(false);
+        std::fs::set_permissions(&learn_dir, permissions).unwrap();
+
+        assert!(result.is_err());
+        assert_eq!(PersonalDictionary::load(&dict_path).unwrap(), before);
+        assert_eq!(
+            EditLearningStore::load(&learn_path).unwrap().pending.len(),
+            1
+        );
     }
 
     #[test]
