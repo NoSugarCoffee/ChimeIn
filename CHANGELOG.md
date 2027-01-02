@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- fix(macos): copy dictation to the clipboard when focus is not in an editor
+
 ## 0.16.0
 
 - feat(core): suggest repeated Inline pinyin choices for the personal dictionary

@@ -218,7 +218,19 @@ pub fn snapshot(m: MainThreadMarker, held: Option<HeldKey>) -> Result<u64, Key> 
     }
     let app = ax::front().ok_or(Key::NeedsAccess)?;
     let origin = if app.processIdentifier() == std::process::id() as i32 {
-        Origin::Local
+        // The practice pad is the only local editor. Anywhere else in ChimeIn
+        // with no writable field uses the same clipboard destination as other apps.
+        if practice::pad_focused() {
+            Origin::Local
+        } else if ax::blocked() {
+            return Err(Key::Protected);
+        } else if ax::trusted()
+            && Focus::capture(app.clone()).is_some_and(|focus| focus.non_text().is_some())
+        {
+            Origin::External(External::capture(m, app, held).map(Box::new))
+        } else {
+            Origin::Local
+        }
     } else {
         if !ax::trusted() {
             return Err(Key::NeedsAccess);
