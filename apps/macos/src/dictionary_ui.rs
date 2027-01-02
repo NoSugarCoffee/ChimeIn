@@ -378,8 +378,8 @@ impl Panel {
                     self.notice_ok.set(true);
                     self.notice.set(UiText::new(|s| {
                         s.pick(
-                            "已导入自定义 Rime 词库。ChimeIn Inline 会在导入文件变化后重新加载。",
-                            "Imported the custom Rime dictionary. ChimeIn Inline reloads after the imported files change.",
+                            "已导入自定义 Rime 词库。茶米输入法会在导入文件变化后重新加载。",
+                            "Imported the custom Rime dictionary. ChimeIn reloads after the imported files change.",
                         )
                         .into()
                     }));
@@ -604,7 +604,7 @@ impl Panel {
             let learn_title = s.pick("听写后自动学习改字", "Learn from post-dictation edits");
             let learn_hint = s.pick(
                 "仅在本机内存中短时比对刚插入的文字。自动跳过密码框，绝不上传。确认前不会写入词典。",
-                "Compares only the recent insertion in local memory. Repeated ChimeIn Inline choices can join the same list. Password fields are skipped and nothing is uploaded. Nothing enters the dictionary until you add it.",
+                "Compares only the recent insertion in local memory. Repeated ChimeIn choices can join the same list. Password fields are skipped and nothing is uploaded. Nothing enters the dictionary until you add it.",
             );
             content = content.child(group(
                 pal,

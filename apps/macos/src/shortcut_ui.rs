@@ -13,8 +13,15 @@ pub enum Mode {
 impl Mode {
     fn label(self, s: Strings) -> &'static str {
         match self {
-            Self::Hold => s.pick("按住说话", "Hold to speak"),
-            Self::Toggle => s.pick("按键切换", "Toggle dictation"),
+            Self::Hold => s.pick("按住说话", "Push to talk"),
+            Self::Toggle => s.pick("免提听写", "Hands-free dictation"),
+        }
+    }
+
+    fn clear_label(self, s: Strings) -> &'static str {
+        match self {
+            Self::Hold => s.pick("清除按住说话快捷键", "Clear push-to-talk shortcut"),
+            Self::Toggle => s.pick("清除免提听写快捷键", "Clear hands-free dictation shortcut"),
         }
     }
 }
@@ -197,10 +204,7 @@ impl Panel {
                     .map(|b| b.display_label(s.locale))
                     .unwrap_or_else(|| s.set_shortcut().to_owned())
             };
-            let clear = match mode {
-                Mode::Hold => s.pick("清除按住说话快捷键", "Clear hold shortcut"),
-                Mode::Toggle => s.pick("清除按键切换快捷键", "Clear toggle shortcut"),
-            };
+            let clear = mode.clear_label(s);
             let keycap = action(pal, Key, value, move || {
                 send(Message::Shortcut(Action::Begin(mode)))
             })
@@ -263,8 +267,26 @@ impl Panel {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chimein_core::i18n::Locale;
     use chimein_core::settings::{MOD_CONTROL, MOD_OPTION, MOD_SHIFT};
     use std::fs;
+
+    #[test]
+    fn shortcut_mode_labels_use_push_to_talk_and_hands_free_copy() {
+        let zh = Strings::new(Locale::ZhHans);
+        let en = Strings::new(Locale::En);
+        assert_eq!(Mode::Hold.label(zh), "按住说话");
+        assert_eq!(Mode::Hold.label(en), "Push to talk");
+        assert_eq!(Mode::Toggle.label(zh), "免提听写");
+        assert_eq!(Mode::Toggle.label(en), "Hands-free dictation");
+        assert_eq!(Mode::Hold.clear_label(zh), "清除按住说话快捷键");
+        assert_eq!(Mode::Hold.clear_label(en), "Clear push-to-talk shortcut");
+        assert_eq!(Mode::Toggle.clear_label(zh), "清除免提听写快捷键");
+        assert_eq!(
+            Mode::Toggle.clear_label(en),
+            "Clear hands-free dictation shortcut"
+        );
+    }
 
     #[test]
     fn failed_edits_preserve_disk_and_active_preferences() {

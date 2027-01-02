@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- fix(macos): disable bundle relocation in the native Input Method pkg installer so PackageKit always installs into `/Library/Input Methods/ChimeIn.app`
+
+## 0.19.0
+
+- feat(core): drop a trailing statement period for mid-sentence insertion, single-line fields, and the optional Omit trailing period switch
+- fix(macos): replace blocking BYOK alert modal with native NSH cloud connection editor, add OpenRouter first-class preset and recommended models, and remove Ollama UI entry points
+
+## 0.18.0
+
+- feat(macos): ship ChimeIn as the native Input Method bundle and pkg installer. The input-method bundle identifier is `com.chimein.inputmethod.chimein` so macOS lists it; settings, dictionaries, models, and Keychain items stay under `com.chimein.macos`.
+
+## 0.17.1
+
+- fix(macos): rename dictation shortcut labels to Push to talk and Hands-free dictation
+
 ## 0.17.0
 
 - feat(macos): enable Qwen3-ASR Live Preview by default and steady preview punctuation

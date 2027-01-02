@@ -41,6 +41,8 @@ mod space;
 mod speech;
 #[cfg(any(test, feature = "keyboard"))]
 mod voice;
+#[cfg(any(test, feature = "keyboard"))]
+mod voice_punct;
 #[cfg(any(test, feature = "app", feature = "keyboard"))]
 mod warm;
 #[cfg(all(target_os = "ios", feature = "app"))]

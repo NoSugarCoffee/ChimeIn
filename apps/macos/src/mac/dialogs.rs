@@ -1,5 +1,5 @@
 use super::*;
-use crate::{dictionary_ui, ConnectionProfile, ProviderKind};
+use crate::dictionary_ui;
 use chimein_macos::wire;
 use objc2_core_foundation::CFURL;
 
@@ -16,13 +16,6 @@ pub(super) fn alert(
         a.addButtonWithTitle(&ns(b));
     }
     a
-}
-pub(super) fn popup(m: MainThreadMarker, r: NSRect, items: &[&str]) -> Retained<NSPopUpButton> {
-    let popup = NSPopUpButton::initWithFrame_pullsDown(NSPopUpButton::alloc(m), r, false);
-    for item in items {
-        popup.addItemWithTitle(&ns(item))
-    }
-    popup
 }
 
 struct Form {
@@ -49,6 +42,9 @@ impl Form {
     }
     fn field(&self, title: &str, y: f64, value: &str) -> Retained<NSTextField> {
         let field = NSTextField::initWithFrame(NSTextField::alloc(self.m), self.row(title, y));
+        field.setEditable(true);
+        field.setSelectable(true);
+        field.setUsesSingleLineMode(true);
         field.setStringValue(&ns(value));
         self.view.addSubview(&field);
         field
@@ -56,88 +52,6 @@ impl Form {
 }
 fn value(f: &NSTextField) -> String {
     f.stringValue().to_string().trim().to_owned()
-}
-
-pub fn connection(zh: bool, existing: Option<ConnectionProfile>) {
-    on_main(move |m| {
-        let p = |cn, en| pick(zh, cn, en);
-        let edit = existing.is_some();
-        let title = if edit {
-            p("编辑模型连接", "Edit Model Connection")
-        } else {
-            p(
-                "添加模型连接 (BYOK / 本地 LLM)",
-                "Add Connection (BYOK / Local LLM)",
-            )
-        };
-        let a=alert(m,title,p("API Key 仅保存在本机 macOS 钥匙串中。保存或测试连接不会自动开启云端授权，需前往「智能整理」按功能单独开启。","API keys are stored exclusively in macOS Keychain. Saving or testing a connection never enables cloud transmission—authorize features separately in Smart Organization."),&[p("保存","Save"),p("取消","Cancel")]);
-        let profile = existing.unwrap_or_else(|| ConnectionProfile {
-            id: NSUUID::UUID().UUIDString().to_string().to_lowercase(),
-            name: "OpenAI / Custom".into(),
-            kind: ProviderKind::OpenAiCompatible,
-            base_url: "https://api.openai.com/v1".into(),
-            model: "gpt-4o-mini".into(),
-        });
-        let form = Form::new(m, 356., 176., 96., 256.);
-        let name = form.field(p("名称", "Name"), 144., &profile.name);
-        let providers = [
-            ProviderKind::OpenAiCompatible,
-            ProviderKind::Anthropic,
-            ProviderKind::LocalOllama,
-        ];
-        let kind = popup(
-            m,
-            form.row(p("服务商协议", "Provider"), 110.),
-            &providers.map(|k| k.display_name(zh)),
-        );
-        kind.selectItemAtIndex(
-            providers
-                .iter()
-                .position(|k| *k == profile.kind)
-                .unwrap_or(0) as _,
-        );
-        form.view.addSubview(&kind);
-        let url = form.field("Base URL", 76., &profile.base_url);
-        let model = form.field(p("模型名", "Model"), 42., &profile.model);
-        let key =
-            NSSecureTextField::initWithFrame(NSSecureTextField::alloc(m), form.row("API Key", 8.));
-        key.setPlaceholderString(Some(&ns(if edit {
-            p(
-                "留空保持钥匙串中已有 Key",
-                "Leave blank to keep Keychain key",
-            )
-        } else {
-            p("本地 Ollama 可留空", "Optional for local Ollama")
-        })));
-        form.view.addSubview(&key);
-        a.setAccessoryView(Some(&form.view));
-        if a.runModal() != NSAlertFirstButtonReturn {
-            return;
-        }
-        let Some(&kind) = providers.get(kind.indexOfSelectedItem() as usize) else {
-            return;
-        };
-        let profile = ConnectionProfile {
-            id: profile.id,
-            name: value(&name),
-            kind,
-            base_url: value(&url),
-            model: value(&model),
-        };
-        let secret = value(&key);
-        if !secret.is_empty() && profile.validate().is_ok() && !keychain::set(&profile.id, &secret)
-        {
-            alert(
-                m,
-                p("保存失败", "Save Failed"),
-                p("无法写入钥匙串", "Cannot save to Keychain"),
-                &["OK"],
-            )
-            .runModal();
-            return;
-        }
-        send(Message::ConnectionSaved(profile))
-    })
 }
 
 pub fn dictionary(zh: bool) {
@@ -149,7 +63,12 @@ pub fn dictionary(zh: bool) {
         term.setPlaceholderString(Some(&ns("ChimeIn")));
         let aliases = form.field(p("别名（可选）", "Aliases"), 8., "");
         aliases.setPlaceholderString(Some(&ns(p("菜明, chime in", "chime in, chime-in"))));
+        unsafe { term.setNextKeyView(Some(&aliases)) };
         a.setAccessoryView(Some(&form.view));
+        a.layout();
+        a.window().setInitialFirstResponder(Some(&term));
+        #[allow(deprecated)]
+        NSApplication::sharedApplication(m).activateIgnoringOtherApps(true);
         if a.runModal() != NSAlertFirstButtonReturn {
             return;
         }
@@ -170,50 +89,53 @@ pub fn dictionary(zh: bool) {
     })
 }
 
-fn install_inline() -> anyhow::Result<i32> {
-    let path = wire::installed();
-    let source = NSBundle::mainBundle()
-        .resourcePath()
-        .ok_or_else(|| anyhow::anyhow!("Missing resources"))?;
-    let source = PathBuf::from(source.to_string()).join("ChimeIn Inline.app");
+fn register_input_method() -> anyhow::Result<i32> {
+    let bundle = NSBundle::mainBundle().bundlePath().to_string();
+    let path = if PathBuf::from(&bundle)
+        .join("Contents/MacOS/ChimeInIME")
+        .is_file()
+    {
+        PathBuf::from(bundle)
+    } else if wire::system_installed()
+        .join("Contents/MacOS/ChimeInIME")
+        .is_file()
+    {
+        wire::system_installed()
+    } else {
+        wire::installed()
+    };
     anyhow::ensure!(
-        source.is_dir(),
-        "ChimeIn Inline.app not found inside app bundle"
+        path.join("Contents/MacOS/ChimeInIME").is_file(),
+        "ChimeIn.app is not installed in Library/Input Methods"
     );
-    let parent = path.parent().unwrap();
-    std::fs::create_dir_all(parent)?;
-    let staging = parent.join(format!(".ChimeIn-{}", NSUUID::UUID().UUIDString()));
-    let fm = NSFileManager::defaultManager();
-    fm.copyItemAtPath_toPath_error(
-        &ns(&source.to_string_lossy()),
-        &ns(&staging.to_string_lossy()),
-    )
-    .map_err(|e| anyhow::anyhow!("{e}"))?;
-    let backup = staging.with_extension("backup");
-    if path.exists() {
-        std::fs::rename(&path, &backup)?
+    let lsregister =
+        "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";
+    if std::path::Path::new(lsregister).is_file() {
+        let _ = std::process::Command::new(lsregister)
+            .arg("-f")
+            .arg(&path)
+            .status();
     }
-    if let Err(e) = std::fs::rename(staging, &path) {
-        if backup.exists() {
-            std::fs::rename(backup, &path)?
-        }
-        return Err(e.into());
-    }
-    if backup.exists() {
-        std::fs::remove_dir_all(backup)?
-    }
-    let url = CFURL::from_directory_path(path)
+    let url = CFURL::from_directory_path(&path)
         .ok_or_else(|| anyhow::anyhow!("Invalid input method path"))?;
-    Ok(ax::register(&url))
+    let status = ax::register(&url);
+    anyhow::ensure!(
+        status == 0,
+        "TISRegisterInputSource failed with status {status}"
+    );
+    let _ = std::process::Command::new("/usr/bin/killall")
+        .arg("imklaunchagent")
+        .status();
+    Ok(status)
 }
 pub fn cross_app(zh: bool) {
     on_main(move |m| {
         let p = |cn, en| pick(zh, cn, en);
         let trusted = ax::trusted();
         let body = if zh {
-            format!("先在「语音输入」设置快捷键，并允许麦克风和辅助功能。将光标放入聊天或文档输入框后使用快捷键。\n\n在桌面等没有输入框的地方，听写结果会复制到剪贴板。若焦点切换，剪贴板不变，可在 5 分钟内从菜单栏复制草稿。\n\n如需在支持的应用里体验框内实时预览，可安装并选用可选输入源「ChimeIn Inline」。\n\n当前辅助功能权限：{}",if trusted{"已开启"}else{"未开启"})
+            format!("先在「语音输入」设置快捷键，并允许麦克风和辅助功能。将光标放入聊天或文档输入框后使用快捷键。\n\n在桌面等没有输入框的地方，听写结果会复制到剪贴板。若焦点切换，剪贴板不变，可在 5 分钟内从菜单栏复制草稿。\n\n要打拼音并在光标处看到实时预览，请在「系统设置 → 键盘 → 输入法」中添加「茶米输入法」。\n\n当前辅助功能权限：{}",if trusted{"已开启"}else{"未开启"})
         } else {
-            format!("Set a shortcut in Voice Input and allow Microphone and Accessibility access. Use the shortcut at the cursor in a chat or document.\n\nWith no text field, dictation copies to the clipboard. If focus moves, the clipboard stays intact and you can copy the draft from the menu bar for 5 minutes.\n\nFor optional inline caret previews in compatible apps, install and select the optional input source \"ChimeIn Inline\".\n\nCurrent Accessibility status: {}",if trusted{"Granted"}else{"Not Granted"})
+            format!("Set a shortcut in Voice Input and allow Microphone and Accessibility access. Use the shortcut at the cursor in a chat or document.\n\nWith no text field, dictation copies to the clipboard. If focus moves, the clipboard stays intact and you can copy the draft from the menu bar for 5 minutes.\n\nTo type Pinyin and see live preview at the caret, add ChimeIn in System Settings → Keyboard → Input Sources.\n\nCurrent Accessibility status: {}",if trusted{"Granted"}else{"Not Granted"})
         };
         let a = alert(
             m,
@@ -222,7 +144,7 @@ pub fn cross_app(zh: bool) {
             &[
                 p("完成", "Done"),
                 p("打开辅助功能", "Open Accessibility"),
-                p("安装 ChimeIn Inline", "Install ChimeIn Inline"),
+                p("添加茶米输入法", "Add ChimeIn"),
                 p("取消", "Cancel"),
             ],
         );
@@ -233,16 +155,16 @@ pub fn cross_app(zh: bool) {
         if response != NSAlertThirdButtonReturn {
             return;
         }
-        match install_inline() {
+        match register_input_method() {
             Ok(status) => {
                 let message = if zh {
-                    format!("请在「系统设置 → 键盘 → 输入法 → 编辑 → ＋」中添加 ChimeIn Inline（状态码：{status}）。")
+                    format!("请在「系统设置 → 键盘 → 输入法」中添加「茶米输入法」（状态码：{status}）。")
                 } else {
-                    format!("Add ChimeIn Inline in System Settings → Keyboard → Input Sources → Edit → + (status: {status}).")
+                    format!("Add ChimeIn in System Settings → Keyboard → Input Sources (status: {status}).")
                 };
                 let info = alert(
                     m,
-                    p("ChimeIn Inline 已安装", "ChimeIn Inline Installed"),
+                    p("已登记茶米输入法", "ChimeIn Input Source Registered"),
                     &message,
                     &[
                         p("打开键盘设置", "Open Keyboard Settings"),

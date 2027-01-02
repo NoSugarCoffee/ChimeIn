@@ -231,7 +231,7 @@ mod tests {
                 id: "api".into(),
                 preferred: "API".into(),
                 aliases: vec!["api".into()],
-                source: Default::default(),
+                source: chimein_core::dictionary::EntrySource::Manual,
                 use_count: 0,
                 voice_aliases: Vec::new(),
             }],

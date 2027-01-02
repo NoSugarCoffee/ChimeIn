@@ -208,11 +208,21 @@ pub fn setup(icon: PathBuf, strings: crate::Strings, choice: Option<crate::Local
             Distributed::new(m, chimein_macos::wire::SUGGESTIONS_UPDATED, |_| {
                 send(Message::EditLearningUpdated)
             }),
+            Distributed::new(m, chimein_macos::wire::SHOW_SETTINGS, |m| {
+                NSApplication::sharedApplication(m).activate();
+                send(Message::ShowMainWindow)
+            }),
+            Distributed::new(m, chimein_macos::wire::SHOW_PERMISSIONS, |m| {
+                NSApplication::sharedApplication(m).activate();
+                send(Message::SelectTab(crate::NavTab::Privacy));
+                send(Message::ShowMainWindow)
+            }),
             Distributed::new(m, "com.apple.screenIsLocked", |_| emit(Key::Purge)),
             Distributed::new(m, "AppleInterfaceThemeChangedNotification", |_| {
                 on_main(refresh)
             }),
         ]);
+        chimein_macos::wire::mark_host_ready();
         watch_audio_devices();
     })
 }
@@ -365,6 +375,10 @@ pub fn pointer() -> Option<(f32, f32)> {
     let p = CGEvent::location(Some(&event));
     Some((p.x as f32, p.y as f32))
 }
+pub fn new_uuid() -> String {
+    NSUUID::UUID().UUIDString().to_string().to_lowercase()
+}
+
 pub fn copy(text: String, kind: RecoverySlotKind, generation: u64) {
     on_main(move |m| {
         send(Message::CopyResult(

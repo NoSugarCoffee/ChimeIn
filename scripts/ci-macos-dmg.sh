@@ -22,7 +22,7 @@ export CHIMEIN_DATA_DIR="$work/data"
 mkdir "$CHIMEIN_DATA_DIR" "$mountpoint"
 
 verify_image() {
-  local image=$1 app="$work/ChimeIn.app" res helper bundle plist exe commands
+  local image=$1 app="$work/ChimeIn.app" res bundle plist exe commands
   hdiutil verify "$image"
   hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$mountpoint" "$image"
   mount | grep -F " on $mountpoint (" | grep 'read-only'
@@ -37,7 +37,6 @@ verify_image() {
 
   release bundle "$app"
   res="$app/Contents/Resources"
-  helper="$res/ChimeIn Inline.app"
   verify_vad "$res/silero.gguf"
   python3 scripts/bundle-notices.py aarch64-apple-darwin "$res/Notices.txt" --check
   afinfo "$res/sample.wav"
@@ -45,29 +44,36 @@ verify_image() {
   test -s "$work/icon.iconset/icon_512x512@2x.png"
   for icon in ChimeIn.icns menu-template@2x.png; do
     test -s "$res/$icon"
-    cmp "$res/$icon" "$helper/Contents/Resources/$icon"
   done
   test -f "$app/Contents/Frameworks/librime.1.19.2.dylib"
-  test -f "$helper/Contents/Frameworks/librime.1.19.2.dylib"
   for rime_file in default.yaml chimein_pinyin.schema.yaml pinyin_simp.dict.yaml; do
-    test -s "$helper/Contents/Resources/rime/$rime_file"
+    test -s "$res/rime/$rime_file"
   done
-  otool -L "$app/Contents/MacOS/chimein" | grep -F '@loader_path/../Frameworks/librime.1.19.2.dylib' >/dev/null
-  if otool -L "$app/Contents/MacOS/chimein" | grep -F '@rpath/librime' >/dev/null; then
-    echo "Unexpected unresolved @rpath/librime in chimein" >&2
-    exit 1
-  fi
-  otool -L "$helper/Contents/MacOS/ChimeInInline" | grep -F '@loader_path/../Frameworks/librime.1.19.2.dylib' >/dev/null
-  if otool -L "$helper/Contents/MacOS/ChimeInInline" | grep -F '@rpath/librime' >/dev/null; then
-    echo "Unexpected unresolved @rpath/librime in ChimeInInline" >&2
-    exit 1
-  fi
-  for bundle in "$helper" "$app"; do
-    codesign --verify --strict --deep "$bundle"
-    codesign -dvv "$bundle" 2>&1 | grep -Fx 'Signature=adhoc'
-    plist="$bundle/Contents/Info.plist"
-    test "$(plutil -extract CFBundleIconFile raw "$plist")" = ChimeIn
-    exe="$bundle/Contents/MacOS/$(plutil -extract CFBundleExecutable raw "$plist")"
+  test ! -e "$res/ChimeIn Inline.app"
+  test ! -e "$res/InfoPlist.strings"
+  test "$(cat "$app/Contents/PkgInfo")" = "APPL????"
+  test "$(plutil -extract CFBundleDisplayName raw "$res/zh-Hans.lproj/InfoPlist.strings")" = "茶米输入法"
+  test "$(plutil -extract CFBundleDisplayName raw "$res/en.lproj/InfoPlist.strings")" = "ChimeIn"
+  for exe_name in chimein ChimeInIME; do
+    otool -L "$app/Contents/MacOS/$exe_name" | grep -F '@loader_path/../Frameworks/librime.1.19.2.dylib' >/dev/null
+    if otool -L "$app/Contents/MacOS/$exe_name" | grep -F '@rpath/librime' >/dev/null; then
+      echo "Unexpected unresolved @rpath/librime in $exe_name" >&2
+      exit 1
+    fi
+    if otool -L "$app/Contents/MacOS/$exe_name" | grep -F '/opt/homebrew' >/dev/null; then
+      echo "Unexpected Homebrew runtime path in $exe_name" >&2
+      exit 1
+    fi
+  done
+  codesign --verify --strict --deep "$app"
+  codesign -dvv "$app" 2>&1 | grep -Fx 'Signature=adhoc'
+  plist="$app/Contents/Info.plist"
+  test "$(plutil -extract CFBundleIconFile raw "$plist")" = ChimeIn
+  test "$(plutil -extract CFBundleIdentifier raw "$plist")" = com.chimein.inputmethod.chimein
+  test "$(plutil -extract CFBundleExecutable raw "$plist")" = ChimeInIME
+  test "$(plutil -extract InputMethodConnectionName raw "$plist")" = ChimeIn_Connection
+  for exe_name in chimein ChimeInIME; do
+    exe="$app/Contents/MacOS/$exe_name"
     test "$(lipo -archs "$exe")" = arm64
     commands=$(otool -l "$exe")
     if grep -E '^[[:space:]]*(path|name) /Users/' <<< "$commands"; then
@@ -76,8 +82,8 @@ verify_image() {
     fi
   done
   "$app/Contents/MacOS/chimein" --version | grep -Fx "ChimeIn $version"
-  "$helper/Contents/MacOS/ChimeInInline" --verify-server | grep -Fx "ChimeInInline IMKServer initialized; ChimeInInputController loaded"
-  echo "Verified arm64 app and helper $version (build $build)"
+  "$app/Contents/MacOS/ChimeInIME" --verify-server | grep -Fx "ChimeIn IMKServer initialized; ChimeInInputController loaded"
+  echo "Verified arm64 input method $version (build $build)"
 }
 
 if [[ $# == 2 && $1 == verify ]]; then
@@ -116,11 +122,12 @@ cat > "$dest/BUILD.txt" <<NOTES
 ChimeIn $version (build $build) for Apple Silicon, macOS 14+
 Source commit (PR merge or main push): $GITHUB_SHA
 PR head or main push: $SOURCE_SHA
-Internal testing only. App and Inline helper signed ad hoc. Unsigned DMG.
+Internal testing only. Input method bundle signed ad hoc. Unsigned DMG.
 Not notarized. Gatekeeper may block launch. Use an isolated test Mac.
 Includes pinned Silero VAD v6.2 F32 and a synthetic sample.
 No ASR models included. Download a speech model in the app before dictation.
-Check with shasum -a 256 -c SHA256SUMS, then mount and drag ChimeIn to Applications.
+This test DMG contains only ChimeIn.app (not a .pkg). To build a .pkg installer for /Library/Input Methods/ChimeIn.app, run apps/macos/package-pkg.sh separately; for isolated testing from this DMG, copy ChimeIn.app to ~/Library/Input Methods/ChimeIn.app.
+Check with shasum -a 256 -c SHA256SUMS, then mount the test image.
 NOTES
 (cd "$dest" && shasum -a 256 "$name.dmg" BUILD.txt > SHA256SUMS && shasum -a 256 -c SHA256SUMS)
 echo "name=$name" >> "$GITHUB_OUTPUT"

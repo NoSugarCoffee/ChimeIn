@@ -29,10 +29,10 @@ ChimeIn/
 └── apps/
     └── macos/                           # Native macOS app (Rust + NSH + AppKit via objc2 + transcribe-cpp Metal)
         ├── Cargo.toml
-        ├── Info.plist                   # com.chimein.macos
-        ├── InlineInfo.plist             # com.chimein.inputmethod.Inline
+        ├── Info.plist                   # com.chimein.inputmethod.chimein Input Method bundle
         ├── toolchain.sh                 # Rust toolchain and pinned NSH checkout
         ├── package.sh                   # Native binaries, resources and signing
+        ├── package-pkg.sh               # Standard pkg into /Library/Input Methods/ChimeIn.app
         ├── test-native.sh               # Native checks and helper build
         ├── tests/native.rs              # Main-thread offscreen editor and isolated pasteboard
         └── src/
@@ -112,6 +112,7 @@ Every subsystem owns a single concurrency domain; cross-thread state mutation is
 
 ### 3.5 `Preferences` & Shortcut Validation (`settings.rs`)
 - **Path:** `~/Library/Application Support/com.chimein.macos/preferences.json` (atomic `.tmp` + `rename`).
+- **Trailing period:** `crates/chimein-core/src/punctuation.rs` adjusts the finished string after spacing. `omit_trailing_period` defaults to false, and a preferences file that omits the key stays false. macOS reads at most 8 UTF-16 units after the caret through `AXStringForRange`, or through the IMK `stringFromRange` / `attributedSubstringFromRange` path, and classifies native single-line controls only by `AXSearchField`, `AXComboBox`, and `AXTextField`. `AXTextArea`, `AXWebArea`, controls nested inside an `AXWebArea`, and secure fields are not single-line. A failed read leaves `after_caret` unset.
 - **Schema (`v2`):**
 ```json
 {
@@ -119,6 +120,7 @@ Every subsystem owns a single concurrency domain; cross-thread state mutation is
   "selected_model_id": "qwen3-asr-0.6b",
   "live_preview": false,
   "qwen_live_preview": true,
+  "omit_trailing_period": false,
   "hold_shortcut": {
     "kind": "solo_modifier",
     "key_code": 56,
@@ -158,15 +160,15 @@ The main queue sends `Message::Delivery(ticket, Receipt)` to the NSH event loop.
 
 ---
 
-## 5. Unix Socket IPC Protocol (`ChimeIn.app` ↔ `ChimeIn Inline.app`)
+## 5. Unix Socket IPC Protocol (`ChimeInIME` ↔ host `chimein`)
 
-- **Helper bundle ID:** `com.chimein.inputmethod.Inline` (`~/Library/Input Methods/ChimeIn Inline.app`).
-- **Host bundle ID:** `com.chimein.macos`.
+- **Bundle ID:** `com.chimein.inputmethod.chimein` for both processes. macOS enumerates an input source only when the identifier contains `.inputmethod.`. The Input Method executable is `ChimeInIME`; the dictation host executable is `chimein`. Both live in `/Library/Input Methods/ChimeIn.app` (local tests may use `~/Library/Input Methods/ChimeIn.app`).
+- **Input mode ID:** `com.chimein.inputmethod.chimein.pinyin`.
+- **Display names:** UTF-16 `InfoPlist.strings` in `Resources/zh-Hans.lproj/InfoPlist.strings` (`茶米输入法`) and `Resources/en.lproj/InfoPlist.strings` (`ChimeIn`). With `CFBundleDevelopmentRegion=en`, locales outside `zh-Hans` automatically fall back to `en.lproj/InfoPlist.strings`; no unlocalized root `Resources/InfoPlist.strings` is bundled because CoreFoundation resolves root strings ahead of `.lproj` localizations.
 - **Socket path:** `<NSTemporaryDirectory()>/chimein-inline-v1.sock`, permissions `0600` (user-only).
 - **Peer authentication (both sides):**
   - Checks `getpeereid(fd) == getuid()` and `LOCAL_PEERPID`.
-  - Host verifies helper has bundle ID `com.chimein.inputmethod.Inline` and executable inside `~/Library/Input Methods/ChimeIn Inline.app/Contents/MacOS/ChimeInInline`.
-  - Helper verifies host has bundle ID `com.chimein.macos` and executable path ending in `.app/Contents/MacOS/chimein` — **eliminating any hardcoded `~/Desktop` install path assumption**.
+  - Both processes present bundle ID `com.chimein.inputmethod.chimein`. Each side accepts only the canonical installed peer executable under `/Library/Input Methods/ChimeIn.app` or `~/Library/Input Methods/ChimeIn.app`, or its own exact canonical sibling executable inside the same `.app` bundle during local testing (never an arbitrary suffix-matched path). Data stays in `~/Library/Application Support/com.chimein.macos/` and BYOK keys stay in Keychain service `com.chimein.macos.byok`.
 - **Wire framing:** `uint32_be length` (`<= 131,072` bytes) + UTF-8 JSON `{"op":"begin|update|finish|cancel","session":"<uuid>","target":<pid>,"text":"..."}` → 1-byte `EditResult` reply (`0=unavailable, 1=applied, 2=interrupted, 3=uncertain, 4=guarded`), `650 ms` socket timeout, 70 s stale-lease reaper.
 
 ---
@@ -199,10 +201,10 @@ Strictly implements [DESIGN.md](../DESIGN.md) with zero `NSGlassEffectView` / Li
 
 1. Ensures `vendor/nsh` matches pinned commit `7b4d3a743925613d6b709ed111032741c7f49383`.
 2. Generates bundled mixed Chinese-English `out/sample.wav` (`16 kHz`, mono, `LEI16`) if absent and stages `out/silero.gguf`.
-3. Builds `chimein` and `ChimeInInline` with `cargo build --locked --release` in `apps/macos`.
-4. Generates `ChimeIn.icns` from `assets/brand/chimein-icon-1024.png` via `sips` + `iconutil`, and rasterizes `chimein-mark-mono.svg` as a transparent black **G-M3 B** template (`menu-template@2x.png`, 36 × 36 px). The main app and Inline helper share both resources. AppKit tints the status image at 18 pt.
-5. Assembles `out/ChimeIn.app` (`com.chimein.macos`) and nested `Contents/Resources/ChimeIn Inline.app` (`com.chimein.inputmethod.Inline`) with `en.lproj` and `zh-Hans.lproj` strings.
-6. Signs the helper and app with an explicit identity or a locally available development or distribution certificate, falling back to ad-hoc signing. See the [release guide](release.md) for the forced ad-hoc rehearsal and the separate distribution gates.
+3. Builds `chimein` and `ChimeInIME` with `cargo build --locked --release` in `apps/macos`.
+4. Generates `ChimeIn.icns` from `assets/brand/chimein-icon-1024.png` via `sips` + `iconutil`, and rasterizes `chimein-mark-mono.svg` as a transparent black **G-M3 B** template (`menu-template@2x.png`, 36 × 36 px). The input method bundle uses both resources. AppKit tints the status image at 18 pt.
+5. Assembles `out/ChimeIn.app` (`com.chimein.inputmethod.chimein`, executable `ChimeInIME`) with UTF-16 `InfoPlist.strings` in `Resources/`, `zh-Hans.lproj`, and `en.lproj`. `package-pkg.sh` builds a `.pkg` whose payload is `Library/Input Methods/ChimeIn.app`. The postinstall script fixes ownership and permissions, removes leftover `ChimeIn Inline.app` copies, and registers the input source. It never reads or clears Application Support or Keychain.
+6. Signs both executables, the bundled dylib, and the app with an explicit identity or a locally available development or distribution certificate, falling back to ad-hoc signing. See the [release guide](release.md) for the forced ad-hoc rehearsal and the separate distribution gates.
 
 ---
 
@@ -212,7 +214,7 @@ Strictly implements [DESIGN.md](../DESIGN.md) with zero `NSGlassEffectView` / Li
 |---|---|
 | `cargo test --workspace` | `SessionEngine` (`M01–M04`), `RecoveryStore` (`M66–M67`, `M81–M83`, `M111`), `ModelRegistry` (`M54–M56`, `M84–M86`, `M107`), `TextProcessor` Non-Agent (`M103–M106`), `Preferences`/Shortcut validation (`M93–M102`), `i18n`, composition and virtual prompt readback (`M79–M80`). |
 | `./apps/macos/test-native.sh` | Hold and hands-free shortcuts, shared validation, `Composition` (`24/24` cancel + commit), single-use permits, delivery routing, Unicode events, isolated pasteboard, disposable Keychain and socket authentication. |
-| `ChimeInInline --verify-server` | `IMKServer` startup and `ChimeInInputController` class registration (`M75`, `M78`). |
+| `ChimeInIME --verify-server` | `IMKServer` startup and `ChimeInInputController` class registration (`M75`, `M78`). |
 | `chimein --check-catalog` | Live byte-length & SHA-256 verification across all five curated catalog models (`OK` for verified local copies, `MISS` for uninstalled, `FAIL` for corrupted). |
 | `chimein --probe --batch` | Real Metal inference on `Qwen3-ASR 0.6B` with bundled mixed Chinese-English `sample.wav`. |
 | `chimein --probe` | Real Metal streaming inference on `Nemotron 3.5 Streaming 0.6B` with partial/final timestamps (`M69`). |

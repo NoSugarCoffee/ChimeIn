@@ -303,8 +303,8 @@ impl Strings {
 
     pub fn live_preview_qwen_hint(&self) -> &'static str {
         self.pick(
-            "新配置默认开启：使用 Qwen3-ASR 0.6B 边说边出字，可能局部修正前文；可随时关闭。使用 ChimeIn Inline 时直接显示在光标处，否则走悬浮字幕。",
-            "Enabled by default for new profiles: Qwen3-ASR 0.6B streams words and may revise earlier text. Turn it off anytime. Inline with ChimeIn Inline or floating capsule otherwise.",
+            "新配置默认开启：使用 Qwen3-ASR 0.6B 边说边出字，可能局部修正前文；可随时关闭。使用茶米输入法时直接显示在光标处，否则走悬浮字幕。",
+            "Enabled by default for new profiles: Qwen3-ASR 0.6B streams words and may revise earlier text. Turn it off anytime. Inline with ChimeIn or floating capsule otherwise.",
         )
     }
 
@@ -326,6 +326,17 @@ impl Strings {
         self.pick(
             "在中文与英文、数字之间自动插入空格（如「明天 3 点核对 API」），完全在本地处理。",
             "Automatically insert spaces between Chinese text and English words or numbers locally on this Mac.",
+        )
+    }
+
+    pub fn omit_trailing_period_row(&self) -> &'static str {
+        self.pick("省略句末句号", "Omit trailing period")
+    }
+
+    pub fn omit_trailing_period_hint(&self) -> &'static str {
+        self.pick(
+            "听写完成时去掉末尾句号（。/.），保留问号与感叹号。句中插字与单行、搜索或地址输入框默认自动省略。",
+            "Drop a trailing period (. / 。) on finished dictation while keeping ? and !. Mid-sentence insertions and single-line, search, or address fields omit it automatically.",
         )
     }
 
@@ -403,5 +414,11 @@ mod tests {
         let en = Strings::new(Locale::En);
         assert_ne!(zh.ready(), en.ready());
         assert_ne!(zh.audio_stays_local(), en.audio_stays_local());
+        assert_eq!(zh.omit_trailing_period_row(), "省略句末句号");
+        assert_eq!(en.omit_trailing_period_row(), "Omit trailing period");
+        assert!(zh.omit_trailing_period_hint().contains("单行、搜索或地址"));
+        assert!(en
+            .omit_trailing_period_hint()
+            .contains("single-line, search, or address"));
     }
 }

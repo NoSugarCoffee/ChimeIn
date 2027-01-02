@@ -67,7 +67,7 @@ def main():
         assert "Milestone" not in home
         assert "Writing tools" not in home and "Smart Organization Off" not in home and "Sample transcript" not in home
         assert "Shortcuts & Microphone" in home and "Speech Recognition" in home and "Test & Cross-App" in home
-        assert home.index("Hold to speak:") < home.index("Toggle dictation:") < home.index("(Microphone)")
+        assert home.index("Push to talk:") < home.index("Hands-free dictation:") < home.index("(Microphone)")
         assert home.index("(Microphone)") < home.index("(Speech model)") < home.index("AXCheckBox (Live Preview)")
         assert "AXCheckBox (Live Preview)" in home
         assert "AXButton (Start Dictation)" not in home
@@ -100,7 +100,8 @@ def main():
         press("Add Text Model →)")
         models_tree = wait_for("Speech Models · On this Mac")["tree_markdown"]
         assert "Speech Models · Available to download" in models_tree
-        assert "Text Models · BYOK / Ollama" in models_tree
+        assert "Text Models · Cloud BYOK" in models_tree
+        assert "Ollama" not in models_tree
         assert "AXButton (Add Connection)" in models_tree
         for needle in (
             "Qwen3-ASR 0.6B",

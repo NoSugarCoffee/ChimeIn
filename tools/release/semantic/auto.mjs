@@ -85,7 +85,7 @@ async function main() {
   release(["auto-set", next], notes);
   release(["check", head]);
   git("add", "--", "apps/macos/Cargo.toml", "apps/macos/Cargo.lock", "apps/macos/Info.plist",
-    "apps/macos/InlineInfo.plist", "CHANGELOG.md");
+    "CHANGELOG.md");
   git("commit", "-qm", title);
 
   checkMain(head);

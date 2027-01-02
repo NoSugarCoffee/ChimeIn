@@ -1,5 +1,5 @@
 use super::target::{Capabilities, Host, Packet};
-use chimein_macos::{boundary, secure_input, wire::INLINE};
+use chimein_macos::{boundary, secure_input};
 use objc2::{rc::Retained, MainThreadMarker};
 use objc2_app_kit::{NSRunningApplication, NSWorkspace};
 use objc2_application_services::{
@@ -345,6 +345,20 @@ fn text_role(role: &str) -> bool {
     )
 }
 
+/// Single-line classification uses generic roles only. Text areas and web
+/// documents stay multiline even when a host also exposes a text field role
+/// on a nested control.
+pub(crate) fn single_line_field(role: &str, subrole: Option<&str>, web: bool) -> bool {
+    if web
+        || matches!(role, "AXTextArea" | "AXWebArea" | "AXSecureTextField")
+        || subrole == Some("AXSecureTextField")
+    {
+        return false;
+    }
+    matches!(role, "AXSearchField" | "AXComboBox" | "AXTextField")
+        || subrole == Some("AXSearchField")
+}
+
 /// Clipboard is allowed only when Accessibility shows there is no editor.
 /// Standard text roles stay editors even when a host reports them as not
 /// writable, so a failed insertion cannot become a clipboard write. Read-only
@@ -392,6 +406,55 @@ impl Editor {
     pub fn learning_field(&self) -> (i32, CFRetained<AXUIElement>) {
         (self.pid(), self.field.clone())
     }
+
+    /// Caret suffix and single-line role. Secure fields never reach this editor.
+    pub fn caret_context(&self) -> chimein_core::punctuation::CaretContext {
+        use chimein_core::punctuation::{clip_after_caret, CaretContext};
+        if chimein_macos::secure_input() || protected(&self.field) != Ok(false) {
+            return CaretContext::clipboard();
+        }
+        let subrole = string(&self.field, "AXSubrole").ok().flatten();
+        CaretContext {
+            after_caret: self.after_caret().map(|text| clip_after_caret(&text)),
+            single_line_field: single_line_field(&self.id.role, subrole.as_deref(), self.web),
+        }
+    }
+
+    fn after_caret(&self) -> Option<String> {
+        let selected = selection(&self.field).ok()??;
+        let start = selected.end;
+        if let Some(Some(count)) = self.count() {
+            if start >= count {
+                return Some(String::new());
+            }
+            let len = (count - start).min(chimein_core::punctuation::AFTER_CARET_LIMIT);
+            return self.read_suffix(start, len);
+        }
+        self.read_suffix(start, chimein_core::punctuation::AFTER_CARET_LIMIT)
+    }
+
+    fn read_suffix(&self, start: usize, len: usize) -> Option<String> {
+        if len == 0 {
+            return Some(String::new());
+        }
+        let mut raw = null();
+        let mut range = CFRange::new(start.try_into().ok()?, len.try_into().ok()?);
+        let param =
+            unsafe { AXValue::new(AXValueType::CFRange, NonNull::from(&mut range).cast())? };
+        let code = unsafe {
+            self.field.copy_parameterized_attribute_value(
+                &CFString::from_str("AXStringForRange"),
+                &param,
+                NonNull::from(&mut raw),
+            )
+        };
+        let text = copied(code, raw)
+            .ok()??
+            .downcast_ref::<CFString>()?
+            .to_string();
+        let units = text.encode_utf16().count();
+        (units > 0 && units <= len).then_some(text)
+    }
     fn count(&self) -> Option<Option<usize>> {
         match attr(&self.field, "AXNumberOfCharacters").ok()? {
             None => Some(None),
@@ -435,12 +498,8 @@ impl Host for Editor {
                 "AXTextArea" | "AXTextField" | "AXComboBox"
             ),
             web: self.web,
-            inline: self
-                .id
-                .source
-                .strip_suffix(".voice")
-                .unwrap_or(&self.id.source)
-                == INLINE,
+            inline: self.id.source == chimein_macos::wire::IME_MODE
+                || self.id.source == chimein_macos::wire::BUNDLE,
             writable: writable_text,
             value_writable: !writable_text && writable(f, "AXValue").ok()?,
             editable: flag(f, "AXEditable").ok()?,
@@ -770,5 +829,38 @@ mod tests {
             classify_focus(&facts(Some("AXTextArea"), None, None, true, true, true)),
             FocusKind::Protected
         );
+    }
+
+    #[test]
+    fn single_line_roles_exclude_text_areas_and_web_documents() {
+        assert!(single_line_field("AXSearchField", None, false));
+        assert!(single_line_field("AXComboBox", None, false));
+        assert!(single_line_field("AXTextField", None, false));
+        assert!(single_line_field(
+            "AXTextField",
+            Some("AXSearchField"),
+            false
+        ));
+        assert!(!single_line_field("AXTextArea", None, false));
+        assert!(!single_line_field("AXWebArea", None, false));
+        assert!(!single_line_field(
+            "AXTextField",
+            Some("AXSecureTextField"),
+            false
+        ));
+        assert!(!single_line_field(
+            "AXTextArea",
+            Some("AXSearchField"),
+            false
+        ));
+        // Nested controls inside an AXWebArea stay multiline so web composers do not drop periods.
+        assert!(!single_line_field("AXTextField", None, true));
+        assert!(!single_line_field("AXSearchField", None, true));
+        assert!(!single_line_field("AXComboBox", None, true));
+        assert!(!single_line_field(
+            "AXTextField",
+            Some("AXSearchField"),
+            true
+        ));
     }
 }

@@ -8,7 +8,7 @@ Native macOS 14+ (Apple Silicon) client for **ChimeIn**, built with **Rust + Lon
 ./package.sh
 ```
 
-`package.sh` verifies the pinned `longbridge/nsh` checkout (`v0.12.0`), runs `./generate-icons.sh` for the **G-M3 B** app icon and 18 pt @2x monochrome menu bar template, builds both Rust binaries, assembles `out/ChimeIn.app` and the nested optional `ChimeIn Inline.app` InputMethodKit helper, signs both, and verifies the bundle with `codesign --verify --strict --deep`.
+`package.sh` verifies the pinned `longbridge/nsh` checkout (`v0.12.0`), runs `./generate-icons.sh` for the **G-M3 B** app icon and 18 pt @2x monochrome menu bar template, builds `chimein` and `ChimeInIME`, assembles the Input Method bundle `out/ChimeIn.app`, signs it, and verifies the bundle with `codesign --verify --strict --deep`. Chinese display name is `茶米输入法`; English display name is `ChimeIn`. Build the installer with `./package-pkg.sh` after `package.sh`. The pkg payload is `Library/Input Methods/ChimeIn.app`. Local tests may copy the bundle to `~/Library/Input Methods/ChimeIn.app`, then add the input source in System Settings → Keyboard → Input Sources.
 
 For version changes, a credential-free candidate or external distribution, follow the [release guide](../../docs/release.md). Local builds automatically select the first valid Apple Development or Developer ID Application identity and fall back to ad-hoc signing. To select an identity explicitly, run
 
@@ -29,7 +29,7 @@ cd apps/macos && DYLD_LIBRARY_PATH="$PWD/out" cargo test -- --test-threads=1
 ./test-native.sh
 
 # 4. Verify bundled IMK server registration
-"out/ChimeIn.app/Contents/Resources/ChimeIn Inline.app/Contents/MacOS/ChimeInInline" --verify-server
+"out/ChimeIn.app/Contents/MacOS/ChimeInIME" --verify-server
 
 # 5. Verify pinned local five-model catalog SHA-256 digests
 #    (qwen3-asr-0.6b, qwen3-asr-1.7b, sensevoice-small, parakeet-tdt-0.6b-v2, nemotron-3.5-streaming-0.6b)

@@ -186,7 +186,7 @@ pub fn text_engine_summary(s: Strings, conn: Option<&ConnectionProfile>) -> Engi
         Some(c) => EngineSummary {
             title: format!("{} · {}", c.name, c.model),
             subtitle: s
-                .pick("本机模型 · 不联网", "Local model · Offline")
+                .pick("本机回环 · 不联网", "Local loopback · Offline")
                 .to_owned(),
             action_label: s.pick("切换模型 →", "Switch Model →"),
         },
@@ -194,8 +194,8 @@ pub fn text_engine_summary(s: Strings, conn: Option<&ConnectionProfile>) -> Engi
             title: s.pick("仅本机规则", "Local rules only").to_owned(),
             subtitle: s
                 .pick(
-                    "未配置文字模型，仅支持基础规则整理",
-                    "No text model configured; basic local rules only",
+                    "未配置云端文字模型，智能整理使用 ChimeIn 本机规则",
+                    "No cloud text model configured; Smart Organization uses ChimeIn local rules",
                 )
                 .to_owned(),
             action_label: s.pick("添加文字模型 →", "Add Text Model →"),
@@ -647,7 +647,7 @@ mod tests {
         conn.kind = ProviderKind::LocalOllama;
         conn.base_url = "http://127.0.0.1:11434/v1".into();
         let local_zh = text_engine_summary(zh, Some(&conn));
-        assert_eq!(local_zh.subtitle, "本机模型 · 不联网");
+        assert_eq!(local_zh.subtitle, "本机回环 · 不联网");
         assert_eq!(local_zh.action_label, "切换模型 →");
     }
 
