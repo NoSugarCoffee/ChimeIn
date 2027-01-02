@@ -13,11 +13,19 @@ impl MicAccess {
     pub fn label(self, s: Strings) -> &'static str {
         match self {
             Self::Granted => s.pick("已授权", "Granted"),
-            Self::NotAsked => s.pick("未询问", "Not asked"),
-            Self::Denied => s.pick("未授权", "Denied"),
+            Self::NotAsked => s.pick("尚未请求", "Not Requested"),
+            Self::Denied => s.pick("未授权", "Not Granted"),
             Self::Restricted => s.pick("受限制", "Restricted"),
             Self::Unknown => s.pick("未知", "Unknown"),
         }
+    }
+}
+
+pub fn ax_label(ax: Option<bool>, s: Strings) -> &'static str {
+    match ax {
+        Some(true) => s.pick("已授权", "Granted"),
+        Some(false) => s.pick("未授权", "Not Granted"),
+        None => s.pick("未知", "Unknown"),
     }
 }
 
@@ -49,8 +57,8 @@ impl Permissions {
                 "Microphone restricted. Contact your administrator.",
             ),
             (MicAccess::NotAsked, _) => s.pick(
-                "在「语音输入」的「试一下」旁点「开始」以请求麦克风权限",
-                "In Voice Input, click Start next to Try dictation to request microphone access.",
+                "在「听写」的「试说一句」旁点「开始」以请求麦克风权限",
+                "In Dictation, click Start next to Try Dictation to request microphone access.",
             ),
             (MicAccess::Denied, Some(false)) => s.pick(
                 "请在系统设置中开启两项权限",
@@ -200,7 +208,7 @@ mod tests {
                 "Allow microphone",
                 "开启麦克风",
             ),
-            (MicAccess::NotAsked, Some(true), "Try dictation", "试一下"),
+            (MicAccess::NotAsked, Some(true), "Try Dictation", "试说一句"),
             (MicAccess::Restricted, Some(true), "administrator", "管理员"),
             (MicAccess::Unknown, Some(true), "Try again", "重试"),
             (MicAccess::Granted, None, "Try again", "重试"),
@@ -213,5 +221,17 @@ mod tests {
             assert!(!state.notice(EN).contains("granted"));
             assert!(!state.notice(ZH).contains("均已授权"));
         }
+    }
+
+    #[test]
+    fn microphone_and_accessibility_labels_are_unified_for_granted_and_missing() {
+        assert_eq!(MicAccess::Granted.label(ZH), "已授权");
+        assert_eq!(ax_label(Some(true), ZH), "已授权");
+        assert_eq!(MicAccess::Granted.label(EN), "Granted");
+        assert_eq!(ax_label(Some(true), EN), "Granted");
+        assert_eq!(MicAccess::Denied.label(ZH), "未授权");
+        assert_eq!(ax_label(Some(false), ZH), "未授权");
+        assert_eq!(MicAccess::Denied.label(EN), "Not Granted");
+        assert_eq!(ax_label(Some(false), EN), "Not Granted");
     }
 }

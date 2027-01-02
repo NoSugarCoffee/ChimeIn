@@ -159,6 +159,14 @@ impl ProviderPreset {
     }
 }
 
+fn has_embedded_credentials(url: &str) -> bool {
+    let Some((_, rest)) = url.split_once("://") else {
+        return false;
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    authority.contains('@')
+}
+
 /// Returns the lowercase hostname of an `http`/`https` URL, ignoring userinfo and port.
 fn url_hostname(url: &str) -> Option<String> {
     let rest = url.split_once("://")?.1;
@@ -231,10 +239,11 @@ impl ConnectionProfile {
         let url = self.normalized_base_url();
         if url.contains(['|', '\\'])
             || url.chars().any(char::is_whitespace)
+            || has_embedded_credentials(&url)
             || self.model.contains('|')
             || !(url.starts_with("https://") || url.starts_with("http://"))
         {
-            bail!("Base URL must start with https:// or http://");
+            bail!("Base URL must start with https:// or http:// without spaces or embedded credentials");
         }
         if self.kind == ProviderKind::LocalOllama && !self.is_local_loopback() {
             bail!("Local Ollama connection must point to localhost / 127.0.0.1");
@@ -374,6 +383,40 @@ impl PrivacyConsent {
             ConsentFeature::ProofreadEn => self.allow_proofread_en = enabled,
             ConsentFeature::Translate => self.allow_translate = enabled,
         }
+        if !self.any_cloud_enabled() {
+            self.authorized_connection_id = None;
+            self.authorized_destination_fingerprint = None;
+        }
+    }
+
+    pub fn clear_feature_consent(&mut self, feature: ConsentFeature) {
+        match feature {
+            ConsentFeature::Organize => self.allow_organize = false,
+            ConsentFeature::ProofreadEn => self.allow_proofread_en = false,
+            ConsentFeature::Translate => self.allow_translate = false,
+        }
+        if !self.any_cloud_enabled() {
+            self.authorized_connection_id = None;
+            self.authorized_destination_fingerprint = None;
+        }
+    }
+
+    pub fn authorized_features(&self, conn: &ConnectionProfile) -> Vec<ConsentFeature> {
+        if !conn.requires_cloud_consent() {
+            return Vec::new();
+        }
+        [
+            ConsentFeature::Organize,
+            ConsentFeature::ProofreadEn,
+            ConsentFeature::Translate,
+        ]
+        .into_iter()
+        .filter(|&f| self.is_authorized(f, conn))
+        .collect()
+    }
+
+    pub fn authorized_count(&self, conn: &ConnectionProfile) -> usize {
+        self.authorized_features(conn).len()
     }
 
     pub fn revoke_all(&mut self) {
@@ -576,6 +619,53 @@ mod tests {
             };
             assert_eq!(ProviderPreset::detect(&profile), expected, "{base_url}");
         }
+    }
+
+    #[test]
+    fn clearing_last_feature_clears_destination_binding_and_rejects_url_credentials() {
+        let mut conn = sample_byok();
+        let mut consent = PrivacyConsent::default();
+
+        consent.set_feature_consent(ConsentFeature::Translate, true, &conn);
+        consent.set_feature_consent(ConsentFeature::ProofreadEn, true, &conn);
+        assert_eq!(consent.authorized_count(&conn), 2);
+
+        consent.clear_feature_consent(ConsentFeature::Translate);
+        assert_eq!(consent.authorized_count(&conn), 1);
+        assert!(consent.authorized_connection_id.is_some());
+
+        consent.set_feature_consent(ConsentFeature::ProofreadEn, false, &conn);
+        assert_eq!(consent.authorized_count(&conn), 0);
+        assert!(consent.authorized_connection_id.is_none());
+        assert!(consent.authorized_destination_fingerprint.is_none());
+
+        conn.base_url = "https://user:pass@api.openai.com/v1".into();
+        assert!(conn.validate().is_err());
+    }
+
+    #[test]
+    fn switching_connection_id_with_same_url_never_resurrects_consent() {
+        let mut store = ConnectionsStore::default();
+        let mut consent = PrivacyConsent::default();
+        let a = sample_byok();
+        let b = ConnectionProfile {
+            id: "openai-2".into(),
+            ..a.clone()
+        };
+        store.upsert(a.clone(), &mut consent).unwrap();
+        store.upsert(b.clone(), &mut consent).unwrap();
+        consent.set_feature_consent(ConsentFeature::Translate, true, &a);
+        assert!(consent.is_authorized(ConsentFeature::Translate, &a));
+
+        // Switch A -> B revokes consent even though B has identical protocol/URL/model
+        store.set_active(Some(b.id.clone()), &mut consent);
+        assert!(!consent.any_cloud_enabled());
+        assert!(!consent.is_authorized(ConsentFeature::Translate, &b));
+
+        // Switch B -> A must NOT resurrect A's old consent
+        store.set_active(Some(a.id.clone()), &mut consent);
+        assert!(!consent.any_cloud_enabled());
+        assert!(!consent.is_authorized(ConsentFeature::Translate, &a));
     }
 
     #[test]

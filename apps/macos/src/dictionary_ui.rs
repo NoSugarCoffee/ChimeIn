@@ -38,14 +38,14 @@ pub enum Action {
         aliases: Vec<String>,
     },
     Remove(String),
-    Toggle,
+    SetDeveloper(bool),
     Preview(PathBuf),
     Confirm,
     Cancel,
     ImportRime(PathBuf),
     ImportRimeFinished(Result<PinyinDictionaryStatus, DictionaryMessage>),
     RestoreRime,
-    ToggleLearn,
+    SetLearn(bool),
     AcceptSuggestion {
         wrong: String,
         right: String,
@@ -220,7 +220,7 @@ impl Panel {
         } = ctx;
         if !matches!(
             action,
-            Action::ToggleLearn
+            Action::SetLearn(_)
                 | Action::AcceptSuggestion { .. }
                 | Action::DismissSuggestion { .. }
                 | Action::ClearSuggestions
@@ -229,8 +229,7 @@ impl Panel {
         }
         self.notice.set(UiText::default());
         self.notice_ok.set(false);
-        if matches!(action, Action::ToggleLearn) {
-            let next = !prefs.learn_from_post_dictation_edits;
+        if let Action::SetLearn(next) = *action {
             if prefs_path.is_some_and(|path| {
                 prefs
                     .save_learn_from_post_dictation_edits(path, next)
@@ -451,7 +450,7 @@ impl Panel {
                 }
                 next = preview.merged;
             }
-            Action::Toggle => next.developer_enabled = !next.developer_enabled,
+            Action::SetDeveloper(enabled) => next.developer_enabled = enabled,
             Action::Remove(id) => {
                 if !next.remove(&id) {
                     return;
@@ -460,7 +459,7 @@ impl Panel {
             Action::ImportRime(_)
             | Action::ImportRimeFinished(_)
             | Action::RestoreRime
-            | Action::ToggleLearn
+            | Action::SetLearn(_)
             | Action::AcceptSuggestion { .. }
             | Action::DismissSuggestion { .. }
             | Action::ClearSuggestions => return,
@@ -532,15 +531,16 @@ impl Panel {
             );
         }
         let privacy = s.pick(
-                "仅在定稿时校正，不改变识别或实时预览。授权时可发送校正后的文字，词典留在本机。",
-                "Corrections apply to final text only. Recognition and live previews stay unchanged. Authorized tools may receive corrected text. Your dictionary stays on this Mac.",
-            );
+            "听写仅在定稿时校正。获准的服务可收到校正后的文字，词典留在本机。",
+            "Dictation corrections apply only to final text. Authorized services may receive corrected text. Your dictionary stays on this Mac.",
+        );
         let mut rows = panel(pal);
         let total;
-        let section;
+        let section: String;
+        let mut options_group: Option<View> = None;
         if let Some(p) = pending {
             use RowStatus::*;
-            section = s.pick("预览导入", "Preview import");
+            section = s.pick("预览导入", "Preview import").to_owned();
             total = p.rows.len();
             let [new, duplicate, conflict, invalid] =
                 [New, Duplicate, Conflict, Invalid].map(|k| p.count(k));
@@ -574,7 +574,11 @@ impl Panel {
         } else {
             let entries = self.entries.get();
             total = entries.len();
-            section = s.pick("个人词条", "Personal terms");
+            section = if s.is_zh() {
+                format!("个人词条（{total}）")
+            } else {
+                format!("Personal Terms ({total})")
+            };
             let dev_count = PersonalDictionary::developer_terms().len();
             let description = if s.is_zh() {
                 format!("{dev_count} 个本地词条，含 Claude Code、Codex、GitHub 和 VS Code。个人词条优先。")
@@ -586,39 +590,37 @@ impl Panel {
                 "UTF-8 文本每行一词，或 TSV 两列（首选拼写、逗号分隔的别名）。可先预览。",
                 "Preview UTF-8 text with one term per line, or TSV with a spelling and comma-separated aliases.",
             );
-            let title = s.pick("开发术语", "Developer terms");
-            content = content.child(group(
-                pal,
-                s.pick("内置词条", "Built-in terms"),
-                panel(pal).child(row(
-                    detail(pal, title, description),
-                    toggle(
-                        pal,
-                        title,
-                        move || self.developer_enabled.get(),
-                        || false,
-                        || send(Message::Dictionary(Action::Toggle)),
-                    ),
-                )),
-            ));
-            let learn_title = s.pick("听写后自动学习改字", "Learn from post-dictation edits");
+            let dev_title = s.pick("内置开发术语", "Built-in Developer Terms");
+            let learn_title = s.pick("根据改字建议新词", "Suggest Terms From Edits");
             let learn_hint = s.pick(
-                "仅在本机内存中短时比对刚插入的文字。自动跳过密码框，绝不上传。确认前不会写入词典。",
-                "Compares only the recent insertion in local memory. Repeated ChimeIn choices can join the same list. Password fields are skipped and nothing is uploaded. Nothing enters the dictionary until you add it.",
+                "本机短时比对刚插入的文字，自动跳过密码框，确认后才加入词典。",
+                "Compares recent edits in local memory, skips password fields, and asks before adding terms.",
             );
-            content = content.child(group(
+            options_group = Some(group(
                 pal,
-                learn_title,
-                panel(pal).child(row(
-                    detail(pal, learn_title, learn_hint),
-                    toggle(
-                        pal,
-                        learn_title,
-                        move || self.learn_enabled.get(),
-                        || false,
-                        || send(Message::Dictionary(Action::ToggleLearn)),
-                    ),
-                )),
+                s.pick("词条选项", "Dictionary Options"),
+                panel(pal)
+                    .child(row(
+                        detail(pal, dev_title, description),
+                        toggle(
+                            pal,
+                            dev_title,
+                            move || self.developer_enabled.get(),
+                            || false,
+                            |want| send(Message::Dictionary(Action::SetDeveloper(want))),
+                        ),
+                    ))
+                    .child(divider(pal))
+                    .child(row(
+                        detail(pal, learn_title, learn_hint),
+                        toggle(
+                            pal,
+                            learn_title,
+                            move || self.learn_enabled.get(),
+                            || false,
+                            |want| send(Message::Dictionary(Action::SetLearn(want))),
+                        ),
+                    )),
             ));
             let count = if s.is_zh() {
                 format!("{total} 个词条")
@@ -632,7 +634,7 @@ impl Panel {
                 action(
                     pal,
                     Secondary,
-                    s.pick("导入…", "Import…"),
+                    s.pick("导入词条…", "Import Terms…"),
                     move || mac::dialogs::choose_dictionary(s.is_zh()),
                 ),
             ));
@@ -673,51 +675,11 @@ impl Panel {
                 controls,
             ));
         }
-        let imported = matches!(rime_status, PinyinDictionaryStatus::Custom { .. });
-        let status_label = match &rime_status {
-            PinyinDictionaryStatus::Bundled => s
-                .pick(
-                    "内置 Apache-2.0 精简词库",
-                    "Built-in Apache-2.0 slim dictionary",
-                )
-                .to_owned(),
-            PinyinDictionaryStatus::Custom { display_name } => {
-                if s.is_zh() {
-                    format!("自定义 Rime 词库 · {display_name}")
-                } else {
-                    format!("Custom Rime dictionary · {display_name}")
-                }
-            }
-        };
-        let rime_hint = s.pick(
-            "ChimeIn 仅内置 Apache-2.0 精简词库，你可以自行导入本地 Rime 词库（如自定义 dict.yaml），所有词库仅保存在本机。",
-            "ChimeIn ships only a slim Apache-2.0 dictionary. You can import a local Rime dictionary such as a custom dict.yaml. Dictionaries stay on this Mac.",
-        );
-        let rime_rows = panel(pal)
-            .child(row(
-                detail(pal, s.pick("当前词库", "Current dictionary"), status_label),
-                actions()
-                    .child(
-                        action(
-                            pal,
-                            Secondary,
-                            s.pick("导入 Rime 词库…", "Import Rime dictionary…"),
-                            move || mac::dialogs::choose_rime_dictionary(s.is_zh()),
-                        )
-                        .disabled(rime_importing),
-                    )
-                    .child(
-                        action(
-                            pal,
-                            Secondary,
-                            s.pick("恢复默认", "Restore default"),
-                            || send(Message::Dictionary(Action::RestoreRime)),
-                        )
-                        .disabled(!imported || rime_importing),
-                    ),
-            ))
-            .child(divider(pal))
-            .child(row(note(pal, rime_hint), view()));
+
+        // 1. Personal Terms (or Import Preview) prominently on top
+        content = content.child(group(pal, section, rows));
+
+        // 2. Pending Suggestions (when present and not reviewing import)
         if !reviewing_import && !suggestions.is_empty() {
             let mut suggestion_rows = panel(pal);
             for (index, item) in suggestions.iter().enumerate() {
@@ -727,7 +689,7 @@ impl Panel {
                     format!("{} → {}", item.wrong, item.right)
                 };
                 let label_text = if item.source == SuggestionKind::TypingHabit {
-                    format!("{pair} · {}", s.pick("拼音常打", "Typed often"))
+                    format!("{pair} · {}", s.pick("拼音常打", "Frequently Typed"))
                 } else {
                     pair
                 };
@@ -744,7 +706,7 @@ impl Panel {
                         .child(action(
                             pal,
                             Primary,
-                            s.pick("加入词典", "Add"),
+                            s.pick("加入词典", "Add to Dictionary"),
                             move || {
                                 send(Message::Dictionary(Action::AcceptSuggestion {
                                     wrong: wrong.clone(),
@@ -776,25 +738,77 @@ impl Panel {
                 action(
                     pal,
                     Secondary,
-                    s.pick("清空建议", "Clear suggestions"),
+                    s.pick("清空建议", "Clear Suggestions"),
                     || send(Message::Dictionary(Action::ClearSuggestions)),
                 ),
             ));
+            let suggestion_heading = if s.is_zh() {
+                format!("待确认（{}）", suggestions.len())
+            } else {
+                format!("Suggestions ({})", suggestions.len())
+            };
+            content = content.child(group(pal, suggestion_heading, suggestion_rows));
+        }
+
+        // 3. Dictionary Options (Built-in Developer Terms + Suggest Terms From Edits)
+        if let Some(opts) = options_group {
+            content = content.child(opts);
+        }
+
+        // 4. Pinyin Typing Dictionary (hidden during import preview to avoid unrelated actions)
+        let imported = matches!(rime_status, PinyinDictionaryStatus::Custom { .. });
+        let status_label = match &rime_status {
+            PinyinDictionaryStatus::Bundled => s
+                .pick(
+                    "内置 Apache-2.0 精简词库",
+                    "Built-in Apache-2.0 slim dictionary",
+                )
+                .to_owned(),
+            PinyinDictionaryStatus::Custom { display_name } => {
+                if s.is_zh() {
+                    format!("自定义 Rime 词库 · {display_name}")
+                } else {
+                    format!("Custom Rime dictionary · {display_name}")
+                }
+            }
+        };
+        let rime_hint = s.pick(
+            "ChimeIn 仅内置 Apache-2.0 精简词库，你可以自行导入本地 Rime 词库（如自定义 dict.yaml），所有词库仅保存在本机。",
+            "ChimeIn ships only a slim Apache-2.0 dictionary. You can import a local Rime dictionary such as a custom dict.yaml. Dictionaries stay on this Mac.",
+        );
+        let rime_rows = panel(pal)
+            .child(row(
+                detail(pal, s.pick("当前词库", "Current dictionary"), status_label),
+                actions()
+                    .child(
+                        action(
+                            pal,
+                            Secondary,
+                            s.pick("导入 Rime 词库…", "Import Rime Dictionary…"),
+                            move || mac::dialogs::choose_rime_dictionary(s.is_zh()),
+                        )
+                        .disabled(rime_importing),
+                    )
+                    .child(
+                        action(
+                            pal,
+                            Secondary,
+                            s.pick("恢复内置词库", "Restore Built-in Dictionary"),
+                            || send(Message::Dictionary(Action::RestoreRime)),
+                        )
+                        .disabled(!imported || rime_importing),
+                    ),
+            ))
+            .child(divider(pal))
+            .child(row(note(pal, rime_hint), view()));
+        if !reviewing_import {
             content = content.child(group(
                 pal,
-                s.pick("改字学习建议", "Suggested from edits"),
-                suggestion_rows,
+                s.pick("拼音输入词库", "Pinyin Typing Dictionary"),
+                rime_rows,
             ));
         }
-        scroll().flex_1().child(
-            content
-                .child(group(pal, section, rows))
-                .child(group(
-                    pal,
-                    s.pick("拼音输入词库", "Pinyin Typing Dictionary"),
-                    rime_rows,
-                ))
-                .child(note(pal, privacy)),
-        )
+
+        scroll().flex_1().child(content.child(note(pal, privacy)))
     }
 }

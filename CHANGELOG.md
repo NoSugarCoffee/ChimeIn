@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- feat(macos): consolidate Settings into 4 Material 3 left-rail panes (Dictation, Text Processing, Dictionary, Speech Models), split Auto Polish and Voice Commands with single-switch explicit per-feature consent confirmation, move BYOK connection management and cloud revocation into Text Processing, fix `llm.rs` local-cleanup + cloud-proofread task planning, harden atomic consent/revocation persistence with fail-closed recovery, propagate Keychain delete errors, and safely migrate legacy preferences without increasing cloud sending
 - fix(macos): update OpenRouter and Gemini default model presets to live Gemini 3.8 Flash and surface sanitized HTTP error messages on connection failures
 - feat(macos): add confirmed Uninstall (`卸载`) for downloaded local speech models with on-disk size reporting, strict managed-directory path safety, graceful worker unload, and automatic fallback or unselected state recovery
 - fix(macos): tolerate Chromium/Electron `AXSelectedTextRanges` `-25200` errors, support multiline `Shift+Return` insertion on web editors (and single-line newline collapsing), harden AX focus watching and non-inline Unicode routing, align LLM write permits to 12 s, add privacy-safe delivery diagnostic logging, and automatically copy non-secure failed/unconfirmed writes to the local clipboard (`⌘V` to paste) while preserving secure/cancel/empty/lock/success boundaries

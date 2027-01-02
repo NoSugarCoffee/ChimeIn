@@ -132,8 +132,14 @@ impl Drop for Distributed {
 }
 
 static DARK: AtomicBool = AtomicBool::new(false);
+static CONSENT_DIALOG_OPEN: AtomicBool = AtomicBool::new(false);
+
 pub fn dark() -> bool {
     DARK.load(Ordering::Relaxed)
+}
+
+pub fn set_consent_dialog_open(open: bool) {
+    CONSENT_DIALOG_OPEN.store(open, Ordering::Relaxed);
 }
 fn refresh(m: MainThreadMarker) {
     let app = NSApplication::sharedApplication(m);
@@ -160,12 +166,35 @@ pub fn setup(icon: PathBuf, strings: crate::Strings, choice: Option<crate::Local
     thread_local! {
         static OBSERVERS:RefCell<Vec<Observer>>=const{RefCell::new(Vec::new())};
         static DISTRIBUTED:RefCell<Vec<Distributed>>=const{RefCell::new(Vec::new())};
+        static ESCAPE_MONITOR:RefCell<Option<Retained<AnyObject>>>=const{RefCell::new(None)};
     }
     on_main(move |m| {
         refresh(m);
         menu::install(m, icon, strings, choice);
         shortcuts::install(m);
         practice::set_language(strings.is_zh());
+        let esc_block = RcBlock::new(|event: NonNull<NSEvent>| -> *mut NSEvent {
+            let e = unsafe { event.as_ref() };
+            if CONSENT_DIALOG_OPEN.load(Ordering::Relaxed)
+                && e.keyCode() == 53
+                && e.modifierFlags()
+                    .intersection(
+                        NSEventModifierFlags::Command
+                            | NSEventModifierFlags::Option
+                            | NSEventModifierFlags::Control
+                            | NSEventModifierFlags::Shift,
+                    )
+                    .is_empty()
+            {
+                send(Message::CancelPendingConsent);
+                return std::ptr::null_mut();
+            }
+            event.as_ptr()
+        });
+        let monitor = unsafe {
+            NSEvent::addLocalMonitorForEventsMatchingMask_handler(NSEventMask::KeyDown, &esc_block)
+        };
+        ESCAPE_MONITOR.set(monitor);
         let local = NSNotificationCenter::defaultCenter();
         let workspace = NSWorkspace::sharedWorkspace().notificationCenter();
         OBSERVERS.set(unsafe {
@@ -193,7 +222,8 @@ pub fn setup(icon: PathBuf, strings: crate::Strings, choice: Option<crate::Local
                     shortcuts::blur()
                 }),
                 Observer::new(local.clone(), NSWindowDidBecomeKeyNotification, |_| {
-                    send(Message::RefreshMicrophones)
+                    send(Message::RefreshMicrophones);
+                    send(Message::RefreshPermissionsQuiet);
                 }),
                 Observer::new(
                     local.clone(),
@@ -215,8 +245,7 @@ pub fn setup(icon: PathBuf, strings: crate::Strings, choice: Option<crate::Local
             }),
             Distributed::new(m, chimein_macos::wire::SHOW_PERMISSIONS, |m| {
                 NSApplication::sharedApplication(m).activate();
-                send(Message::SelectTab(crate::NavTab::Privacy));
-                send(Message::ShowMainWindow)
+                send(Message::ShowPermissions);
             }),
             Distributed::new(m, "com.apple.screenIsLocked", |_| emit(Key::Purge)),
             Distributed::new(m, "AppleInterfaceThemeChangedNotification", |_| {

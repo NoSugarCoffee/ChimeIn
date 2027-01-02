@@ -18,8 +18,8 @@ Dictation lets a user capture Chinese-English mixed speech locally on Apple Sili
 
 ## How to get to it (user POV)
 
-- Open the `Voice Input` tab in the main `ChimeIn` window and find `Try dictation` under `Test & Cross-App`. `Start` uses the microphone and `Finish` ends recording. For `Play Sample` or `Practice`, use setup or choose `Show Help` under `Dictation Help`.
-- Toggle `Live Preview` (AX value 1 on a clean Qwen profile, AX value 0 after turning it off), toggle `Auto-space Chinese, English, and numbers` (default On, AX value 1), toggle `Omit trailing period` (default Off, AX value 0), or open the `Speech model` menu on the `Voice Input` tab.
+- Open the `Dictation` tab in the main `ChimeIn` window and find `Try Dictation` under `Shortcuts & Microphone`. `Start` uses the microphone and `Finish` ends recording. Expand `Permissions & Other Apps` for Microphone/Accessibility status, `Open System Settings`, `Add ChimeIn…`, and `Recheck`. For `Play Sample` or `Practice`, use setup or choose `Show Help` under `Dictation Help`.
+- Toggle `Live Preview` (AX value 1 on a clean Qwen profile, AX value 0 after turning it off), toggle `Auto-space Chinese, English, and numbers` (default On, AX value 1), toggle `Omit Final Period` (default Off, AX value 0), or open the `Speech Model` menu under `Recognition & Format` on the `Dictation` tab.
 - Select a keycap or `Set shortcut…` in either shortcut row. Single modifiers commit on release, multi-modifier combinations (e.g. `⌃+⌥`, `Fn+⌥`) commit on release of the peak modifier set, and modifier + key chords (e.g. `⌥+Space`, `⇧+⌘+D`) or function keys (`F5`) commit immediately on keydown. Use `Clear` (`Clear push-to-talk shortcut` or `Clear hands-free dictation shortcut`) to clear one binding. Choose the system default or a named device from `Microphone`. Hold the configured shortcut or tap the hands-free shortcut in the guest scratch editor or Practice.
 - Trigger `Start Dictation` from the `ChimeIn` menu bar status icon. Inspect each recovery slot in both Settings and the menu.
 - Run `ChimeIn --probe --batch` or `ChimeIn --probe` from a terminal.

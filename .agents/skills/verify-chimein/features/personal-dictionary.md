@@ -24,12 +24,10 @@ Personal dictionary lets a user add preferred spellings (names, product terms, a
 ## How to get to it (user POV)
 
 - Choose `Dictionary` in the left navigation rail.
-- Choose `Add Term` to open the native entry modal, fill `Preferred` and optional comma-separated `Aliases`, and choose `Add`.
-- Choose `Remove` on an existing entry row to delete it.
-- Toggle `AXCheckBox (Developer terms)` under `Built-in terms`.
-- Choose `Import…`, select UTF-8 text or TSV, review each page and choose `Cancel` or `Import new terms`.
-- At the bottom of the Dictionary page, read **Pinyin Typing Dictionary**, choose `Import Rime dictionary…` to pick a local `.dict.yaml` or `.schema.yaml` file or directory, or choose `Restore default` after a custom import.
-- Toggle `AXCheckBox (Learn from post-dictation edits)`. When suggestions exist, choose `Add`, `Dismiss`, or `Clear suggestions`.
+- **Personal Terms ({n})** sits prominently on top: choose `Add Term` to open the native entry modal, fill `Preferred` and optional comma-separated `Aliases`, choose `Add`, or choose `Remove` on an existing entry row. Choose `Import Terms…` to preview UTF-8 text or TSV and choose `Cancel` or `Import new terms`.
+- When pending suggestions exist, **Suggestions ({n})** appears right below Personal Terms with `Add to Dictionary`, `Dismiss`, and `Clear Suggestions`.
+- Under **Dictionary Options**, toggle `AXCheckBox (Built-in Developer Terms)` and `AXCheckBox (Suggest Terms From Edits)`.
+- At the bottom of the Dictionary page, read **Pinyin Typing Dictionary**, choose `Import Rime Dictionary…` to pick a local `.dict.yaml` or `.schema.yaml` file or directory, or choose `Restore Built-in Dictionary` after a custom import.
 - Open Dictionary, then commit a non-default ChimeIn candidate three times outside a password field while `Learn from post-dictation edits` is on. The first commit leaves the suggestion list unchanged. The open Dictionary page shows the queued pair after the third commit, and choosing `Add` stores it.
 
 ## Driving it with verify-chimein & cua-driver

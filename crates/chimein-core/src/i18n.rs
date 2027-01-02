@@ -190,8 +190,8 @@ impl Strings {
 
     pub fn model_missing(&self) -> &'static str {
         self.pick(
-            "本地模型未下载 · 请在「模型」下载",
-            "Local model missing · Download in Models",
+            "本地模型未下载 · 请在「语音模型」下载",
+            "Local model missing · Download in Speech Models",
         )
     }
 
@@ -343,17 +343,17 @@ impl Strings {
 
     pub fn text_model_v11_hint(&self) -> &'static str {
         self.pick(
-            "默认保留原文 · 可在「智能整理」与「模型」中配置",
-            "Raw transcript by default · Configure in Smart Organization and Models",
+            "默认保留原文 · 可在「文字处理」中配置",
+            "Raw transcript by default · Configure in Text Processing",
         )
     }
 
     pub fn dictation_tab(&self) -> &'static str {
-        self.pick("语音输入", "Voice Input")
+        self.pick("听写", "Dictation")
     }
 
     pub fn writing_tab(&self) -> &'static str {
-        self.pick("智能整理", "Smart Organization")
+        self.pick("文字处理", "Text Processing")
     }
 
     pub fn dictionary_tab(&self) -> &'static str {
@@ -361,35 +361,31 @@ impl Strings {
     }
 
     pub fn models_tab(&self) -> &'static str {
-        self.pick("模型", "Models")
-    }
-
-    pub fn privacy_tab(&self) -> &'static str {
-        self.pick("权限与隐私", "Permissions & Privacy")
+        self.pick("语音模型", "Speech Models")
     }
 
     pub fn text_model_active_label(&self) -> &'static str {
-        self.pick("文字处理 (LLM)", "Text (LLM)")
+        self.pick("文字服务", "Text Service")
     }
 
     pub fn smart_org_label(&self) -> &'static str {
-        self.pick("智能整理", "Smart Organization")
+        self.pick("整理口语", "Clean Up Speech")
     }
 
     pub fn proofread_en_label(&self) -> &'static str {
-        self.pick("英文语法纠错", "English Proofreading")
+        self.pick("英文纠错", "Proofread English")
     }
 
     pub fn explicit_translate_label(&self) -> &'static str {
-        self.pick("按口令翻译", "Translate on request")
+        self.pick("按口令翻译", "Translate on Request")
     }
 
     pub fn connections_heading(&self) -> &'static str {
-        self.pick("模型连接", "Connections")
+        self.pick("文字服务", "Text Service")
     }
 
     pub fn add_connection_btn(&self) -> &'static str {
-        self.pick("添加连接", "Add Connection")
+        self.pick("添加连接…", "Add Connection…")
     }
 
     pub fn add_term_btn(&self) -> &'static str {
@@ -397,10 +393,7 @@ impl Strings {
     }
 
     pub fn original_transcript_label(&self) -> &'static str {
-        self.pick(
-            "原始转写（可随时复制还原）",
-            "Original Transcript (reversible)",
-        )
+        self.pick("原始转写", "Original Transcript")
     }
 
     pub fn shortcuts_row(&self) -> &'static str {
@@ -459,7 +452,7 @@ impl Strings {
     }
 
     pub fn omit_trailing_period_row(&self) -> &'static str {
-        self.pick("省略句末句号", "Omit trailing period")
+        self.pick("省略句末句号", "Omit Final Period")
     }
 
     pub fn omit_trailing_period_hint(&self) -> &'static str {
@@ -544,7 +537,7 @@ mod tests {
         assert_ne!(zh.ready(), en.ready());
         assert_ne!(zh.audio_stays_local(), en.audio_stays_local());
         assert_eq!(zh.omit_trailing_period_row(), "省略句末句号");
-        assert_eq!(en.omit_trailing_period_row(), "Omit trailing period");
+        assert_eq!(en.omit_trailing_period_row(), "Omit Final Period");
         assert!(zh.omit_trailing_period_hint().contains("单行、搜索或地址"));
         assert!(en
             .omit_trailing_period_hint()
