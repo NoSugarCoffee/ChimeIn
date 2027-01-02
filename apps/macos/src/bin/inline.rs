@@ -1,6 +1,7 @@
 use chimein_core::{
     dictionary::PersonalDictionary,
     input::{Composition, Edit, TextTarget},
+    punctuation::{apply_trailing_punctuation, clip_after_caret, CaretContext, AFTER_CARET_LIMIT},
     typing::{
         CompositionState, PersonalDictionaryTypingEngine, TypingEngine, UserDictionaryConfig,
     },
@@ -36,8 +37,8 @@ use objc2_app_kit::{
     NSWindowStyleMask, NSWorkspace,
 };
 use objc2_foundation::{
-    NSArray, NSBundle, NSDictionary, NSLocale, NSNotFound, NSPoint, NSRange, NSRect, NSSize,
-    NSString,
+    NSArray, NSAttributedString, NSBundle, NSDictionary, NSLocale, NSNotFound, NSPoint, NSRange,
+    NSRect, NSSize, NSString,
 };
 use objc2_input_method_kit::{IMKInputController, IMKServer};
 use std::{
@@ -122,6 +123,39 @@ struct Lease {
     pid: i32,
     edit: Composition<Client>,
     updated: Instant,
+    caret: CaretContext,
+}
+
+/// Read a short IMK suffix after the caret. A failed or secure read stays `None`.
+fn imk_after_caret(proxy: &AnyObject) -> Option<String> {
+    if secure_input() {
+        return None;
+    }
+    let selected: NSRange = unsafe { msg_send![proxy, selectedRange] };
+    if selected.location == NSNotFound as usize {
+        return None;
+    }
+    let selected = range(selected)?;
+    let start = selected.end;
+    let has_string_from_range: bool =
+        unsafe { msg_send![proxy, respondsToSelector: sel!(stringFromRange:actualRange:)] };
+    if has_string_from_range {
+        let text: Option<Retained<NSString>> = unsafe {
+            msg_send![proxy, stringFromRange: NSRange::new(start, AFTER_CARET_LIMIT), actualRange: std::ptr::null_mut::<NSRange>()]
+        };
+        if let Some(text) = text {
+            return Some(clip_after_caret(&text.to_string()));
+        }
+    }
+    let has_attributed: bool =
+        unsafe { msg_send![proxy, respondsToSelector: sel!(attributedSubstringFromRange:)] };
+    if !has_attributed {
+        return None;
+    }
+    let attributed: Option<Retained<NSAttributedString>> = unsafe {
+        msg_send![proxy, attributedSubstringFromRange: NSRange::new(start, AFTER_CARET_LIMIT)]
+    };
+    attributed.map(|value| clip_after_caret(&value.string().to_string()))
 }
 
 struct NativePanel {
@@ -1020,6 +1054,12 @@ fn process(p: Payload) -> Edit {
         }
         hide_panel();
 
+        let caret = CaretContext {
+            after_caret: imk_after_caret(&proxy),
+            // Single-line role is decided by the host Accessibility snapshot.
+            // This lease only supplies the IMK suffix captured before preview.
+            single_line_field: false,
+        };
         let client = Client {
             pid: p.target,
             owner: Weak::from_retained(&c),
@@ -1038,6 +1078,7 @@ fn process(p: Payload) -> Edit {
             pid: p.target,
             updated: Instant::now(),
             edit,
+            caret,
         }));
         return Edit::Applied;
     }
@@ -1069,7 +1110,11 @@ fn process(p: Payload) -> Edit {
             r
         }
         Op::Finish => {
-            let r = l.edit.finish(Some(&p.text));
+            // The host already applied the preference and single-line rule.
+            // Reapply with the IMK suffix so a missed Accessibility read still
+            // drops a period before existing text. The transform is idempotent.
+            let text = apply_trailing_punctuation(&p.text, &l.caret, false);
+            let r = l.edit.finish(Some(&text));
             SESSION.with_borrow_mut(|slot| {
                 if let Some(s) = slot.as_mut() {
                     s.on_voice_end();

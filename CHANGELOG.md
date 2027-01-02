@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- feat(core): drop a trailing statement period for mid-sentence insertion, single-line fields, and the optional Omit trailing period switch
 - fix(macos): replace blocking BYOK alert modal with native NSH cloud connection editor, add OpenRouter first-class preset and recommended models, and remove Ollama UI entry points
 - feat(macos): ship ChimeIn as the native Input Method bundle and pkg installer. The input-method bundle identifier is `com.chimein.inputmethod.chimein` so macOS lists it; settings, dictionaries, models, and Keychain items stay under `com.chimein.macos`.
 

@@ -5,6 +5,7 @@ pub mod file_lock;
 pub mod i18n;
 pub mod input;
 pub mod processor;
+pub mod punctuation;
 pub mod recognizer;
 pub mod recovery;
 pub mod registry;

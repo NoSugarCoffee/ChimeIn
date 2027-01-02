@@ -329,6 +329,17 @@ impl Strings {
         )
     }
 
+    pub fn omit_trailing_period_row(&self) -> &'static str {
+        self.pick("省略句末句号", "Omit trailing period")
+    }
+
+    pub fn omit_trailing_period_hint(&self) -> &'static str {
+        self.pick(
+            "听写完成时去掉末尾句号（。/.），保留问号与感叹号。句中插字与单行、搜索或地址输入框默认自动省略。",
+            "Drop a trailing period (. / 。) on finished dictation while keeping ? and !. Mid-sentence insertions and single-line, search, or address fields omit it automatically.",
+        )
+    }
+
     pub fn start_recording(&self) -> &'static str {
         self.pick("开始录音", "Start Dictation")
     }
@@ -403,5 +414,11 @@ mod tests {
         let en = Strings::new(Locale::En);
         assert_ne!(zh.ready(), en.ready());
         assert_ne!(zh.audio_stays_local(), en.audio_stays_local());
+        assert_eq!(zh.omit_trailing_period_row(), "省略句末句号");
+        assert_eq!(en.omit_trailing_period_row(), "Omit trailing period");
+        assert!(zh.omit_trailing_period_hint().contains("单行、搜索或地址"));
+        assert!(en
+            .omit_trailing_period_hint()
+            .contains("single-line, search, or address"));
     }
 }

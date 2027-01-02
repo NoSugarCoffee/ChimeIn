@@ -8,7 +8,7 @@ This directory is the maintained source for verifying the user-facing behavior o
 
 Use the [matrix](../cases.csv) and [runbook](../RUNBOOK.md) with each chapter. Each ID specifies a fixture, trigger, observable result and related gate. Run `python3 "$VERIFY/scripts/cases.py" window-and-menubar` for a whole chapter. Drive every row before claiming chapter coverage. Skip with a reason when prerequisites are unavailable. A file check, protocol test or AX transition has a narrower scope than the full case.
 
-- U001–U220 cover control and state combinations, including secondary entry points and disabled states. Keep these IDs stable across UI migrations.
+- U001–U223 cover control and state combinations, including secondary entry points and disabled states. Keep these IDs stable across UI migrations.
 - R001–R073 cover behavioral outcomes such as receipt loss and data retention. C001–C008 are CLI branches. N001–N038 cover language, app version, permission feedback, Keychain error dismissal, cross-chat risks, the left rail, model-dependent first use and setup persistence.
 - S001–S006 cover shortcut persistence failure, key repeat during editing, narrow bilingual controls, typing with a solo modifier, multi-modifier combo recording and `CGEventTap` key/repeat suppression.
 - P001–P012 cover shortcut copy without an editor, clipboard ownership changes, interruptions, each browser and Electron read-only web area and message list, password refusal, editor insertion that leaves the clipboard intact, copy while ChimeIn itself is frontmost on a non-editor control outside the practice field, a Finder list, and insertion into a focused ChimeIn settings or dictionary editor outside the practice field.
