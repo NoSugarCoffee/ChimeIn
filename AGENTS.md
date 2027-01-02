@@ -46,7 +46,7 @@ For iOS builds and extension checks, follow [the iPhone guide](apps/ios/README.m
   ```bash
   (cd apps/macos && cargo test --release)
   ```
-- **Build & sign release bundle (`apps/macos/out/ChimeIn.app` + nested `ChimeIn Inline.app`):**
+- **Build & sign the input method bundle (`apps/macos/out/ChimeIn.app`) and optional pkg:**
   ```bash
   (cd apps/macos && ./package.sh)
   ```

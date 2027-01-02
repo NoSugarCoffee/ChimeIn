@@ -11,15 +11,26 @@ use std::{
             net::{UnixListener, UnixStream},
         },
     },
-    path::PathBuf,
+    path::{Path, PathBuf},
     time::Duration,
 };
 
-pub const HOST: &str = "com.chimein.macos";
-pub const INLINE: &str = "com.chimein.inputmethod.Inline";
+/// macOS enumerates an input method only when the bundle identifier contains `.inputmethod.`.
+/// Data and Keychain stay on `com.chimein.macos` so existing profiles keep working.
+pub const BUNDLE: &str = "com.chimein.inputmethod.chimein";
+pub const HOST: &str = BUNDLE;
+pub const IME: &str = BUNDLE;
+pub const IME_MODE: &str = "com.chimein.inputmethod.chimein.pinyin";
+pub const IME_EXECUTABLE: &str = "ChimeInIME";
+/// IPC role for the Input Method process. Distinct from the shared bundle identifier.
+pub const INLINE: &str = "ime";
+/// IPC role for the dictation host process.
+pub const HOST_PEER: &str = "host";
 /// Inline posts this after it queues a dictionary suggestion. The host process
 /// reloads the open Dictionary page; Inline cannot reach that UI directly.
 pub const SUGGESTIONS_UPDATED: &str = "com.chimein.macos.suggestions-updated";
+pub const SHOW_SETTINGS: &str = "com.chimein.macos.show-settings";
+pub const SHOW_PERMISSIONS: &str = "com.chimein.macos.show-permissions";
 const LIMIT: usize = 131072;
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -42,7 +53,91 @@ pub struct Payload {
 pub fn installed() -> PathBuf {
     std::env::home_dir()
         .expect("macOS home directory")
-        .join("Library/Input Methods/ChimeIn Inline.app")
+        .join("Library/Input Methods/ChimeIn.app")
+}
+
+pub fn system_installed() -> PathBuf {
+    PathBuf::from("/Library/Input Methods/ChimeIn.app")
+}
+
+pub const HOST_EXECUTABLE: &str = "chimein";
+
+fn bundle_executable(bundle: &Path, name: &str) -> PathBuf {
+    bundle.join("Contents/MacOS").join(name)
+}
+
+fn current_bundle_sibling(name: &str) -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?.canonicalize().ok()?;
+    let macos = exe.parent()?;
+    let contents = macos.parent()?;
+    let bundle = contents.parent()?;
+    if macos.file_name().and_then(|s| s.to_str()) != Some("MacOS")
+        || contents.file_name().and_then(|s| s.to_str()) != Some("Contents")
+        || bundle.extension().and_then(|s| s.to_str()) != Some("app")
+    {
+        return None;
+    }
+    macos.join(name).canonicalize().ok()
+}
+
+fn peer_path_allowed_with_sibling(path: &Path, executable: &str, sibling: Option<&Path>) -> bool {
+    let Ok(path) = path.canonicalize() else {
+        return false;
+    };
+    let allowed = [installed(), system_installed()];
+    if allowed.iter().any(|bundle| {
+        bundle_executable(bundle, executable)
+            .canonicalize()
+            .ok()
+            .is_some_and(|expected| expected == path)
+    }) {
+        return true;
+    }
+    // Local verification running directly from a packaged bundle (e.g. apps/macos/out/ChimeIn.app)
+    // trusts only the exact canonical sibling executable inside the same bundle, never an arbitrary
+    // suffix-matched path elsewhere on disk.
+    sibling
+        .and_then(|s| s.canonicalize().ok())
+        .is_some_and(|expected| expected == path)
+}
+
+pub fn ime_path_allowed(path: &Path) -> bool {
+    let sibling = current_bundle_sibling(IME_EXECUTABLE);
+    peer_path_allowed_with_sibling(path, IME_EXECUTABLE, sibling.as_deref())
+}
+
+pub fn host_path_allowed(path: &Path) -> bool {
+    let sibling = current_bundle_sibling(HOST_EXECUTABLE);
+    peer_path_allowed_with_sibling(path, HOST_EXECUTABLE, sibling.as_deref())
+}
+
+fn host_ready_marker_path(uid: u32, pid: i32) -> PathBuf {
+    std::env::temp_dir().join(format!("chimein-host-ready-{uid}-{pid}"))
+}
+
+pub fn mark_host_ready() {
+    let uid = unsafe { libc::getuid() };
+    let pid = std::process::id() as i32;
+    let path = host_ready_marker_path(uid, pid);
+    if fs::write(&path, b"ready").is_ok() {
+        let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o600));
+    }
+}
+
+pub fn clear_host_ready() {
+    let uid = unsafe { libc::getuid() };
+    let pid = std::process::id() as i32;
+    let _ = fs::remove_file(host_ready_marker_path(uid, pid));
+}
+
+pub fn is_host_ready(pid: i32) -> bool {
+    if pid <= 0 {
+        return false;
+    }
+    let uid = unsafe { libc::getuid() };
+    let path = host_ready_marker_path(uid, pid);
+    path.symlink_metadata()
+        .is_ok_and(|m| m.file_type().is_file() && m.uid() == uid)
 }
 fn socket_path() -> PathBuf {
     std::env::temp_dir().join("chimein-inline-v1.sock")
@@ -115,16 +210,11 @@ fn verify_process(_: objc2::MainThreadMarker, pid: i32, peer: &str) -> io::Resul
             .to_string(),
     )
     .canonicalize()?;
-    if id.to_string() != peer
+    // Both processes share the input-method bundle identifier, so the role is the executable path.
+    if id.to_string() != BUNDLE
         || !match peer {
-            INLINE => {
-                path == installed()
-                    .join("Contents/MacOS/ChimeInInline")
-                    .canonicalize()?
-            }
-            HOST => path
-                .to_string_lossy()
-                .ends_with(".app/Contents/MacOS/chimein"),
+            INLINE => ime_path_allowed(&path),
+            HOST_PEER => host_path_allowed(&path),
             _ => false,
         }
     {
@@ -195,6 +285,65 @@ mod tests {
     #[test]
     fn suggestions_updated_notification_is_shared() {
         assert_eq!(SUGGESTIONS_UPDATED, "com.chimein.macos.suggestions-updated");
+        assert_eq!(SHOW_SETTINGS, "com.chimein.macos.show-settings");
+        assert_eq!(IME_MODE, "com.chimein.inputmethod.chimein.pinyin");
+        assert_eq!(BUNDLE, "com.chimein.inputmethod.chimein");
+    }
+
+    #[test]
+    fn ime_peer_accepts_same_bundle_sibling_and_rejects_spoof_or_host() {
+        let root = std::env::temp_dir().join(format!("chimein-ime-peer-{}", std::process::id()));
+        let ime = root.join("ChimeIn.app/Contents/MacOS/ChimeInIME");
+        let host = root.join("ChimeIn.app/Contents/MacOS/chimein");
+        let spoof = root.join("spoof/ChimeIn.app/Contents/MacOS/ChimeInIME");
+        std::fs::create_dir_all(ime.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(spoof.parent().unwrap()).unwrap();
+        std::fs::write(&ime, b"ime").unwrap();
+        std::fs::write(&host, b"host").unwrap();
+        std::fs::write(&spoof, b"spoof").unwrap();
+        assert!(peer_path_allowed_with_sibling(
+            &ime,
+            IME_EXECUTABLE,
+            Some(&ime)
+        ));
+        assert!(!peer_path_allowed_with_sibling(
+            &spoof,
+            IME_EXECUTABLE,
+            Some(&ime)
+        ));
+        assert!(!peer_path_allowed_with_sibling(
+            &spoof,
+            IME_EXECUTABLE,
+            None
+        ));
+        assert!(!peer_path_allowed_with_sibling(
+            &host,
+            IME_EXECUTABLE,
+            Some(&ime)
+        ));
+        assert!(peer_path_allowed_with_sibling(
+            &host,
+            HOST_EXECUTABLE,
+            Some(&host)
+        ));
+        assert!(!peer_path_allowed_with_sibling(
+            &ime,
+            HOST_EXECUTABLE,
+            Some(&host)
+        ));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn host_ready_marker_tracks_current_process() {
+        let pid = std::process::id() as i32;
+        clear_host_ready();
+        assert!(!is_host_ready(pid));
+        assert!(!is_host_ready(0));
+        mark_host_ready();
+        assert!(is_host_ready(pid));
+        clear_host_ready();
+        assert!(!is_host_ready(pid));
     }
 
     #[test]

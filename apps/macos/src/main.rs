@@ -77,7 +77,7 @@ use theme::Palette;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum NavTab {
+pub(crate) enum NavTab {
     Dictation,
     Writing,
     Dictionary,
@@ -410,8 +410,18 @@ fn main() {
         return;
     }
 
-    use nsh_platform_macos::{run_app, AppOptions, AppSource, Root};
-    let background = std::env::args().any(|s| s == "--background");
+    use nsh_platform_macos::{run_app, ActivationPolicy, AppOptions, AppSource, Root};
+    let show_settings = std::env::args().any(|s| s == "--show-settings");
+    let show_permissions = std::env::args().any(|s| s == "--show-permissions");
+    let ime_service =
+        std::env::args().any(|s| s == "--ime-service") && !show_settings && !show_permissions;
+    let background =
+        std::env::args().any(|s| s == "--background") && !show_settings && !show_permissions;
+    let activation_policy = if ime_service || show_settings || show_permissions {
+        ActivationPolicy::Accessory
+    } else {
+        ActivationPolicy::Regular
+    };
     let _ = run_app(
         AppSource::Rust(
             Root::of::<App>()
@@ -422,6 +432,7 @@ fn main() {
             size: (700, 620),
             keep_alive_on_close: true,
             background,
+            activation_policy,
             ..Default::default()
         },
     );
@@ -432,6 +443,11 @@ pub fn App() -> impl IntoElement {
     let mut attrs = WindowAttributes::default();
     attrs.close_on_press = Some(false);
     attrs.min_size = Some(Some(size(px(480.), px(420.))));
+    let show_settings = std::env::args().any(|s| s == "--show-settings");
+    let show_permissions = std::env::args().any(|s| s == "--show-permissions");
+    if std::env::args().any(|s| s == "--ime-service") && !show_settings && !show_permissions {
+        attrs.activate = Some(false);
+    }
     app_window()
         .id("main")
         .title("ChimeIn")
@@ -499,6 +515,11 @@ fn resolved_dark() -> bool {
 fn surface() -> impl IntoElement {
     let settings = current_window();
     let window = settings.clone();
+    let show_settings = std::env::args().any(|s| s == "--show-settings");
+    let show_permissions = std::env::args().any(|s| s == "--show-permissions");
+    if std::env::args().any(|s| s == "--ime-service") && !show_settings && !show_permissions {
+        settings.hide();
+    }
 
     let is_dark = resolved_dark();
     let pal = Palette::for_dark_mode(is_dark);
@@ -545,7 +566,11 @@ fn surface() -> impl IntoElement {
     let ui = signal((initial_prefs.ui_language, s));
     localize_app_menu(s);
 
-    let tab = signal(NavTab::Dictation);
+    let tab = signal(if std::env::args().any(|arg| arg == "--show-permissions") {
+        NavTab::Privacy
+    } else {
+        NavTab::Dictation
+    });
     let language_save_failed = signal(false);
     let status = signal(UiText::label(Strings::loading_model));
     let ready = signal(false);
