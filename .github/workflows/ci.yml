@@ -78,6 +78,8 @@ jobs:
           bash -n scripts/prepare-macos.sh
           bash -n apps/macos/package.sh
           bash -n apps/macos/package-pkg.sh
+          bash -n apps/macos/package-dmg.sh
+          bash -n apps/macos/pkg-scripts/preinstall
           bash -n apps/macos/pkg-scripts/postinstall
           bash -n apps/ios/package.sh
           bash -n apps/ios/prepare-librime-ios.sh

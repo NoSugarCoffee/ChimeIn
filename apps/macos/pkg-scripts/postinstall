@@ -7,15 +7,32 @@ if [[ ! -d "$APP" ]]; then
   exit 1
 fi
 
+is_chimein_bundle() {
+  local candidate="$1"
+  [[ -d "$candidate" && ! -L "$candidate" ]] || return 1
+  local plist="$candidate/Contents/Info.plist"
+  [[ -f "$plist" ]] || return 1
+  local bid
+  bid="$(/usr/bin/plutil -extract CFBundleIdentifier raw "$plist" 2>/dev/null || true)"
+  [[ "$bid" == "com.chimein.macos" || "$bid" == "com.chimein.inputmethod.chimein" ]]
+}
+
 # Input Methods bundles are owned by root and readable by every user.
 chown -R root:wheel "$APP"
 chmod -R a+rX "$APP"
 chmod 755 "$APP/Contents/MacOS/chimein" "$APP/Contents/MacOS/ChimeInIME"
 chmod 755 "$APP/Contents/Frameworks/librime.1.19.2.dylib"
 
+# Stop and remove any legacy /Applications/ChimeIn.app only after confirming
+# its CFBundleIdentifier belongs to ChimeIn. Never touch Application Support or Keychain.
+if is_chimein_bundle "/Applications/ChimeIn.app"; then
+  pkill -f "^/Applications/ChimeIn\\.app/Contents/MacOS/" >/dev/null 2>&1 || true
+  rm -rf "/Applications/ChimeIn.app"
+fi
+
 LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 
-console_user="$(stat -f %Su /dev/console || true)"
+console_user="$(stat -f %Su /dev/console 2>/dev/null || true)"
 if [[ -n "$console_user" && "$console_user" != "root" ]]; then
   user_home="$(dscl . -read "/Users/$console_user" NFSHomeDirectory | awk '{print $2}')"
   uid="$(id -u "$console_user")"
@@ -23,10 +40,17 @@ if [[ -n "$console_user" && "$console_user" != "root" ]]; then
   # Stop previous Input Method and companion host processes from both system and
   # user Input Methods locations (and any legacy helper) so the newly installed
   # ChimeInIME never reuses a stale host process sharing the same bundle ID.
-  # Never touch Application Support, Keychain, or /Applications/ChimeIn.app.
+  # Never touch Application Support or Keychain.
   pkill -u "$uid" -f "^/Library/Input Methods/ChimeIn\\.app/Contents/MacOS/" >/dev/null 2>&1 || true
   pkill -u "$uid" -f "^${user_home}/Library/Input Methods/ChimeIn\\.app/Contents/MacOS/" >/dev/null 2>&1 || true
   pkill -u "$uid" -f "ChimeIn Inline\\.app/Contents/MacOS/ChimeInInline" >/dev/null 2>&1 || true
+
+  # Remove any duplicate per-user shadow copy after verifying its bundle ID so
+  # LaunchServices and HIToolbox never see two copies of com.chimein.inputmethod.chimein.
+  shadow_app="${user_home}/Library/Input Methods/ChimeIn.app"
+  if is_chimein_bundle "$shadow_app"; then
+    rm -rf "$shadow_app"
+  fi
 
   # Remove leftover helper copies. Never touch Application Support or Keychain.
   for leftover in \
@@ -59,10 +83,16 @@ if [[ -n "$console_user" && "$console_user" != "root" ]]; then
   # launchd respawns com.apple.imklaunchagent on demand (launchctl kickstart -k is
   # blocked by SIP on Apple system agents, whereas SIGTERM via killall works).
   killall -u "$console_user" imklaunchagent >/dev/null 2>&1 || true
-fi
 
-if [[ -d "/Applications/ChimeIn.app" ]]; then
-  echo "An older ChimeIn.app remains in /Applications. Quit it, then add 茶米输入法 in System Settings → Keyboard → Input Sources."
+  # Relaunch the background dictation host only when preinstall observed it
+  # running before the upgrade. Close all inherited FDs so PackageKit never hangs.
+  marker="/tmp/.chimein-upgrade-was-running.${uid}"
+  if [[ -f "$marker" && ! -L "$marker" ]]; then
+    rm -f "$marker"
+    launchctl asuser "$uid" /bin/sh -c \
+      'nohup "$1" --ime-service >/dev/null 2>&1 </dev/null &' _ \
+      "$APP/Contents/MacOS/chimein" >/dev/null 2>&1 || true
+  fi
 fi
 
 exit 0

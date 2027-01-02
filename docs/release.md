@@ -85,13 +85,13 @@ git diff -- apps/macos CHANGELOG.md
 
 The [version job](../.github/workflows/release.yml) checks PRs and branch pushes against the base or previous tip, falling back to main on branch creation. It also runs fixture tests. Keep all four [CI jobs](../.github/workflows/ci.yml) green, including native checks with the disposable CI Keychain.
 
-## Verify a test DMG
+## Verify a test PKG and DMG
 
-The [macOS app job](../.github/workflows/ci.yml) builds and verifies an Apple Silicon test DMG on GitHub-hosted macOS for owner pushes to `main` and owner-triggered, owner-authored PRs from this repository to `main`. For PRs it builds GitHub's test merge commit. External PRs and manual CI runs skip packaging. CI does not upload the DMG.
+The [macOS app job](../.github/workflows/ci.yml) builds and verifies an Apple Silicon test `.pkg` and `.dmg` on GitHub-hosted macOS for owner pushes to `main` and owner-triggered, owner-authored PRs from this repository to `main`. For PRs it builds GitHub's test merge commit. External PRs and manual CI runs skip packaging. CI does not upload the artifacts.
 
-CI checks the HFS+ filesystem against the staging directory, verifies the compressed image and mounts it read-only. It checks the Applications link, copies the input method bundle to a temporary directory and validates `ChimeIn.app`, including its ad-hoc signature. The distributable installer is the `.pkg` produced by `apps/macos/package-pkg.sh`, which installs `/Library/Input Methods/ChimeIn.app`.
+CI builds `ChimeIn.app` via `apps/macos/package.sh`, packages the non-relocatable `/Library/Input Methods/ChimeIn.app` installer via `apps/macos/package-pkg.sh` (including `preinstall` and `postinstall`), wraps that `.pkg` together with `Uninstall ChimeIn.command` and `README.txt` into a read-only HFS+/UDZO `.dmg` via `apps/macos/package-dmg.sh`, verifies the HFS+ catalog with `scripts/ci-hfs.py`, mounts the compressed image read-only, rejects any legacy `/Applications` symlink, expands `Install ChimeIn.pkg` with `pkgutil --expand-full`, and validates `PackageInfo`, scripts, and the staged `ChimeIn.app` bundle.
 
-To verify a local image without installing it, run `./scripts/ci-macos-dmg.sh verify /absolute/path/to/image.dmg` from the matching checkout on an Apple Silicon Mac.
+To verify any local or release `.dmg` without installing it, run `./scripts/ci-macos-dmg.sh verify /absolute/path/to/image.dmg` from the matching checkout on an Apple Silicon Mac.
 
 ## Rehearse without credentials
 
@@ -101,71 +101,99 @@ Use a clean checkout at the proposed commit. Set `TAG` to the exact proposed tag
 ./scripts/prepare-macos.sh "$TAG" "$SHA"
 ```
 
-The script runs locked workspace and macOS tests, reuses [package.sh](../apps/macos/package.sh) in release mode and forces ad-hoc signing (`-`) even on a developer Mac. A cold build downloads pinned NSH and Cargo dependencies. Missing Silero weights come from the [pinned Handy revision](upstream/HANDY_LEDGER.md) and must match the script's SHA-256. Use a fresh checkout for review because packaging reuses ignored build inputs under `apps/macos/out` and replaces its local app. No install, developer account, notarization or release write is involved.
+The script runs locked workspace and macOS tests, reuses [package.sh](../apps/macos/package.sh) in release mode with ad-hoc signing (`-`), builds the unsigned `.pkg` via [package-pkg.sh](../apps/macos/package-pkg.sh) and the wrapping `.dmg` via [package-dmg.sh](../apps/macos/package-dmg.sh), and validates the produced `.dmg` with [ci-macos-dmg.sh](../scripts/ci-macos-dmg.sh). A cold build downloads pinned NSH, `librime`, and Cargo dependencies. Missing Silero weights are fetched and SHA-256 verified via [macos-vad.sh](../scripts/macos-vad.sh). Use a fresh checkout for review because packaging reuses ignored build inputs under `apps/macos/out` and replaces its local app. No install, developer account, notarization or release write is involved.
 
-Each success prints a fresh `dist/<tag>-<sha>.<suffix>` directory with `ChimeIn-<tag>-macos-arm64-adhoc.zip`, `ReleaseNotes.md` and `SHA256SUMS`. Run `shasum -a 256 -c SHA256SUMS` there. The script reopens the ZIP and checks bundle ID `com.chimein.inputmethod.chimein`, versions, arm64 executables `chimein` and `ChimeInIME`, absence of /Users runtime search paths, Silero digest, and ad-hoc signatures for the app and bundled dylibs. Notes include only the matching changelog section, build, SHA and platform. Review them for accuracy.
+Each success prints a fresh `dist/<tag>-<sha>.<suffix>` directory with `ChimeIn-<tag>-macos-arm64-adhoc.zip`, `ChimeIn-<tag>-macos-arm64-adhoc.pkg`, `ChimeIn-<tag>-macos-arm64-adhoc.dmg`, `ReleaseNotes.md` and `SHA256SUMS`. Run `shasum -a 256 -c SHA256SUMS` there. Notes include only the matching changelog section, build, SHA and platform. Review them for accuracy.
 
 To rehearse on GitHub-hosted macOS, run **macOS release checks** manually on `main` in `NoSugarCoffee/ChimeIn` with the proposed tag. The `candidate` job checks out the dispatch SHA and runs the same script without uploading or publishing the files. Pushes and PRs do not trigger this job.
 
-## Distribute only with owner approval
+## Automated notarized GitHub Releases
 
-1. Record owner approval for the exact tag, build, main SHA, release channel and notes. Verify a fresh checkout against upstream main, tags and GitHub Releases including drafts. Stop on any collision or missing CI evidence. Rehearse that SHA. Complete the [product gates](mac-v1-spec.md#s8) and applicable [acceptance cases](mac-acceptance-register.csv), including real permissions, IMK, clean install, upgrade and rollback. Confirm third-party notices and redistribution rights for every bundled resource.
-2. Use a trusted signing Mac with the approved Developer ID Application identity, Developer ID Installer identity, and a Keychain profile for notarization. Local Apple Development signatures support development and TCC continuity. Neither they nor ad-hoc signatures qualify for distribution. Keep credentials out of source, logs, workflow inputs and artifacts.
-3. Use Bash with `set -euo pipefail` for the signing and notarization commands. In a fresh directory on that Mac, stage a copy of the verified input method bundle from the exact rehearsal ZIP. Sign nested code inside out, then the outer app. Set `IDENTITY` to the approved Developer ID Application certificate identifier, `INSTALLER_IDENTITY` to the approved Developer ID Installer certificate identifier, and `PROFILE` to the Keychain profile name. Run each step only after the previous one succeeds.
+[Publish macOS release](../.github/workflows/release-publish.yml) builds, signs, Apple-notarizes, staples, verifies, and publishes macOS release artifacts whenever the owner pushes a `v*` tag (or manually dispatches the workflow against an existing `v*` tag). The workflow never creates tags and refuses to overwrite an existing GitHub Release.
+
+### Required GitHub Environment Secrets (`environment: release`)
+
+Configure a protected GitHub Actions environment named `release` (recommended: required owner reviewer and tag deployment policy `v*`) with these secrets:
+
+| Secret | Required | Purpose |
+|---|---|---|
+| `MACOS_APP_CERT_P12_BASE64` | Yes | Base64-encoded `.p12` containing the `Developer ID Application` certificate and private key |
+| `MACOS_APP_CERT_PASSWORD` | Yes | Export password for `MACOS_APP_CERT_P12_BASE64` |
+| `MACOS_INSTALLER_CERT_P12_BASE64` | Yes | Base64-encoded `.p12` containing the `Developer ID Installer` certificate and private key |
+| `MACOS_INSTALLER_CERT_PASSWORD` | Yes | Export password for `MACOS_INSTALLER_CERT_P12_BASE64` |
+| `APPLE_NOTARY_KEY_P8_BASE64` | Yes | Base64-encoded App Store Connect API private key (`.p8`) for `xcrun notarytool` |
+| `APPLE_NOTARY_KEY_ID` | Yes | App Store Connect API Key ID |
+| `APPLE_NOTARY_ISSUER_ID` | Yes | App Store Connect API Issuer UUID |
+| `HOMEBREW_TAP_TOKEN` | Optional | Fine-grained token with `contents: write` on `NoSugarCoffee/homebrew-tap` to dispatch Cask updates on stable releases |
+
+The workflow imports the certificates into an ephemeral Keychain under `$RUNNER_TEMP`, deletes the Keychain and decoded key files in an `if: always()` step, and publishes five verified assets for tag `vX.Y.Z`:
+
+- `ChimeIn-vX.Y.Z-macos-arm64.pkg` — signed (`Developer ID Installer`), notarized, stapled, non-relocatable installer targeting `/Library/Input Methods/ChimeIn.app` (with `preinstall` and `postinstall`).
+- `ChimeIn-vX.Y.Z-macos-arm64.dmg` — signed (`Developer ID Application`), notarized, stapled read-only disk image wrapping `Install ChimeIn.pkg`, `Uninstall ChimeIn.command`, and `README.txt`.
+- `ChimeIn-vX.Y.Z-macos-arm64.zip` — archive of the signed (`Developer ID Application`, `--options runtime --timestamp`), notarized, and stapled `ChimeIn.app` bundle.
+- `ReleaseNotes.md` — versioned release notes extracted from `CHANGELOG.md`.
+- `SHA256SUMS` — SHA-256 digests covering the `.pkg`, `.dmg`, `.zip`, and `ReleaseNotes.md`.
+
+Prerelease tags (`-beta.N`, `-rc.N`) are published with `--prerelease` and do not dispatch Homebrew Tap updates.
+
+### Publishing a release
+
+1. Confirm owner approval for the exact tag, build, `main` SHA, and `CHANGELOG.md` notes, and confirm `## Unreleased` is empty and all four [CI jobs](../.github/workflows/ci.yml) are green on that SHA.
+2. Create an annotated tag at that SHA and push only that tag (never force-push):
 
 ```bash
-app=ChimeIn.app
-for item in "$app"/Contents/MacOS/ChimeInIME "$app"/Contents/MacOS/chimein "$app"/Contents/Frameworks/*.dylib "$app"; do
-  [[ -e "$item" ]] || continue
-  codesign --force --options runtime --timestamp --sign "$IDENTITY" "$item"
-  codesign --verify --deep --strict "$item"
-  codesign -dvvv "$item"
-done
+git tag -a "$TAG" "$SHA" -m "ChimeIn $TAG"
+git push origin "$TAG"
 ```
 
-4. Inspect every result for the approved Developer ID Application authority, TeamIdentifier, secure timestamp and hardened runtime. Stop on any mismatch or incomplete loop. Review entitlements and linked libraries. Only with authorization to submit to Apple, run the following and require **Accepted** before stapling.
+3. Approve the `release` environment deployment gate in GitHub Actions if required, wait for **Publish macOS release** to finish, and spot-check the published GitHub Release assets and `SHA256SUMS`.
+
+## Manual signing and notarization (local fallback)
+
+When signing on a trusted Mac instead of GitHub Actions, keep credentials out of source, logs, and artifacts and reuse the repository packaging scripts so `BundleIsRelocatable=false`, `preinstall`, `postinstall`, and DMG verification stay identical to CI. Set `IDENTITY` to `Developer ID Application: ...`, `INSTALLER_IDENTITY` to `Developer ID Installer: ...`, and `PROFILE` to a `notarytool` Keychain profile.
 
 ```bash
+# 1. Build and sign ChimeIn.app (package.sh automatically enables --options runtime --timestamp
+#    for Developer ID Application identities), then notarize and staple the app bundle.
+CHIMEIN_SIGN_IDENTITY="$IDENTITY" CHIMEIN_PROFILE=release ./apps/macos/package.sh
+app=apps/macos/out/ChimeIn.app
+cargo run --locked -p chimein-release -- bundle "$PWD/$app"
 ditto -c -k --keepParent "$app" submission.zip
 xcrun notarytool submit submission.zip --keychain-profile "$PROFILE" --wait
-```
-
-5. Staple the ticket to the app, validate Gatekeeper, then build the signed `.pkg` from the final stapled app (payload root `Library/Input Methods/ChimeIn.app`), notarize and staple the `.pkg`, verify both artifacts, and write checksums with the approved notes in the staging directory.
-
-```bash
+rm -f submission.zip
 xcrun stapler staple "$app"
 xcrun stapler validate "$app"
 codesign --verify --deep --strict "$app"
 spctl --assess --type execute --verbose=4 "$app"
 
-# Build the installer from the notarized and stapled app, signed with Developer ID Installer.
-pkg_stage=$(mktemp -d)
-mkdir -p "$pkg_stage/root/Library/Input Methods" "$pkg_stage/scripts"
-ditto "$app" "$pkg_stage/root/Library/Input Methods/ChimeIn.app"
-cp apps/macos/pkg-scripts/postinstall "$pkg_stage/scripts/postinstall"
-chmod 755 "$pkg_stage/scripts/postinstall"
-VERSION="$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")"
-BUILD="$(plutil -extract CFBundleVersion raw "$app/Contents/Info.plist")"
-pkgbuild --root "$pkg_stage/root" --identifier com.chimein.macos.pkg \
-  --version "$VERSION" --install-location / --scripts "$pkg_stage/scripts" \
-  "$pkg_stage/ChimeIn-component.pkg"
+# 2. Pack the stapled app archive for Nix / manual users.
+archive="ChimeIn-$TAG-macos-arm64.zip"
+ditto -c -k --keepParent "$app" "$archive"
+
+# 3. Build, notarize, and staple the non-relocatable .pkg via package-pkg.sh.
 pkg="ChimeIn-$TAG-macos-arm64.pkg"
-productbuild --sign "$INSTALLER_IDENTITY" --package "$pkg_stage/ChimeIn-component.pkg" "$pkg"
-rm -rf "$pkg_stage"
+CHIMEIN_PKG_APP="$PWD/$app" CHIMEIN_INSTALLER_SIGN_IDENTITY="$INSTALLER_IDENTITY" \
+  CHIMEIN_PKG_OUT="$PWD/$pkg" ./apps/macos/package-pkg.sh
 xcrun notarytool submit "$pkg" --keychain-profile "$PROFILE" --wait
 xcrun stapler staple "$pkg"
 xcrun stapler validate "$pkg"
 pkgutil --check-signature "$pkg"
 spctl --assess --type install --verbose=4 "$pkg"
 
-archive="ChimeIn-$TAG-macos-arm64.zip"
-ditto -c -k --keepParent "$app" "$archive"
-shasum -a 256 "$archive" "$pkg" ReleaseNotes.md > SHA256SUMS
+# 4. Build, notarize, staple, and verify the .dmg wrapping Install ChimeIn.pkg via package-dmg.sh.
+dmg="ChimeIn-$TAG-macos-arm64.dmg"
+CHIMEIN_SIGN_IDENTITY="$IDENTITY" CHIMEIN_DMG_PKG="$PWD/$pkg" \
+  CHIMEIN_DMG_OUT="$PWD/$dmg" CHIMEIN_DMG_VOLUME_NAME="ChimeIn $TAG" \
+  ./apps/macos/package-dmg.sh
+xcrun notarytool submit "$dmg" --keychain-profile "$PROFILE" --wait
+xcrun stapler staple "$dmg"
+xcrun stapler validate "$dmg"
+./scripts/ci-macos-dmg.sh verify "$PWD/$dmg"
+
+# 5. Write checksums.
+shasum -a 256 "$pkg" "$dmg" "$archive" ReleaseNotes.md > SHA256SUMS
 shasum -a 256 -c SHA256SUMS
 ```
-
-6. Extract the final archive and inspect the notarized, stapled `.pkg` in a new location. Recheck signatures, stapling, Gatekeeper (`spctl --assess --type execute` on the app and `spctl --assess --type install` on the `.pkg`), and launch on a clean Mac. From the approved source root run `cargo run --locked -p chimein-release -- bundle /absolute/path/to/ChimeIn.app`. Verify ID `com.chimein.inputmethod.chimein`, executable `ChimeInIME`, and the localized names `茶米输入法` and `ChimeIn`. Record the final digests, notarization IDs and owner sign-off. Install the notarized and stapled `.pkg` to `/Library/Input Methods/ChimeIn.app`, then add the input source in System Settings → Keyboard → Input Sources.
-7. Reconfirm the SHA, tag availability and approval immediately before publication. A maintainer creates an annotated tag at that SHA, pushes only that tag without force and verifies the remote peeled commit. Create a draft GitHub Release against that existing tag. Use the reviewed notes, attach only the final `.pkg`, ZIP, notes and SHA256SUMS, mark beta/RC as prereleases and keep them off Latest. Verify the draft and attachments before manually publishing. Download and check the published bytes against the recorded digest.
 
 ## Recovery
 
