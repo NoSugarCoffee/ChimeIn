@@ -358,8 +358,8 @@ impl Panel {
             move || self.model.get(),
             move || {
                 s.pick(
-                    "例如 google/gemini-2.5-flash，可自由填写任意模型 ID",
-                    "e.g. google/gemini-2.5-flash (or any custom model ID)",
+                    "例如 google/gemini-3.8-flash，可自由填写任意模型 ID",
+                    "e.g. google/gemini-3.8-flash (or any custom model ID)",
                 )
                 .to_owned()
             },
@@ -612,7 +612,7 @@ mod tests {
             name: "OpenRouter".into(),
             kind: ProviderKind::OpenAiCompatible,
             base_url: "https://openrouter.ai/api/v1".into(),
-            model: "google/gemini-2.5-flash".into(),
+            model: "google/gemini-3.8-flash".into(),
         };
         assert!(validation_error_text(&base).is_none());
 

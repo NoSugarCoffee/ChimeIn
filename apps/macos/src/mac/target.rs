@@ -54,6 +54,7 @@ impl Route {
 pub struct Capabilities {
     pub standard: bool,
     pub web: bool,
+    pub single_line: bool,
     pub inline: bool,
     pub writable: bool,
     pub value_writable: bool,
@@ -83,9 +84,6 @@ impl Capabilities {
         if self.marked || !self.common_eligible() {
             return None;
         }
-        if self.selection.is_none() && self.selected_empty != Some(true) {
-            return None;
-        }
         if self.selection.is_some() && self.writable && readable && (self.standard || focused) {
             return Some(if self.web { Route::Web } else { Route::Direct });
         }
@@ -107,18 +105,37 @@ impl Capabilities {
     }
 }
 
-pub struct Packet([CFRetained<CGEvent>; 2]);
-impl Packet {
-    fn new(text: &str) -> Option<Self> {
-        if text.is_empty()
-            || text.chars().any(|c| {
-                c.is_control() || matches!(c, '\u{2028}' | '\u{2029}' | '\u{f700}'..='\u{f8ff}')
-            })
-        {
-            return None;
+const KEY_RETURN: u16 = 36;
+
+fn is_disallowed_control(c: char, allow_newline: bool) -> bool {
+    if allow_newline && c == '\n' {
+        return false;
+    }
+    c.is_control() || matches!(c, '\u{2028}' | '\u{2029}' | '\u{f700}'..='\u{f8ff}')
+}
+
+fn collapse_newlines_to_space(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut in_break = false;
+    for ch in text.chars() {
+        if ch == '\n' {
+            if !in_break {
+                out.push(' ');
+                in_break = true;
+            }
+        } else {
+            in_break = false;
+            out.push(ch);
         }
+    }
+    out
+}
+
+pub struct Packet(Vec<[CFRetained<CGEvent>; 2]>);
+impl Packet {
+    fn unicode_pair(text: &str) -> Option<[CFRetained<CGEvent>; 2]> {
         let units: Vec<_> = text.encode_utf16().take(8193).collect();
-        if units.len() > 8192 {
+        if units.is_empty() || units.len() > 8192 {
             return None;
         }
         let pair = [
@@ -134,8 +151,52 @@ impl Packet {
                 return None;
             }
         }
-        Some(Self(pair))
+        Some(pair)
     }
+
+    fn shift_return_pair() -> Option<[CFRetained<CGEvent>; 2]> {
+        let pair = [
+            CGEvent::new_keyboard_event(None, KEY_RETURN, true)?,
+            CGEvent::new_keyboard_event(None, KEY_RETURN, false)?,
+        ];
+        for event in &pair {
+            CGEvent::set_flags(Some(event), CGEventFlags::MaskShift);
+        }
+        Some(pair)
+    }
+
+    fn new(text: &str) -> Option<Self> {
+        if text.is_empty() || text.chars().any(|c| is_disallowed_control(c, false)) {
+            return None;
+        }
+        if text.encode_utf16().take(8193).count() > 8192 {
+            return None;
+        }
+        Some(Self(vec![Self::unicode_pair(text)?]))
+    }
+
+    fn new_multiline_web(text: &str) -> Option<Self> {
+        if text.is_empty() || text.chars().any(|c| is_disallowed_control(c, true)) {
+            return None;
+        }
+        if text.encode_utf16().take(8193).count() > 8192 {
+            return None;
+        }
+        if !text.contains('\n') {
+            return Self::new(text);
+        }
+        let mut pairs = Vec::new();
+        for (idx, segment) in text.split('\n').enumerate() {
+            if idx > 0 {
+                pairs.push(Self::shift_return_pair()?);
+            }
+            if !segment.is_empty() {
+                pairs.push(Self::unicode_pair(segment)?);
+            }
+        }
+        (!pairs.is_empty()).then_some(Self(pairs))
+    }
+
     fn units(event: &CGEvent) -> Vec<u16> {
         let mut n = 0;
         let mut units = vec![0u16; 8192];
@@ -151,8 +212,10 @@ impl Packet {
         units
     }
     pub fn post(&self, pid: i32) {
-        for e in &self.0 {
-            CGEvent::post_to_pid(pid, Some(e))
+        for pair in &self.0 {
+            for e in pair {
+                CGEvent::post_to_pid(pid, Some(e))
+            }
         }
     }
 }
@@ -279,17 +342,51 @@ impl<H: Host> Target<H> {
                 self.host.read(range)
             })
     }
+    pub fn prepared_text(&self, text: &str) -> Option<String> {
+        if text.is_empty() || text.contains('\0') {
+            return None;
+        }
+        if self.state.caps.single_line {
+            let normalized = text.replace("\r\n", "\n");
+            if normalized.chars().any(|c| is_disallowed_control(c, true)) {
+                return None;
+            }
+            let collapsed = collapse_newlines_to_space(&normalized);
+            return (!collapsed.trim().is_empty()).then_some(collapsed);
+        }
+        match self.route() {
+            Route::Web => {
+                let normalized = text.replace("\r\n", "\n");
+                if normalized.chars().any(|c| is_disallowed_control(c, true)) {
+                    return None;
+                }
+                Some(normalized)
+            }
+            Route::Direct => Some(text.replace("\r\n", "\n")),
+            Route::Unicode => Some(text.to_owned()),
+            Route::Inline => None,
+        }
+    }
+
     pub fn write(
         &self,
         text: &str,
         unchanged: impl FnOnce() -> bool,
         claim: impl FnOnce() -> bool,
     ) -> Edit {
-        if self.route() == Route::Inline || text.is_empty() || text.contains('\0') {
+        if self.route() == Route::Inline {
             return Edit::Unavailable;
         }
+        let Some(prepared) = self.prepared_text(text) else {
+            return Edit::Unavailable;
+        };
         let packet = if self.route().event() {
-            let Some(p) = Packet::new(text).filter(|_| self.host.can_post()) else {
+            let built = if self.route() == Route::Web && !self.state.caps.single_line {
+                Packet::new_multiline_web(&prepared)
+            } else {
+                Packet::new(&prepared)
+            };
+            let Some(p) = built.filter(|_| self.host.can_post()) else {
                 return Edit::Unavailable;
             };
             Some(p)
@@ -305,7 +402,7 @@ impl<H: Host> Target<H> {
         if let Some(packet) = packet {
             self.host.post(&packet);
             Edit::Uncertain
-        } else if self.host.insert(text) && self.verified(text) {
+        } else if self.host.insert(&prepared) && self.verified(&prepared) {
             Edit::Applied
         } else {
             Edit::Uncertain

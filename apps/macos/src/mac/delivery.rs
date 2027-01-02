@@ -1,6 +1,6 @@
 use super::{
     ax::{self, Changes, Editor, Focus, Surface, Watch},
-    practice, shortcuts,
+    diag, practice, shortcuts,
     target::{Permit, Route, Target},
     *,
 };
@@ -27,6 +27,8 @@ pub enum Receipt {
     Caption,
     Entered,
     Copied,
+    CopiedFallback(Rejection),
+    UncertainCopied,
     Local,
     Draft(Rejection),
     Uncertain,
@@ -42,6 +44,7 @@ pub enum Rejection {
     InputSource,
     Unavailable,
     Expired,
+    DurationLimit,
 }
 
 impl Rejection {
@@ -53,11 +56,72 @@ impl Rejection {
         }
     }
 
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::UnverifiedTarget => "unverified-target",
+            Self::CopyFailed => "copy-failed",
+            Self::Activity => "activity",
+            Self::InputSource => "input-source",
+            Self::Unavailable => "unavailable",
+            Self::Expired => "expired",
+            Self::DurationLimit => "duration-limit",
+        }
+    }
+
     fn from_guard(reason: &str) -> Self {
         match reason {
             "input-source" => Self::InputSource,
             "key-down" | "other-repeat" | "click" => Self::Activity,
             _ => Self::UnverifiedTarget,
+        }
+    }
+}
+
+/// Automatically copies non-secure failed or unconfirmed transcripts to the local
+/// pasteboard while strictly enforcing the 5 never-auto-copy boundaries:
+/// 1. Secure input / password fields (`!allowed` or `Receipt::Denied`)
+/// 2. User cancellation (`Receipt::Cancelled`)
+/// 3. Empty / whitespace-only / NUL text
+/// 4. Screen lock / quit (`Key::Purge`, which never reaches finalization)
+/// 5. Successful direct insertion (`Receipt::Entered`), local results, or already-copied finals
+fn apply_fallback_copy(
+    receipt: Receipt,
+    allowed: bool,
+    text: &str,
+    copy: impl FnOnce(&str) -> bool,
+) -> Receipt {
+    if !allowed {
+        return Receipt::Denied;
+    }
+    match receipt {
+        Receipt::Entered
+        | Receipt::Copied
+        | Receipt::CopiedFallback(_)
+        | Receipt::UncertainCopied
+        | Receipt::Local
+        | Receipt::Denied
+        | Receipt::Cancelled
+        | Receipt::Field
+        | Receipt::Caption => receipt,
+        Receipt::Draft(cause) => {
+            if text.trim().is_empty() || text.contains('\0') {
+                return Receipt::Draft(Rejection::Unavailable);
+            }
+            if boundary(false, || copy(text)) {
+                Receipt::CopiedFallback(cause)
+            } else {
+                Receipt::Draft(Rejection::CopyFailed)
+            }
+        }
+        Receipt::Uncertain | Receipt::Interrupted => {
+            if text.trim().is_empty() || text.contains('\0') {
+                return Receipt::Uncertain;
+            }
+            if boundary(false, || copy(text)) {
+                Receipt::UncertainCopied
+            } else {
+                Receipt::Uncertain
+            }
         }
     }
 }
@@ -204,18 +268,34 @@ impl External {
         let keys = shortcuts::Monitor::global(NSEventMask::KeyDown, move |_, event| {
             shortcuts::guard_input(&flag, held, event);
         })?;
-        let focus = Focus::capture(app)?;
+        let Some(focus) = Focus::capture(app) else {
+            diag::record("capture_failed", &[("stage", "focus_capture")]);
+            return None;
+        };
         let surface = focus.non_text();
         let observer = Watch::new(m, &focus, surface.is_none(), changes.clone())?;
-        // Decide once at activation. Losing a field or failing to capture a
-        // writable target must never upgrade a rejection to a clipboard write.
+        // Decide once at activation whether the target is an editor or non-text surface.
         let target = match surface {
             Some(surface) => Destination::Clipboard {
                 focus,
                 surface,
                 generation: NSPasteboard::generalPasteboard().changeCount(),
             },
-            None => Destination::Editor(Target::capture(focus.editor(m)?)?),
+            None => {
+                let Some(editor) = focus.editor(m) else {
+                    diag::record("capture_failed", &[("stage", "editor_identity")]);
+                    return None;
+                };
+                let role = editor.role().to_owned();
+                let Some(target) = Target::capture(editor) else {
+                    diag::record(
+                        "capture_failed",
+                        &[("stage", "target_capture"), ("role", &role)],
+                    );
+                    return None;
+                };
+                Destination::Editor(target)
+            }
         };
         Some(Self {
             target,
@@ -480,6 +560,7 @@ impl Delivery {
     }
     fn failed(&self) -> Receipt {
         if self.wrote || self.unsafe_write {
+            diag::record("delivery_uncertain", &[("reason", "wrote-or-unsafe")]);
             Receipt::Uncertain
         } else {
             let reason = match &self.host {
@@ -492,8 +573,13 @@ impl Delivery {
                     }
                 }),
             };
+            let cause = Rejection::from_guard(reason);
+            diag::record(
+                "delivery_rejected",
+                &[("reason", reason), ("rejection", cause.as_str())],
+            );
             eprintln!("chimein: delivery rejected reason={reason}");
-            Receipt::Draft(Rejection::from_guard(reason))
+            Receipt::Draft(cause)
         }
     }
     fn apply_remote_update(&mut self, text: String) {
@@ -621,16 +707,45 @@ impl Delivery {
         let wrote = self.wrote;
         let expired = || {
             if Instant::now() >= deadline {
+                diag::record("delivery_rejected", &[("reason", "expired")]);
                 eprintln!("chimein: delivery rejected reason=expired");
                 Rejection::Expired.receipt(wrote)
             } else {
                 Receipt::Cancelled
             }
         };
+        let fallback = |receipt: Receipt, text: &str| {
+            let Some(mtm) = MainThreadMarker::new() else {
+                return receipt;
+            };
+            let board = NSPasteboard::generalPasteboard();
+            let final_receipt = apply_fallback_copy(receipt, allowed, text, |value| {
+                chimein_macos::text::copy_fallback(mtm, &board, value)
+            });
+            match final_receipt {
+                Receipt::CopiedFallback(cause) => diag::record(
+                    "delivery_fallback_copied",
+                    &[("rejection", cause.as_str()), ("autocopied", "true")],
+                ),
+                Receipt::UncertainCopied => {
+                    diag::record("delivery_uncertain", &[("autocopied", "true")])
+                }
+                Receipt::Draft(cause) => diag::record(
+                    "delivery_fallback_failed",
+                    &[("rejection", cause.as_str()), ("autocopied", "false")],
+                ),
+                Receipt::Uncertain => {
+                    diag::record("delivery_uncertain", &[("autocopied", "false")])
+                }
+                Receipt::Denied => diag::record("delivery_denied", &[("reason", "protected")]),
+                _ => {}
+            }
+            final_receipt
+        };
         if let Some(host) = &self.host {
             if let Destination::Clipboard { generation, .. } = &host.target {
                 self.changed |= !host.unchanged();
-                return Some(self.copy_final(allowed, &text, expired, |text| {
+                let raw = self.copy_final(allowed, &text, expired, |text| {
                     chimein_macos::text::copy_final(
                         MainThreadMarker::new().unwrap(),
                         &NSPasteboard::generalPasteboard(),
@@ -638,16 +753,17 @@ impl Delivery {
                         text,
                         claim,
                     )
-                }));
+                });
+                return Some(fallback(raw, &text));
             }
         }
         if let Some(reason) = self.rejection(allowed, &text) {
             self.abort();
-            return Some(reason);
+            return Some(fallback(reason, &text));
         }
         if (self.host.is_none() || self.remote.is_some()) && !claim() {
             self.abort();
-            return Some(expired());
+            return Some(fallback(expired(), &text));
         }
         if let Some(mut edit) = self.local.take() {
             let r = edit.finish(Some(&text));
@@ -655,48 +771,60 @@ impl Delivery {
             return Some(if r == Edit::Applied {
                 Receipt::Entered
             } else {
-                Receipt::Uncertain
+                fallback(Receipt::Uncertain, &text)
             });
         }
         if !self.external {
             return Some(Receipt::Local);
         }
         let Some(h) = self.host.as_ref() else {
-            return Some(Receipt::Draft(Rejection::UnverifiedTarget));
+            return Some(fallback(Receipt::Draft(Rejection::UnverifiedTarget), &text));
         };
         if !h.unchanged() {
             self.abort();
-            return Some(self.failed());
+            return Some(fallback(self.failed(), &text));
         }
         let Destination::Editor(target) = &h.target else {
-            return Some(Receipt::Draft(Rejection::UnverifiedTarget));
+            return Some(fallback(Receipt::Draft(Rejection::UnverifiedTarget), &text));
         };
         let remote = self.remote.is_some();
+        let poll_text = if remote {
+            text.clone()
+        } else {
+            target.prepared_text(&text).unwrap_or_else(|| text.clone())
+        };
         let result = if remote {
             self.transmit(Op::Finish, text.clone())
         } else {
             target.write(&text, || h.unchanged(), claim)
         };
-        Some(match result {
+        let raw = match result {
             Edit::Applied => Receipt::Entered,
             Edit::Uncertain if !remote && target.pollable() => {
                 let id = self.id;
-                POLL.set(Some((id, self.host.take()?, text)));
+                POLL.set(Some((id, self.host.take()?, poll_text)));
                 poll(id, 0, begin_poll_watch(id));
                 return None;
             }
             Edit::Uncertain => Receipt::Uncertain,
             Edit::Interrupted | Edit::Guarded if remote => Receipt::Uncertain,
             Edit::Guarded => expired(),
-            Edit::Unavailable => Rejection::Unavailable.receipt(self.wrote),
+            Edit::Unavailable => {
+                diag::record(
+                    "delivery_rejected",
+                    &[("reason", "unavailable"), ("role", target.host.role())],
+                );
+                Rejection::Unavailable.receipt(self.wrote)
+            }
             _ => self.failed(),
-        })
+        };
+        Some(fallback(raw, &text))
     }
 }
 type Poll = (u64, Box<External>, String);
 thread_local! {static POLL:RefCell<Option<Poll>>=const{RefCell::new(None)};}
 fn poll(id: u64, index: usize, watch: u64) {
-    later(Duration::from_millis([90, 130, 160][index]), move |_| {
+    later(Duration::from_millis([90, 130, 160][index]), move |m| {
         if !poll_watch_active(id, watch)
             || !POLL.with_borrow(|p| p.as_ref().is_some_and(|(ticket, ..)| *ticket == id))
         {
@@ -723,7 +851,26 @@ fn poll(id: u64, index: usize, watch: u64) {
         } else if index == 2 {
             WATCH_ID.set(0);
             ENTERED.set(None);
-            inform(id, Receipt::Uncertain)
+            let allowed = !ax::blocked();
+            let board = NSPasteboard::generalPasteboard();
+            let receipt = apply_fallback_copy(Receipt::Uncertain, allowed, &text, |value| {
+                chimein_macos::text::copy_fallback(m, &board, value)
+            });
+            diag::record(
+                "delivery_uncertain",
+                &[
+                    ("stage", "poll_timeout"),
+                    (
+                        "autocopied",
+                        if receipt == Receipt::UncertainCopied {
+                            "true"
+                        } else {
+                            "false"
+                        },
+                    ),
+                ],
+            );
+            inform(id, receipt)
         } else {
             POLL.set(Some((id, host, text)));
             poll(id, index + 1, watch)
@@ -894,6 +1041,93 @@ pub fn finish(id: u64, text: String, deadline: Instant, omit_trailing_period: bo
             }
         }
     })
+}
+
+/// Completes a 60-second duration-capped utterance: aborts any active host
+/// composition without inserting and auto-copies to the clipboard for non-secure
+/// external sessions.
+pub fn finish_duration_cap(id: u64, text: String, omit_trailing_period: bool) {
+    PERMIT.cancel(id);
+    on_main(move |m| {
+        invalidate_poll_watch(id);
+        let (external, text) = if let Some(mut d) = take(id) {
+            shortcuts::listen_escape(false);
+            d.abort();
+            let formatted = apply_trailing_punctuation(&text, &d.caret, omit_trailing_period);
+            (d.external, formatted)
+        } else {
+            (true, text)
+        };
+        let allowed = !external || !ax::blocked();
+        let receipt = if external {
+            let board = NSPasteboard::generalPasteboard();
+            apply_fallback_copy(
+                Receipt::Draft(Rejection::DurationLimit),
+                allowed,
+                &text,
+                |value| chimein_macos::text::copy_fallback(m, &board, value),
+            )
+        } else {
+            Receipt::Draft(Rejection::DurationLimit)
+        };
+        diag::record(
+            "delivery_duration_cap",
+            &[(
+                "autocopied",
+                if matches!(receipt, Receipt::CopiedFallback(_)) {
+                    "true"
+                } else {
+                    "false"
+                },
+            )],
+        );
+        inform(id, receipt);
+    });
+}
+
+/// Handles a session write-permit timeout while awaiting host receipt: revokes
+/// delivery and auto-copies the pending text to the clipboard unless a secure
+/// boundary is active.
+pub fn fallback_copy_on_timeout(id: u64, text: String, uncertain: bool) {
+    PERMIT.cancel(id);
+    on_main(move |m| {
+        invalidate_poll_watch(id);
+        let external = if let Some(mut d) = take(id) {
+            shortcuts::listen_escape(false);
+            d.abort();
+            d.external
+        } else {
+            true
+        };
+        let allowed = !external || !ax::blocked();
+        let raw = if uncertain {
+            Receipt::Uncertain
+        } else {
+            Receipt::Draft(Rejection::Expired)
+        };
+        let board = NSPasteboard::generalPasteboard();
+        let receipt = apply_fallback_copy(raw, allowed, &text, |value| {
+            chimein_macos::text::copy_fallback(m, &board, value)
+        });
+        diag::record(
+            "delivery_timeout",
+            &[
+                ("uncertain", if uncertain { "true" } else { "false" }),
+                (
+                    "autocopied",
+                    if matches!(
+                        receipt,
+                        Receipt::CopiedFallback(_) | Receipt::UncertainCopied
+                    ) {
+                        "true"
+                    } else {
+                        "false"
+                    },
+                ),
+            ],
+        );
+        inform(id, receipt);
+    });
 }
 
 #[cfg(test)]
@@ -1215,5 +1449,102 @@ mod tests {
         // Another session must not inherit stale caret context from session 41.
         assert_eq!(finish_text(42, "先核对接口。", false), "先核对接口。");
         assert_eq!(finish_text(42, "先核对接口。", true), "先核对接口");
+    }
+
+    #[test]
+    fn fallback_autocopy_copies_all_non_secure_failures_and_respects_all_five_boundaries() {
+        // Every non-secure rejection auto-copies to clipboard when copy succeeds.
+        for cause in [
+            Rejection::UnverifiedTarget,
+            Rejection::Activity,
+            Rejection::InputSource,
+            Rejection::Unavailable,
+            Rejection::Expired,
+            Rejection::DurationLimit,
+            Rejection::CopyFailed,
+        ] {
+            let copied = RefCell::new(Vec::new());
+            let receipt =
+                apply_fallback_copy(Receipt::Draft(cause), true, "需要粘贴的文本", |t| {
+                    copied.borrow_mut().push(t.to_owned());
+                    true
+                });
+            assert_eq!(receipt, Receipt::CopiedFallback(cause));
+            assert_eq!(*copied.borrow(), ["需要粘贴的文本"]);
+        }
+
+        // Uncertain writes also auto-copy so the user can paste immediately if missing.
+        let copied = RefCell::new(Vec::new());
+        assert_eq!(
+            apply_fallback_copy(Receipt::Uncertain, true, "核对后再贴", |t| {
+                copied.borrow_mut().push(t.to_owned());
+                true
+            }),
+            Receipt::UncertainCopied
+        );
+        assert_eq!(*copied.borrow(), ["核对后再贴"]);
+
+        // If NSPasteboard itself fails, fall back cleanly to 5-minute draft without claiming copied.
+        assert_eq!(
+            apply_fallback_copy(
+                Receipt::Draft(Rejection::UnverifiedTarget),
+                true,
+                "粘贴板失败",
+                |_| false
+            ),
+            Receipt::Draft(Rejection::CopyFailed)
+        );
+        assert_eq!(
+            apply_fallback_copy(Receipt::Uncertain, true, "粘贴板失败", |_| false),
+            Receipt::Uncertain
+        );
+
+        // Boundary 1: Secure Input / Password field -> NEVER copies.
+        assert_eq!(
+            apply_fallback_copy(
+                Receipt::Draft(Rejection::UnverifiedTarget),
+                false,
+                "secret-password",
+                |_| panic!("secure boundary must never copy")
+            ),
+            Receipt::Denied
+        );
+        assert_eq!(
+            apply_fallback_copy(Receipt::Denied, true, "secret-password", |_| {
+                panic!("denied receipt must never copy")
+            }),
+            Receipt::Denied
+        );
+
+        // Boundary 2: Cancelled -> NEVER copies.
+        assert_eq!(
+            apply_fallback_copy(Receipt::Cancelled, true, "cancelled", |_| {
+                panic!("cancelled session must never copy")
+            }),
+            Receipt::Cancelled
+        );
+
+        // Boundary 3: Empty / whitespace-only / NUL -> NEVER touches clipboard.
+        for empty in ["", "   ", "bad\0text"] {
+            assert_eq!(
+                apply_fallback_copy(
+                    Receipt::Draft(Rejection::UnverifiedTarget),
+                    true,
+                    empty,
+                    |_| panic!("empty/invalid text must never copy")
+                ),
+                Receipt::Draft(Rejection::Unavailable)
+            );
+        }
+
+        // Boundary 5: Direct insertion succeeded (or Local / already Copied) -> NEVER overwrites clipboard.
+        for untouched in [Receipt::Entered, Receipt::Local, Receipt::Copied] {
+            assert_eq!(
+                apply_fallback_copy(untouched, true, "already inserted", |_| {
+                    panic!("direct insertion / local / copied must not invoke fallback copy")
+                }),
+                untouched
+            );
+        }
     }
 }

@@ -105,10 +105,10 @@ impl ProviderPreset {
 
     pub fn default_model(self) -> &'static str {
         match self {
-            Self::OpenRouter => "google/gemini-2.5-flash",
+            Self::OpenRouter => "google/gemini-3.8-flash",
             Self::OpenAi => "gpt-4.1-mini",
             Self::DeepSeek => "deepseek-chat",
-            Self::Gemini => "gemini-2.5-flash",
+            Self::Gemini => "gemini-3.8-flash",
             Self::CustomOpenAiCompatible => "",
         }
     }
@@ -135,14 +135,14 @@ impl ProviderPreset {
     pub fn recommended_models(self) -> &'static [&'static str] {
         match self {
             Self::OpenRouter => &[
-                "google/gemini-2.5-flash",
+                "google/gemini-3.8-flash",
                 "openai/gpt-4.1-mini",
                 "deepseek/deepseek-chat",
                 "anthropic/claude-haiku-4.5",
             ],
             Self::OpenAi => &["gpt-4.1-mini", "gpt-4o-mini"],
-            Self::DeepSeek => &["deepseek-chat"],
-            Self::Gemini => &["gemini-2.5-flash", "gemini-2.5-flash-lite"],
+            Self::DeepSeek => &["deepseek-chat", "deepseek-flash"],
+            Self::Gemini => &["gemini-3.8-flash", "gemini-3.5-flash-lite"],
             Self::CustomOpenAiCompatible => &[],
         }
     }
@@ -488,13 +488,26 @@ mod tests {
             "sk-or-v1-..."
         );
         assert_eq!(
+            ProviderPreset::OpenRouter.default_model(),
+            "google/gemini-3.8-flash"
+        );
+        assert_eq!(
             ProviderPreset::OpenRouter.recommended_models(),
             &[
-                "google/gemini-2.5-flash",
+                "google/gemini-3.8-flash",
                 "openai/gpt-4.1-mini",
                 "deepseek/deepseek-chat",
                 "anthropic/claude-haiku-4.5",
             ]
+        );
+        assert_eq!(
+            ProviderPreset::DeepSeek.recommended_models(),
+            &["deepseek-chat", "deepseek-flash"]
+        );
+        assert_eq!(ProviderPreset::Gemini.default_model(), "gemini-3.8-flash");
+        assert_eq!(
+            ProviderPreset::Gemini.recommended_models(),
+            &["gemini-3.8-flash", "gemini-3.5-flash-lite"]
         );
 
         for preset in [
