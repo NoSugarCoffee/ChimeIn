@@ -10,19 +10,15 @@ if [[ ! -s out/sample.wav ]]; then
   rm -f out/input.aiff
 fi
 
+source ../../scripts/macos-vad.sh
 if [[ ! -s out/silero.gguf ]]; then
-  for candidate in \
-    "$HOME/Library/Application Support/orca/speech-models/silero-vad-v6.2/silero-vad-v6.2-F32.gguf" \
-    "$HOME/codespace/handy-prototype/Handy/src-tauri/resources/models/silero-vad-v6.2-F32.gguf"; do
-    if [[ -f "$candidate" ]]; then
-      cp "$candidate" out/silero.gguf
-      break
-    fi
-  done
-fi
-if [[ ! -s out/silero.gguf ]]; then
-  echo "Missing out/silero.gguf (Silero VAD v6.2 F32 weights)" >&2
-  exit 1
+  rm -f out/silero.gguf
+  VAD_WORK="$(mktemp -d "${TMPDIR:-/tmp}/chimein-vad.XXXXXX")"
+  (
+    trap 'rm -rf "$VAD_WORK"' EXIT
+    cd ../..
+    prepare_vad "$VAD_WORK"
+  )
 fi
 
 ./generate-icons.sh
@@ -108,7 +104,6 @@ write_infoplist_strings "$DEST/Resources/en.lproj/InfoPlist.strings" "ChimeIn"
 test ! -e "$DEST/Resources/InfoPlist.strings"
 test "$(plutil -extract CFBundleDisplayName raw "$DEST/Resources/zh-Hans.lproj/InfoPlist.strings")" = "茶米输入法"
 test "$(plutil -extract CFBundleDisplayName raw "$DEST/Resources/en.lproj/InfoPlist.strings")" = "ChimeIn"
-source ../../scripts/macos-vad.sh
 verify_vad "$DEST/Resources/silero.gguf"
 python3 ../../scripts/bundle-notices.py aarch64-apple-darwin "$DEST/Resources/Notices.txt"
 
@@ -120,14 +115,21 @@ else
     | awk -F'"' '/Apple Development:|Developer ID Application:/ { print $2; exit }')"
   SIGN_ID="${AUTO_ID:--}"
 fi
-codesign -s "$SIGN_ID" --force "$DEST/Frameworks/librime.1.19.2.dylib"
-codesign -s "$SIGN_ID" --force "$DEST/MacOS/ChimeInIME"
-codesign -s "$SIGN_ID" --force "$DEST/MacOS/chimein"
-codesign -s "$SIGN_ID" --force "$BUNDLE"
+SIGN_ARGS=(--force)
+if [[ "$SIGN_ID" == "Developer ID Application:"* ]]; then
+  SIGN_ARGS+=(--options runtime --timestamp)
+fi
+codesign -s "$SIGN_ID" "${SIGN_ARGS[@]}" "$DEST/Frameworks/librime.1.19.2.dylib"
+codesign -s "$SIGN_ID" "${SIGN_ARGS[@]}" "$DEST/MacOS/ChimeInIME"
+codesign -s "$SIGN_ID" "${SIGN_ARGS[@]}" "$DEST/MacOS/chimein"
+codesign -s "$SIGN_ID" "${SIGN_ARGS[@]}" "$BUNDLE"
 codesign --verify --strict --deep "$BUNDLE"
 
 echo "Built & verified: $PWD/$BUNDLE (identity: $SIGN_ID)"
 
-if [[ "${CHIMEIN_BUILD_PKG:-}" == "1" ]]; then
+if [[ "${CHIMEIN_BUILD_PKG:-}" == "1" || "${CHIMEIN_BUILD_DMG:-}" == "1" ]]; then
   ./package-pkg.sh
+fi
+if [[ "${CHIMEIN_BUILD_DMG:-}" == "1" ]]; then
+  ./package-dmg.sh
 fi

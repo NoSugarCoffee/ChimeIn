@@ -20,8 +20,9 @@ ROOT="$STAGE/root"
 SCRIPTS="$STAGE/scripts"
 mkdir -p "$ROOT/Library/Input Methods" "$SCRIPTS"
 ditto "$APP" "$ROOT/Library/Input Methods/ChimeIn.app"
+cp pkg-scripts/preinstall "$SCRIPTS/preinstall"
 cp pkg-scripts/postinstall "$SCRIPTS/postinstall"
-chmod 755 "$SCRIPTS/postinstall"
+chmod 755 "$SCRIPTS/preinstall" "$SCRIPTS/postinstall"
 
 # Disable PackageKit bundle relocation so macOS always installs into
 # /Library/Input Methods/ChimeIn.app rather than relocating onto a local
@@ -115,6 +116,7 @@ if not any(
 ):
     raise SystemExit(f"Expected bundle {expected_path} (com.chimein.inputmethod.chimein) in {path}")
 PY
+test -x "$VERIFY_DIR/ChimeIn-component.pkg/Scripts/preinstall"
 test -x "$VERIFY_DIR/ChimeIn-component.pkg/Scripts/postinstall"
 
 echo "$BUILT_MSG"

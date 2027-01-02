@@ -39,6 +39,8 @@ prepare_vad "$work"
 (cd apps/macos && cargo test --locked --release -- --test-threads=1)
 
 archive="ChimeIn-$tag-macos-arm64-adhoc.zip"
+pkg="ChimeIn-$tag-macos-arm64-adhoc.pkg"
+dmg="ChimeIn-$tag-macos-arm64-adhoc.dmg"
 ditto -c -k --keepParent apps/macos/out/ChimeIn.app "$work/$archive"
 ditto -x -k "$work/$archive" "$work/unpacked"
 app="$work/unpacked/ChimeIn.app"
@@ -61,10 +63,17 @@ for binary in "$app/Contents/MacOS/chimein" "$app/Contents/MacOS/ChimeInIME"; do
   fi
 done
 "$app/Contents/MacOS/ChimeInIME" --verify-server | grep -Fx "ChimeIn IMKServer initialized; ChimeInInputController loaded"
+
+CHIMEIN_PKG_APP="$app" CHIMEIN_INSTALLER_SIGN_IDENTITY="" CHIMEIN_PKG_OUT="$work/$pkg" \
+  ./apps/macos/package-pkg.sh
+CHIMEIN_SIGN_IDENTITY=- CHIMEIN_DMG_PKG="$work/$pkg" CHIMEIN_DMG_OUT="$work/$dmg" \
+  CHIMEIN_DMG_VOLUME_NAME="ChimeIn $tag" ./apps/macos/package-dmg.sh
+./scripts/ci-macos-dmg.sh verify "$work/$dmg"
+
 check_source
 printf '%s\n' "$notes" > "$work/ReleaseNotes.md"
-(cd "$work" && shasum -a 256 "$archive" ReleaseNotes.md > SHA256SUMS && shasum -a 256 -c SHA256SUMS)
+(cd "$work" && shasum -a 256 "$archive" "$pkg" "$dmg" ReleaseNotes.md > SHA256SUMS && shasum -a 256 -c SHA256SUMS)
 mkdir -p dist
 out=$(mktemp -d "dist/$tag-$sha.XXXXXX")
-mv "$work/$archive" "$work/ReleaseNotes.md" "$work/SHA256SUMS" "$out"
+mv "$work/$archive" "$work/$pkg" "$work/$dmg" "$work/ReleaseNotes.md" "$work/SHA256SUMS" "$out"
 echo "Ad-hoc rehearsal only: $out"

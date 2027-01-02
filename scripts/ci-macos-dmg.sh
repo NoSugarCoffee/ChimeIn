@@ -22,18 +22,53 @@ export CHIMEIN_DATA_DIR="$work/data"
 mkdir "$CHIMEIN_DATA_DIR" "$mountpoint"
 
 verify_image() {
-  local image=$1 app="$work/ChimeIn.app" res bundle plist exe commands
+  local image=$1 pkg="$work/Install ChimeIn.pkg" expanded="$work/pkg-expanded"
+  local app res plist exe commands
   hdiutil verify "$image"
   hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$mountpoint" "$image"
   mount | grep -F " on $mountpoint (" | grep 'read-only'
-  test "$(readlink "$mountpoint/Applications")" = /Applications || {
-    echo "Missing or incorrect Applications link" >&2
-    exit 1
-  }
-  codesign --verify --strict --deep "$mountpoint/ChimeIn.app"
-  ditto "$mountpoint/ChimeIn.app" "$app"
-  diff -qr "$mountpoint/ChimeIn.app" "$app"
+
+  # ChimeIn is a macOS Input Method installed into /Library/Input Methods/ via .pkg;
+  # never ship a legacy /Applications drag-install symlink inside the DMG.
+  test ! -e "$mountpoint/Applications"
+  test -f "$mountpoint/Install ChimeIn.pkg"
+  test -x "$mountpoint/Uninstall ChimeIn.command"
+  bash -n "$mountpoint/Uninstall ChimeIn.command"
+  test -s "$mountpoint/README.txt"
+
+  cp "$mountpoint/Install ChimeIn.pkg" "$pkg"
+  cmp -s "$mountpoint/Install ChimeIn.pkg" "$pkg"
   hdiutil detach "$mountpoint"
+
+  rm -rf "$expanded"
+  pkgutil --expand-full "$pkg" "$expanded"
+  python3 - "$expanded/ChimeIn-component.pkg/PackageInfo" <<'PY'
+import sys
+import xml.etree.ElementTree as ET
+
+path = sys.argv[1]
+root = ET.parse(path).getroot()
+if root.get("install-location") != "/":
+    raise SystemExit(f"Expected install-location='/', got {root.get('install-location')!r}")
+if root.get("relocatable") != "false":
+    raise SystemExit(f"Expected relocatable='false', got {root.get('relocatable')!r}")
+if root.findall(".//relocate/*"):
+    raise SystemExit(f"Unexpected relocated bundle entries under <relocate> in {path}")
+bundles = root.findall("./bundle")
+expected_path = "./Library/Input Methods/ChimeIn.app"
+if not any(
+    b.get("path") == expected_path and b.get("id") == "com.chimein.inputmethod.chimein"
+    for b in bundles
+):
+    raise SystemExit(f"Expected bundle {expected_path} (com.chimein.inputmethod.chimein) in {path}")
+PY
+  test -x "$expanded/ChimeIn-component.pkg/Scripts/preinstall"
+  test -x "$expanded/ChimeIn-component.pkg/Scripts/postinstall"
+  bash -n "$expanded/ChimeIn-component.pkg/Scripts/preinstall"
+  bash -n "$expanded/ChimeIn-component.pkg/Scripts/postinstall"
+
+  app="$expanded/ChimeIn-component.pkg/Payload/Library/Input Methods/ChimeIn.app"
+  test -d "$app"
 
   release bundle "$app"
   res="$app/Contents/Resources"
@@ -66,7 +101,9 @@ verify_image() {
     fi
   done
   codesign --verify --strict --deep "$app"
-  codesign -dvv "$app" 2>&1 | grep -Fx 'Signature=adhoc'
+  if [[ "${EXPECT_ADHOC:-0}" == "1" ]]; then
+    codesign -dvv "$app" 2>&1 | grep -Fx 'Signature=adhoc'
+  fi
   plist="$app/Contents/Info.plist"
   test "$(plutil -extract CFBundleIconFile raw "$plist")" = ChimeIn
   test "$(plutil -extract CFBundleIdentifier raw "$plist")" = com.chimein.inputmethod.chimein
@@ -83,7 +120,7 @@ verify_image() {
   done
   "$app/Contents/MacOS/chimein" --version | grep -Fx "ChimeIn $version"
   "$app/Contents/MacOS/ChimeInIME" --verify-server | grep -Fx "ChimeIn IMKServer initialized; ChimeInInputController loaded"
-  echo "Verified arm64 input method $version (build $build)"
+  echo "Verified arm64 input method installer DMG $version (build $build)"
 }
 
 if [[ $# == 2 && $1 == verify ]]; then
@@ -104,30 +141,26 @@ fi
 prepare_vad "$work"
 # Cargo reuses the preceding locked release build in the same workspace.
 CHIMEIN_SIGN_IDENTITY=- CHIMEIN_PROFILE=release ./apps/macos/package.sh
-mkdir "$work/stage"
-mv "$out/ChimeIn.app" "$work/stage/"
-ln -s /Applications "$work/stage/Applications"
 name="ChimeIn-$version-build$build-${GITHUB_SHA:0:12}-macos-arm64-test"
 dest="$RUNNER_TEMP/chimein-dmg"
-mkdir "$dest"
+mkdir -p "$dest"
+pkg="$dest/$name.pkg"
 image="$dest/$name.dmg"
-# Build a read-only filesystem directly. Creating a writable disk first
-# requires permissions unavailable to the headless macOS runner.
-hdiutil makehybrid -hfs -hfs-volume-name "ChimeIn $version Test" -o "$work/raw.dmg" "$work/stage"
-python3 scripts/ci-hfs.py "$work/raw.dmg" "$work/stage"
-hdiutil convert "$work/raw.dmg" -format UDZO -o "$image"
-verify_image "$image"
+CHIMEIN_INSTALLER_SIGN_IDENTITY="" CHIMEIN_PKG_OUT="$pkg" ./apps/macos/package-pkg.sh
+CHIMEIN_SIGN_IDENTITY=- CHIMEIN_DMG_PKG="$pkg" CHIMEIN_DMG_OUT="$image" \
+  CHIMEIN_DMG_VOLUME_NAME="ChimeIn $version Test" ./apps/macos/package-dmg.sh
+EXPECT_ADHOC=1 verify_image "$image"
 
 cat > "$dest/BUILD.txt" <<NOTES
 ChimeIn $version (build $build) for Apple Silicon, macOS 14+
 Source commit (PR merge or main push): $GITHUB_SHA
 PR head or main push: $SOURCE_SHA
-Internal testing only. Input method bundle signed ad hoc. Unsigned DMG.
+Internal testing only. Input method bundle signed ad hoc. Unsigned PKG and DMG.
 Not notarized. Gatekeeper may block launch. Use an isolated test Mac.
 Includes pinned Silero VAD v6.2 F32 and a synthetic sample.
 No ASR models included. Download a speech model in the app before dictation.
-This test DMG contains only ChimeIn.app (not a .pkg). To build a .pkg installer for /Library/Input Methods/ChimeIn.app, run apps/macos/package-pkg.sh separately; for isolated testing from this DMG, copy ChimeIn.app to ~/Library/Input Methods/ChimeIn.app.
-Check with shasum -a 256 -c SHA256SUMS, then mount the test image.
+This test DMG wraps Install ChimeIn.pkg (installing /Library/Input Methods/ChimeIn.app), Uninstall ChimeIn.command, and README.txt.
+Check with shasum -a 256 -c SHA256SUMS, then mount the test image or install the .pkg.
 NOTES
-(cd "$dest" && shasum -a 256 "$name.dmg" BUILD.txt > SHA256SUMS && shasum -a 256 -c SHA256SUMS)
+(cd "$dest" && shasum -a 256 "$name.pkg" "$name.dmg" BUILD.txt > SHA256SUMS && shasum -a 256 -c SHA256SUMS)
 echo "name=$name" >> "$GITHUB_OUTPUT"
