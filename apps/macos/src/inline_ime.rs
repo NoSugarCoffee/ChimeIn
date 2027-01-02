@@ -361,6 +361,12 @@ impl<E: TypingEngine> InlineSession<E> {
         let Some(spelling) = actions.commit_text.as_deref() else {
             return actions;
         };
+        // Partial-prefix commits (`TypingOutcome::Commit { next: Some(_), .. }`) keep
+        // composition active; comparing the short prefix against the full-preedit
+        // page-0 candidate would produce bogus pairs such as `我是一个 -> 我是`.
+        if !matches!(actions.marked, Some(MarkedUpdate::Clear)) {
+            return actions;
+        }
         let Some(state) = before else {
             return actions;
         };
@@ -906,5 +912,73 @@ mod tests {
         });
         assert_eq!(committed.commit_text.as_deref(), Some("你好"));
         assert!(committed.habit.is_none());
+    }
+
+    #[test]
+    fn partial_prefix_commit_with_remaining_preedit_is_not_a_typing_habit() {
+        struct PartialCommitEngine {
+            step: u8,
+        }
+        impl TypingEngine for PartialCommitEngine {
+            fn process_key(&mut self, key: KeyInput) -> TypingOutcome {
+                match key {
+                    KeyInput::Char(_) => {
+                        self.step = 1;
+                        TypingOutcome::Composing(CompositionState {
+                            preedit: "wo shi yi ge".into(),
+                            caret_utf16: 12,
+                            raw_input: "woshiyige".into(),
+                            candidates: vec![
+                                Candidate::engine("我是一个", None),
+                                Candidate::engine("我是", None),
+                            ],
+                            highlighted_index: 0,
+                            page_no: 0,
+                            has_more: false,
+                        })
+                    }
+                    KeyInput::Digit(2) => self.select_candidate(1),
+                    _ => TypingOutcome::PassThrough,
+                }
+            }
+            fn select_candidate(&mut self, index: usize) -> TypingOutcome {
+                if index == 1 {
+                    TypingOutcome::Commit {
+                        text: "我是".into(),
+                        next: Some(CompositionState {
+                            preedit: "yi ge".into(),
+                            caret_utf16: 5,
+                            raw_input: "yige".into(),
+                            candidates: vec![Candidate::engine("一个", None)],
+                            highlighted_index: 0,
+                            page_no: 0,
+                            has_more: false,
+                        }),
+                    }
+                } else {
+                    TypingOutcome::PassThrough
+                }
+            }
+            fn commit_raw(&mut self) -> Option<String> {
+                None
+            }
+            fn reset(&mut self) {
+                self.step = 0;
+            }
+            fn mode(&self) -> TypingMode {
+                TypingMode::Chinese
+            }
+            fn set_mode(&mut self, _: TypingMode) {}
+        }
+
+        let mut s = InlineSession::new(PartialCommitEngine { step: 0 });
+        s.on_key_down(&char_key('w'));
+        let partial = s.on_key_down(&char_key('2'));
+        assert_eq!(partial.commit_text.as_deref(), Some("我是"));
+        assert!(matches!(partial.marked, Some(MarkedUpdate::Composing(_))));
+        assert!(
+            partial.habit.is_none(),
+            "partial prefix commit must never emit a habit pair against the full-preedit default"
+        );
     }
 }

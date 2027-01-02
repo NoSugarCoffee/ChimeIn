@@ -784,7 +784,12 @@ impl Delivery {
             CopyOutcome::Revoked => expired(),
         }
     }
-    fn finish(mut self, text: String, deadline: Instant) -> Option<Receipt> {
+    fn finish(
+        mut self,
+        text: String,
+        deadline: Instant,
+        pre_insert_hash: Option<[u8; 32]>,
+    ) -> Option<Receipt> {
         self.clear_throttle();
         let allowed = self.verify();
         let claim = || PERMIT.claim(self.id, deadline);
@@ -886,7 +891,7 @@ impl Delivery {
             Edit::Applied => Receipt::Entered,
             Edit::Uncertain if !remote && target.pollable() => {
                 let id = self.id;
-                POLL.set(Some((id, self.host.take()?, poll_text)));
+                POLL.set(Some((id, self.host.take()?, poll_text, pre_insert_hash)));
                 poll(id, 0, begin_poll_watch(id));
                 return None;
             }
@@ -905,7 +910,7 @@ impl Delivery {
         Some(fallback(raw, &text))
     }
 }
-type Poll = (u64, Box<External>, String);
+type Poll = (u64, Box<External>, String, Option<[u8; 32]>);
 thread_local! {static POLL:RefCell<Option<Poll>>=const{RefCell::new(None)};}
 fn poll(id: u64, index: usize, watch: u64) {
     later(Duration::from_millis([90, 130, 160][index]), move |m| {
@@ -914,7 +919,7 @@ fn poll(id: u64, index: usize, watch: u64) {
         {
             return;
         }
-        let Some((_, host, text)) = POLL.take() else {
+        let Some((_, host, text, pre_insert_hash)) = POLL.take() else {
             return;
         };
         let Destination::Editor(target) = &host.target else {
@@ -928,7 +933,7 @@ fn poll(id: u64, index: usize, watch: u64) {
             WATCH_ID.set(0);
             if let Destination::Editor(target) = &host.target {
                 let (pid, field) = target.host.learning_field();
-                super::edit_learn::arm_verified_insertion(&text, pid, field);
+                super::edit_learn::arm_verified_insertion(&text, pid, field, pre_insert_hash);
             }
             ENTERED.set(None);
             inform(id, Receipt::Entered)
@@ -956,7 +961,7 @@ fn poll(id: u64, index: usize, watch: u64) {
             );
             inform(id, receipt)
         } else {
-            POLL.set(Some((id, host, text)));
+            POLL.set(Some((id, host, text, pre_insert_hash)));
             poll(id, index + 1, watch)
         }
     })
@@ -1112,20 +1117,37 @@ pub fn finish(id: u64, text: String, deadline: Instant, omit_trailing_period: bo
         ENTERED.set(None);
         if let Some(d) = take(id) {
             shortcuts::listen_escape(false);
-            let entered = d.host.as_ref().and_then(|host| match &host.target {
-                Destination::Editor(target) => Some(target.host.learning_field()),
-                Destination::Clipboard { .. } => None,
-            });
             let text = apply_trailing_punctuation(&text, &d.caret, omit_trailing_period);
-            let inserted = text.clone();
-            let receipt = boundary(Some(Receipt::Uncertain), || d.finish(text, deadline));
+            let (entered, inserted, pre_insert_hash) = match d.host.as_ref().map(|h| &h.target) {
+                Some(Destination::Editor(target)) => {
+                    let (pid, field) = target.host.learning_field();
+                    let pre_hash = super::edit_learn::is_learn_enabled()
+                        .then(|| ax::readable_value_hash(&field))
+                        .flatten();
+                    let expected = if d.remote.is_some() {
+                        text.clone()
+                    } else {
+                        target.prepared_text(&text).unwrap_or_else(|| text.clone())
+                    };
+                    (Some((pid, field)), expected, pre_hash)
+                }
+                _ => (None, text.clone(), None),
+            };
+            let receipt = boundary(Some(Receipt::Uncertain), || {
+                d.finish(text, deadline, pre_insert_hash)
+            });
             PERMIT.cancel(id);
             if let Some(r) = receipt {
                 if r == Receipt::Entered {
                     if let Some((pid, field)) = entered {
                         // Arm here. The UI task that receives the receipt is not
                         // the main thread, so a thread-local handoff is lost.
-                        super::edit_learn::arm_verified_insertion(&inserted, pid, field);
+                        super::edit_learn::arm_verified_insertion(
+                            &inserted,
+                            pid,
+                            field,
+                            pre_insert_hash,
+                        );
                     }
                 }
                 ENTERED.set(None);
@@ -1415,7 +1437,7 @@ mod tests {
             }));
         };
         let finish =
-            |id, text: &str, deadline| take(id).and_then(|d| d.finish(text.into(), deadline));
+            |id, text: &str, deadline| take(id).and_then(|d| d.finish(text.into(), deadline, None));
         let before = Instant::now() + WRITE_PERMIT_LIMIT;
         queue(300);
         assert_eq!(finish(300, "仅本地", before), Some(Receipt::Local));
@@ -1436,7 +1458,7 @@ mod tests {
         let mut previewed = take(305).unwrap();
         previewed.wrote = true;
         assert_eq!(
-            previewed.finish("late".into(), Instant::now()),
+            previewed.finish("late".into(), Instant::now(), None),
             Some(Receipt::Uncertain)
         );
         queue(303);

@@ -982,7 +982,43 @@ impl Watch {
         let _ = CFRunLoop::run_in_mode(Some(&mode), 0.05, false);
     }
 }
-pub fn readable_value(field: &AXUIElement) -> Option<String> {
+/// Snapshot of a non-secure field read in a single pass for post-dictation edit learning.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LearningFieldState {
+    pub value: String,
+    pub placeholder: Option<String>,
+    pub number_of_characters: Option<usize>,
+    pub is_composing: bool,
+}
+
+impl LearningFieldState {
+    /// True when the field is empty, displays its Accessibility placeholder in `AXValue`,
+    /// reports zero characters, or reverted to its exact pre-insertion `AXValue`.
+    pub fn is_empty_or_placeholder(&self, pre_insert_hash: Option<[u8; 32]>) -> bool {
+        let trimmed = self.value.trim();
+        if trimmed.is_empty() {
+            return true;
+        }
+        if self.number_of_characters == Some(0) {
+            return true;
+        }
+        if self
+            .placeholder
+            .as_deref()
+            .is_some_and(|p| !p.trim().is_empty() && trimmed == p.trim())
+        {
+            return true;
+        }
+        if let Some(expected) = pre_insert_hash {
+            if chimein_core::edit_learning::text_fingerprint(&self.value) == expected {
+                return true;
+            }
+        }
+        false
+    }
+}
+
+pub fn read_learning_state(field: &AXUIElement) -> Option<LearningFieldState> {
     if chimein_macos::secure_input() || protected(field) != Ok(false) {
         return None;
     }
@@ -991,7 +1027,43 @@ pub fn readable_value(field: &AXUIElement) -> Option<String> {
         return None;
     }
     let value = string(field, "AXValue").ok()??;
-    (value.chars().count() <= 100_000).then_some(value)
+    if value.chars().count() > 100_000 {
+        return None;
+    }
+    let placeholder = string(field, "AXPlaceholderValue").ok().flatten();
+    let number_of_characters = attr(field, "AXNumberOfCharacters")
+        .ok()
+        .flatten()
+        .and_then(|n| n.downcast_ref::<CFNumber>()?.as_i64()?.try_into().ok());
+    let mut is_composing = false;
+    for key in ["AXMarkedTextRange", "AXTextInputMarkedRange"] {
+        if let Ok(Some(v)) = attr(field, key) {
+            if let Ok(r) = range(&v) {
+                is_composing |= !r.is_empty();
+            }
+        }
+    }
+    Some(LearningFieldState {
+        value,
+        placeholder,
+        number_of_characters,
+        is_composing,
+    })
+}
+
+/// Captures a SHA-256 fingerprint of a short readable non-secure field value prior
+/// to insertion so placeholder restoration or full undo can be detected without
+/// retaining any surrounding text.
+pub fn readable_value_hash(field: &AXUIElement) -> Option<[u8; 32]> {
+    if chimein_macos::secure_input() || protected(field) != Ok(false) {
+        return None;
+    }
+    let role = string(field, "AXRole").ok()??;
+    if role == "AXSecureTextField" {
+        return None;
+    }
+    let value = string(field, "AXValue").ok()??;
+    (value.chars().count() <= 4096).then(|| chimein_core::edit_learning::text_fingerprint(&value))
 }
 
 pub fn same_element(left: &AXUIElement, right: &AXUIElement) -> bool {
@@ -1365,5 +1437,51 @@ mod tests {
             ));
             assert!(!should_latch_ax_notification("AXValueChanged", composing));
         }
+    }
+
+    #[test]
+    fn learning_field_state_detects_empty_placeholder_and_pre_insert_reversion() {
+        let placeholder = "Ask anything, @ or /";
+        let pre_hash = Some(chimein_core::edit_learning::text_fingerprint(placeholder));
+
+        assert!(LearningFieldState {
+            value: "   ".into(),
+            placeholder: None,
+            number_of_characters: Some(3),
+            is_composing: false,
+        }
+        .is_empty_or_placeholder(None));
+
+        assert!(LearningFieldState {
+            value: "Add a comment…".into(),
+            placeholder: None,
+            number_of_characters: Some(0),
+            is_composing: false,
+        }
+        .is_empty_or_placeholder(None));
+
+        assert!(LearningFieldState {
+            value: "Add a comment…".into(),
+            placeholder: Some("Add a comment…".into()),
+            number_of_characters: Some(14),
+            is_composing: false,
+        }
+        .is_empty_or_placeholder(None));
+
+        assert!(LearningFieldState {
+            value: placeholder.into(),
+            placeholder: None,
+            number_of_characters: Some(20),
+            is_composing: false,
+        }
+        .is_empty_or_placeholder(pre_hash));
+
+        assert!(!LearningFieldState {
+            value: "请打开Cursor。".into(),
+            placeholder: Some(placeholder.into()),
+            number_of_characters: Some(10),
+            is_composing: false,
+        }
+        .is_empty_or_placeholder(pre_hash));
     }
 }
