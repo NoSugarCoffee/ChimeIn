@@ -1,7 +1,9 @@
 use super::{speech, Action, Phase};
 use nsh_base::{button, input};
 use nsh_core::prelude::*;
-use nsh_platform_ios::{run_app, AppOptions, AppSource, Root};
+use nsh_platform_ios::{
+    on_application_event, run_app, AppOptions, AppSource, ApplicationEvent, Root,
+};
 use std::{
     sync::{mpsc, Mutex, OnceLock},
     thread,
@@ -326,8 +328,18 @@ fn worker(rx: mpsc::Receiver<Work>) {
 #[no_mangle]
 extern "C" fn launch_chimein() {
     prepare_host();
+    crate::warm_host::start_runtime();
+    on_application_event(|event| {
+        if let ApplicationEvent::Launched {
+            options: Some(options),
+            ..
+        } = event
+        {
+            crate::warm_host::note_launch_options(options.as_ptr());
+        }
+    });
     run_app(
-        AppSource::Rust(Root::of::<Dictation>()),
+        AppSource::Rust(Root::of::<Dictation>().url_schemes(["chimein"])),
         AppOptions::default(),
     );
 }
@@ -526,6 +538,7 @@ fn Dictation() -> impl IntoElement {
     let copied = signal(false);
     let shared = signal(recording::remaining());
     let voice_request = signal(keyboard_voice_pending());
+    let warm = signal(crate::warm_host::user_enabled() || crate::warm_host::active());
     // A control may have published since the last countdown refresh.
     let revoke = move || shared.set(recording::offer(None));
     spawn(async move {
@@ -535,9 +548,17 @@ fn Dictation() -> impl IntoElement {
                 shared.set(recording::remaining());
             }
             voice_request.set(keyboard_voice_pending());
+            warm.set(crate::warm_host::user_enabled() || crate::warm_host::active());
             if keyboard_voice_pending() {
                 mark_missing_model_if_requested();
             }
+        }
+    });
+    spawn(async move {
+        loop {
+            let url = next_url_scheme_open().await;
+            crate::warm_host::note_open_url(&url);
+            warm.set(crate::warm_host::user_enabled() || crate::warm_host::active());
         }
     });
     let (tx, mut rx) = unbounded_channel();
@@ -795,6 +816,51 @@ fn Dictation() -> impl IntoElement {
                     })
                     .text_color(blue)
                     .font_weight(FontWeight::SEMIBOLD),
+                ),
+        )
+        .child(
+            view()
+                .rounded(px(18.))
+                .p_4()
+                .gap_2()
+                .bg(|| tone(0xffffff, 0x151d2b))
+                .child(
+                    text(|| tr("免跳转语音待命", "Jump-free dictation standby"))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(ink),
+                )
+                .child(
+                    text(|| {
+                        tr(
+                            "开启后，键盘可长按空格直接说话，无需再次打开本 App。待命期间系统状态栏会显示麦克风标记，但 ChimeIn 不会缓冲、落盘或识别任何音频。只有键盘发出开始指令后才采集这一句，松开、取消或 30 秒上限后停止。默认闲置 5 分钟后自动关闭并释放麦克风。冷启动不会静默开启待命。",
+                            "When this is on, the keyboard can hold Space to dictate without opening ChimeIn again. The status bar shows the microphone indicator during standby, but ChimeIn does not buffer, store, or recognize any audio. Capture starts only after the keyboard sends Start, and stops on release, cancel, or the 30-second limit. Standby closes after 5 idle minutes by default and releases the microphone. A cold launch never starts standby silently.",
+                        )
+                    })
+                    .text_color(muted)
+                    .text_size(px(13.)),
+                )
+                .child(
+                    button()
+                        .h(px(44.))
+                        .rounded_full()
+                        .justify_center()
+                        .items_center()
+                        .bg(|| tone(0xd3e3fd, 0x12386b))
+                        .on_press(move || {
+                            crate::warm_host::set_user_enabled(!crate::warm_host::user_enabled());
+                            warm.set(crate::warm_host::user_enabled() || crate::warm_host::active());
+                        })
+                        .child(
+                            text(move || {
+                                if warm.get() {
+                                    tr("停止免跳转语音待命", "Stop jump-free dictation standby")
+                                } else {
+                                    tr("开启免跳转语音待命", "Start jump-free dictation standby")
+                                }
+                            })
+                            .text_color(blue)
+                            .font_weight(FontWeight::SEMIBOLD),
+                        ),
                 ),
         )
         .child(

@@ -6,6 +6,11 @@
 #[cfg(any(test, feature = "app"))]
 use crate::group;
 use crate::group::ipc_dir;
+#[cfg(any(test, feature = "keyboard"))]
+use crate::warm::VoiceCommand;
+use crate::warm::{VoiceCommandEnvelope, VoiceSessionTicket, WarmSessionState};
+#[cfg(any(test, feature = "app"))]
+use crate::warm::{WarmSettings, DEFAULT_IDLE_TIMEOUT_SECS};
 use chimein_core::dictionary::PersonalDictionary;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -18,6 +23,14 @@ use uuid::Uuid;
 
 pub const PROTOCOL_VERSION: u32 = 1;
 pub const VOICE_TTL_MS: u64 = 90_000;
+const MAX_PENDING_COMMANDS: usize = 32;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct VoiceCommandQueue {
+    version: u32,
+    commands: Vec<VoiceCommandEnvelope>,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Role {
@@ -121,10 +134,15 @@ impl Bus {
 
     #[cfg(any(test, feature = "keyboard"))]
     pub fn request_voice(&self) -> io::Result<VoiceMessage> {
+        self.request_voice_with_id(Uuid::new_v4())
+    }
+
+    #[cfg(any(test, feature = "keyboard"))]
+    pub fn request_voice_with_id(&self, id: Uuid) -> io::Result<VoiceMessage> {
         self.with_voice_lock(|| {
             let message = VoiceMessage {
                 version: PROTOCOL_VERSION,
-                id: Uuid::new_v4(),
+                id,
                 kind: VoiceKind::Request,
                 status: VoiceStatus::Pending,
                 text: None,
@@ -304,6 +322,126 @@ impl Bus {
     fn with_voice_lock<T>(&self, op: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
         let _guard = VoiceLock::acquire(&self.root.join("voice.lock"))?;
         op()
+    }
+
+    #[cfg(any(test, feature = "app"))]
+    pub fn publish_warm_state(&self, state: &WarmSessionState) -> io::Result<()> {
+        if state.version != PROTOCOL_VERSION {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        write_json(&self.root.join("warm.json"), state)
+    }
+
+    #[cfg(any(test, feature = "keyboard"))]
+    pub fn read_warm_state(&self) -> io::Result<Option<WarmSessionState>> {
+        let state: Option<WarmSessionState> = read_json(&self.root.join("warm.json"))?;
+        if state
+            .as_ref()
+            .is_some_and(|state| state.version != PROTOCOL_VERSION)
+        {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        Ok(state)
+    }
+
+    #[cfg(any(test, feature = "keyboard"))]
+    pub fn publish_command(&self, command: VoiceCommand) -> io::Result<VoiceCommandEnvelope> {
+        self.with_cmd_lock(|| {
+            let envelope = VoiceCommandEnvelope {
+                version: PROTOCOL_VERSION,
+                command,
+                updated_at_ms: now_ms(),
+            };
+            let mut queue = self.read_command_queue_unlocked()?;
+            if queue.commands.len() >= MAX_PENDING_COMMANDS {
+                return Err(io::ErrorKind::WouldBlock.into());
+            }
+            queue.commands.push(envelope.clone());
+            write_json(&self.root.join("voice-cmd.json"), &queue)?;
+            Ok(envelope)
+        })
+    }
+
+    /// Consumes every queued hold-to-talk command in publication order so a
+    /// quick Stop cannot hide an unread Start.
+    #[cfg(any(test, feature = "app"))]
+    pub fn take_commands(&self) -> io::Result<Vec<VoiceCommandEnvelope>> {
+        self.with_cmd_lock(|| {
+            let queue = self.read_command_queue_unlocked()?;
+            if queue.commands.is_empty() {
+                return Ok(Vec::new());
+            }
+            let path = self.root.join("voice-cmd.json");
+            let _ = fs::remove_file(&path);
+            Ok(queue.commands)
+        })
+    }
+
+    fn read_command_queue_unlocked(&self) -> io::Result<VoiceCommandQueue> {
+        let Some(queue) = read_json::<VoiceCommandQueue>(&self.root.join("voice-cmd.json"))? else {
+            return Ok(VoiceCommandQueue {
+                version: PROTOCOL_VERSION,
+                commands: Vec::new(),
+            });
+        };
+        if queue.version != PROTOCOL_VERSION
+            || queue.commands.len() > MAX_PENDING_COMMANDS
+            || queue
+                .commands
+                .iter()
+                .any(|envelope| envelope.version != PROTOCOL_VERSION)
+        {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        Ok(queue)
+    }
+
+    fn with_cmd_lock<T>(&self, op: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
+        let _guard = VoiceLock::acquire(&self.root.join("voice-cmd.lock"))?;
+        op()
+    }
+
+    #[cfg(any(test, feature = "keyboard"))]
+    pub fn publish_launch_ticket(&self, ticket: &VoiceSessionTicket) -> io::Result<()> {
+        if ticket.version != PROTOCOL_VERSION || ticket.source != crate::warm::VOICE_SESSION_SOURCE
+        {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        write_json(&self.root.join("voice-launch.json"), ticket)
+    }
+
+    #[cfg(any(test, feature = "app"))]
+    pub fn read_launch_ticket(&self) -> io::Result<Option<VoiceSessionTicket>> {
+        let ticket: Option<VoiceSessionTicket> = read_json(&self.root.join("voice-launch.json"))?;
+        Ok(ticket.filter(|ticket| {
+            ticket.version == PROTOCOL_VERSION && ticket.source == crate::warm::VOICE_SESSION_SOURCE
+        }))
+    }
+
+    #[cfg(any(test, feature = "app"))]
+    pub fn take_launch_ticket(&self) -> io::Result<Option<VoiceSessionTicket>> {
+        let ticket = self.read_launch_ticket()?;
+        if ticket.is_some() {
+            let _ = fs::remove_file(self.root.join("voice-launch.json"));
+        }
+        Ok(ticket)
+    }
+
+    #[cfg(any(test, feature = "app"))]
+    pub fn read_warm_settings(&self) -> io::Result<WarmSettings> {
+        Ok(
+            read_json(&self.root.join("warm-settings.json"))?.unwrap_or(WarmSettings {
+                idle_timeout_secs: DEFAULT_IDLE_TIMEOUT_SECS,
+            }),
+        )
+    }
+
+    #[cfg(test)]
+    pub fn publish_warm_settings(&self, settings: &WarmSettings) -> io::Result<()> {
+        if settings.idle_timeout_secs == 0 || settings.idle_timeout_secs > 3600 {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        write_json(&self.root.join("warm-settings.json"), settings)
     }
 
     fn path(&self, prefix: &str, role: Role) -> PathBuf {
@@ -676,6 +814,73 @@ mod tests {
         let expired = bus.update_ready_voice_text("新编辑").unwrap().unwrap();
         assert_eq!(expired.status, VoiceStatus::Cancelled);
         assert_ne!(expired.text.as_deref(), Some("新编辑"));
+    }
+
+    #[test]
+    fn warm_session_commands_and_launch_tickets_round_trip() {
+        let dir = tempfile::tempdir().unwrap();
+        let bus = Bus::open(dir.path()).unwrap();
+        let now = crate::warm::now_ms();
+        let state = crate::warm::active_state(now, DEFAULT_IDLE_TIMEOUT_SECS);
+        bus.publish_warm_state(&state).unwrap();
+        assert_eq!(bus.read_warm_state().unwrap().unwrap(), state);
+        assert!(crate::warm::warm_session_ready(
+            &bus.read_warm_state().unwrap().unwrap(),
+            now
+        ));
+
+        let id = Uuid::new_v4();
+        let request = bus.request_voice_with_id(id).unwrap();
+        assert_eq!(request.id, id);
+        bus.publish_command(crate::warm::VoiceCommand::Start { request_id: id })
+            .unwrap();
+        bus.publish_command(crate::warm::VoiceCommand::Stop { request_id: id })
+            .unwrap();
+        bus.publish_command(crate::warm::VoiceCommand::Cancel { request_id: id })
+            .unwrap();
+        let queued = bus.take_commands().unwrap();
+        assert_eq!(
+            queued
+                .iter()
+                .map(|envelope| envelope.command)
+                .collect::<Vec<_>>(),
+            vec![
+                crate::warm::VoiceCommand::Start { request_id: id },
+                crate::warm::VoiceCommand::Stop { request_id: id },
+                crate::warm::VoiceCommand::Cancel { request_id: id },
+            ]
+        );
+        assert!(bus.take_commands().unwrap().is_empty());
+
+        let ticket = VoiceSessionTicket {
+            version: PROTOCOL_VERSION,
+            request_id: id,
+            source: crate::warm::VOICE_SESSION_SOURCE.into(),
+            created_at_ms: now,
+        };
+        bus.publish_launch_ticket(&ticket).unwrap();
+        assert_eq!(bus.read_launch_ticket().unwrap().unwrap(), ticket);
+        assert_eq!(bus.take_launch_ticket().unwrap().unwrap(), ticket);
+        assert!(bus.take_launch_ticket().unwrap().is_none());
+
+        let encoded = serde_json::to_string(&state).unwrap();
+        assert!(!encoded.contains("audio"));
+        assert!(!encoded.contains("http"));
+
+        assert_eq!(
+            bus.read_warm_settings().unwrap().idle_timeout_secs,
+            DEFAULT_IDLE_TIMEOUT_SECS
+        );
+        bus.publish_warm_settings(&WarmSettings {
+            idle_timeout_secs: 120,
+        })
+        .unwrap();
+        assert_eq!(bus.read_warm_settings().unwrap().idle_timeout_secs, 120);
+        assert!(bus
+            .publish_warm_settings(&WarmSettings {
+                idle_timeout_secs: 0,
+            })
+            .is_err());
     }
 
     #[test]
