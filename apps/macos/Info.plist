@@ -10,8 +10,8 @@
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleSignature</key><string>????</string>
 <key>CFBundleSupportedPlatforms</key><array><string>MacOSX</string></array>
-<key>CFBundleVersion</key><string>23</string>
-<key>CFBundleShortVersionString</key><string>0.19.0</string>
+<key>CFBundleVersion</key><string>24</string>
+<key>CFBundleShortVersionString</key><string>0.19.1</string>
 <key>CFBundleDevelopmentRegion</key><string>en</string>
 <key>LSHasLocalizedDisplayName</key><true/>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
