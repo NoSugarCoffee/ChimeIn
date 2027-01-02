@@ -153,7 +153,6 @@ def verify(text: str, target: str) -> None:
         required.extend([
             "Silero VAD v6.2",
             "handy-recorder ",
-            "earshot ",
             "hound ",
             "rustfft ",
             "Copyright (c) 2014, RIME Developers",

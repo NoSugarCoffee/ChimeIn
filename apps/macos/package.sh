@@ -12,16 +12,16 @@ fi
 
 if [[ ! -s out/silero.gguf ]]; then
   for candidate in \
-    "$HOME/Library/Application Support/orca/speech-models/silero-vad-v6.2/silero-vad-v6.2-F32.gguf" \
-    "$HOME/codespace/handy-prototype/Handy/src-tauri/resources/models/silero-vad-v6.2-F32.gguf"; do
-    if [[ -f "$candidate" ]]; then
+    "${CHIMEIN_SILERO_VAD:-}" \
+    "$HOME/Library/Application Support/orca/speech-models/silero-vad-v6.2/silero-vad-v6.2-F32.gguf"; do
+    if [[ -n "$candidate" && -f "$candidate" ]]; then
       cp "$candidate" out/silero.gguf
       break
     fi
   done
 fi
 if [[ ! -s out/silero.gguf ]]; then
-  echo "Missing out/silero.gguf (Silero VAD v6.2 F32 weights)" >&2
+  echo "Missing out/silero.gguf (Silero VAD v6.2 F32 weights). Set CHIMEIN_SILERO_VAD or place out/silero.gguf." >&2
   exit 1
 fi
 

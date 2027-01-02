@@ -14,6 +14,7 @@ ADAPTED = {
     "engine_supervisor/supervisor.rs",
     "audio_toolkit/audio/sink.rs",
     "audio_toolkit/audio/sink/tests.rs",
+    "audio_toolkit/audio/utils.rs",
     "audio_toolkit/vad/mod.rs",
     "audio_toolkit/vad/silero.rs",
     "audio_toolkit/vad/smoothed.rs",
@@ -116,7 +117,7 @@ class Notices(unittest.TestCase):
                      "audio_toolkit/audio/sink.rs", "audio_toolkit/audio/sink/tests.rs"]
             for folder in ["engine_supervisor", "audio_toolkit/vad"]:
                 files.extend(str(f.relative_to(root / SRC)) for f in (root / SRC / folder).glob("*.rs"))
-            self.assertEqual(len(files), 15)
+            self.assertEqual(len(files), 14)
             for name in files:
                 (upstream / name).parent.mkdir(parents=True, exist_ok=True)
                 (upstream / name).write_text("// upstream body\n")

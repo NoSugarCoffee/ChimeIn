@@ -806,7 +806,7 @@ pub fn install(_: MainThreadMarker) {
 }
 
 fn demo() -> bool {
-    std::env::args().any(|a| a == "--showcase" || a == "--inline-demo")
+    std::env::args().any(|a| a == "--showcase")
 }
 
 pub fn listen_escape(active: bool) {
