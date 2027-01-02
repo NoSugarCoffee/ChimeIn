@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.14.0
+
+- feat(macos): learn personal dictionary suggestions from post-dictation edits
+
 ## 0.13.0
 
 - feat(macos): support importing custom local Rime dictionaries with safe fallback
