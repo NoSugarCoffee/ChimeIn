@@ -1,4 +1,4 @@
-//! Native NSH cloud BYOK connection editor inside the Models tab.
+//! Native NSH cloud BYOK connection editor inside the Text Processing tab.
 //!
 //! Replaces the blocking AppKit `NSAlert` modal so every field uses NSH's native
 //! `NSTextField` / `NSSecureTextField` pipeline with reliable keyboard focus,
@@ -8,7 +8,9 @@
 //! and are wiped immediately on save, cancel, or close.
 
 use crate::{mac, send, settings::*, Message, Palette, Strings, UiText};
-use chimein_core::connections::{ConnectionProfile, ProviderKind, ProviderPreset};
+use chimein_core::connections::{
+    ConnectionProfile, ConnectionsStore, PrivacyConsent, ProviderKind, ProviderPreset,
+};
 use nsh_base::{button, SelectItem};
 use nsh_core::{element::input, prelude::*};
 
@@ -20,14 +22,19 @@ fn validation_error_text(profile: &ConnectionProfile) -> Option<UiText> {
         }));
     }
     let url = profile.normalized_base_url();
+    let authority = url
+        .split_once("://")
+        .map(|(_, rest)| rest.split(['/', '?', '#']).next().unwrap_or_default())
+        .unwrap_or_default();
     if url.contains(['|', '\\'])
         || url.chars().any(char::is_whitespace)
+        || authority.contains('@')
         || !(url.starts_with("https://") || url.starts_with("http://"))
     {
         return Some(UiText::new(|s| {
             s.pick(
-                "Base URL 必须以 https:// 或 http:// 开头且不含空格。",
-                "Base URL must start with https:// or http:// and contain no spaces.",
+                "接口地址必须以 https:// 或 http:// 开头，不含空格或内嵌凭据。",
+                "Base URL must start with https:// or http:// with no spaces or embedded credentials.",
             )
             .into()
         }));
@@ -276,22 +283,37 @@ impl Panel {
         send(Message::ConnectionSaved(profile));
     }
 
-    pub fn render(self, s: Strings, pal: Palette) -> impl IntoElement {
-        when(move || self.open.get(), move || self.editor_card(s, pal))
+    pub fn render(
+        self,
+        s: Strings,
+        pal: Palette,
+        connections_sig: Signal<ConnectionsStore>,
+        consent_sig: Signal<PrivacyConsent>,
+    ) -> impl IntoElement {
+        when(
+            move || self.open.get(),
+            move || self.editor_card(s, pal, connections_sig, consent_sig),
+        )
     }
 
-    fn editor_card(self, s: Strings, pal: Palette) -> impl IntoElement {
+    fn editor_card(
+        self,
+        s: Strings,
+        pal: Palette,
+        connections_sig: Signal<ConnectionsStore>,
+        consent_sig: Signal<PrivacyConsent>,
+    ) -> impl IntoElement {
         let is_zh = s.is_zh();
         let heading = move || {
             if self.editing_id.get().is_some() {
-                s.pick("编辑云端模型连接", "Edit Cloud Connection")
+                s.pick("编辑文字服务连接", "Edit Text Service Connection")
             } else {
-                s.pick("添加云端模型连接", "Add Cloud Connection")
+                s.pick("添加文字服务连接", "Add Text Service Connection")
             }
         };
         let security_note = s.pick(
-            "API Key 仅保存在本机 macOS 钥匙串中。保存或测试连接不会自动开启云端授权，需前往「智能整理」按功能单独开启。",
-            "API keys are stored exclusively in macOS Keychain. Saving or testing never enables cloud transmission—authorize features separately in Smart Organization.",
+            "API 密钥仅保存在本机钥匙串中。保存连接不会授权发送听写文字。",
+            "API keys are stored exclusively in macOS Keychain. Saving a connection doesn't authorize sharing transcripts.",
         );
 
         let mut preset_bar = view().flex_row().flex_wrap().items_center().gap(px(6.));
@@ -494,6 +516,36 @@ impl Panel {
                     .child(recommended_models),
             )
             .child(field_group(pal, "API Key", key_field))
+            .child(dynamic(move || {
+                let editing_id = self.editing_id.get()?;
+                let conns = connections_sig.get();
+                let active = conns.active()?;
+                if active.id != editing_id || !active.requires_cloud_consent() {
+                    return None;
+                }
+                let count = consent_sig.get().authorized_count(active);
+                if count == 0 {
+                    return None;
+                }
+                let draft = ConnectionProfile {
+                    id: editing_id,
+                    name: self.name.get(),
+                    kind: saved_kind(self.preserve_legacy_kind.get(), self.kind.get()),
+                    base_url: self.base_url.get(),
+                    model: self.model.get(),
+                };
+                if draft.destination_fingerprint() == active.destination_fingerprint() {
+                    return None;
+                }
+                let warning = if is_zh {
+                    format!("更换服务、地址或模型后，将自动撤销 {count} 项云端授权。")
+                } else if count == 1 {
+                    "Changing destinations will revoke cloud access for 1 feature.".into()
+                } else {
+                    format!("Changing destinations will revoke cloud access for {count} features.")
+                };
+                Some(note(pal, warning).text_color(rgb(pal.status_recovery)))
+            }))
             .child(dynamic(move || {
                 let err = self.error.get()?;
                 Some(

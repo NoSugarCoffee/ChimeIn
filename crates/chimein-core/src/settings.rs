@@ -1,6 +1,10 @@
 //! Versioned local preferences and shortcut binding validation (M93-M102).
 
-use crate::{connections::PrivacyConsent, i18n::Locale, writing::WritingConfig};
+use crate::{
+    connections::{ConnectionProfile, PrivacyConsent},
+    i18n::Locale,
+    writing::WritingConfig,
+};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -8,7 +12,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub const PREFERENCES_SCHEMA_VERSION: u32 = 2;
+pub const PREFERENCES_SCHEMA_VERSION: u32 = 3;
 
 /// Modifier bitmask constants stored in [`ShortcutBinding::modifier_mask`].
 pub const MOD_SHIFT: u32 = 1 << 0;
@@ -652,27 +656,125 @@ impl Default for Preferences {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct WritingMigrationResult {
+    /// True if any writing toggle or privacy consent field was adjusted.
+    pub changed: bool,
+    /// True if a legacy schema (< 3) had an AND-blocked (Organize, ProofreadEn) pair
+    /// whose cloud consent was cleared so upgrading never silently begins sending text.
+    pub cleared_legacy_and_blocked: bool,
+}
+
 impl Preferences {
     pub fn default_path() -> Result<PathBuf> {
         Ok(crate::app_data_dir()?.join("preferences.json"))
     }
 
     pub fn load(path: &Path) -> Result<Self> {
+        let (prefs, _) = Self::load_with_raw_schema(path)?;
+        Ok(prefs)
+    }
+
+    fn load_with_raw_schema(path: &Path) -> Result<(Self, u32)> {
         if !path.is_file() {
-            return Ok(Self::default());
+            return Ok((Self::default(), PREFERENCES_SCHEMA_VERSION));
         }
         let raw = fs::read_to_string(path)?;
         let value: serde_json::Value = serde_json::from_str(&raw)?;
         let mut prefs: Self = serde_json::from_value(value.clone())?;
+        let raw_schema = prefs.schema_version;
         prefs.migrate_legacy_preview_flags(&value);
-        Ok(prefs)
+        prefs.schema_version = PREFERENCES_SCHEMA_VERSION;
+        Ok((prefs, raw_schema))
+    }
+
+    /// Loads preferences and safely reconciles writing features against `PrivacyConsent`
+    /// and the active connection so upgrading or stale config files NEVER increase cloud sending.
+    pub fn load_and_reconcile(
+        path: &Path,
+        active_conn: Option<&ConnectionProfile>,
+    ) -> Result<(Self, WritingMigrationResult)> {
+        let (mut prefs, raw_schema) = Self::load_with_raw_schema(path)?;
+        let result = prefs.reconcile_writing_and_consent(active_conn, raw_schema < 3);
+        Ok((prefs, result))
+    }
+
+    /// Ensures `writing` and `privacy_consent` are mutually consistent and fail-closed.
+    ///
+    /// When `legacy_and_gate` is true (profiles upgraded from schema < 3), any combination
+    /// where `Organize` and `ProofreadEn` previously blocked each other via the old
+    /// `org_ok && en_ok` AND-gate has its cloud grant cleared instead of silently starting
+    /// to transmit on upgrade.
+    pub fn reconcile_writing_and_consent(
+        &mut self,
+        active_conn: Option<&ConnectionProfile>,
+        legacy_and_gate: bool,
+    ) -> WritingMigrationResult {
+        let before_writing = self.writing.clone();
+        let before_consent = self.privacy_consent.clone();
+        let mut cleared_legacy_and_blocked = false;
+
+        match active_conn {
+            Some(conn) if !conn.requires_cloud_consent() => {
+                // Legacy local loopback connections never hold cloud consent grants.
+                self.privacy_consent.revoke_all();
+            }
+            cloud_or_none => {
+                let binding_ok = cloud_or_none.is_some_and(|conn| {
+                    self.privacy_consent.authorized_connection_id.as_deref()
+                        == Some(conn.id.as_str())
+                        && self
+                            .privacy_consent
+                            .authorized_destination_fingerprint
+                            .as_deref()
+                            == Some(conn.destination_fingerprint().as_str())
+                });
+
+                let prior_org = binding_ok && self.privacy_consent.allow_organize;
+                let prior_en = binding_ok && self.privacy_consent.allow_proofread_en;
+                let prior_tr = binding_ok && self.privacy_consent.allow_translate;
+
+                let old_and_blocked = self.writing.smart_organization
+                    && self.writing.english_proofread
+                    && (prior_org != prior_en);
+
+                let (keep_org_cloud, keep_en_cloud) = if legacy_and_gate && old_and_blocked {
+                    cleared_legacy_and_blocked = true;
+                    (false, false)
+                } else {
+                    (
+                        self.writing.smart_organization && prior_org,
+                        self.writing.english_proofread && prior_en,
+                    )
+                };
+                let keep_tr_cloud = self.writing.explicit_translation && prior_tr;
+
+                // Clean Up Speech keeps running locally if it was on without cloud consent;
+                // Proofread English and Translate require cloud consent and turn off cleanly.
+                self.writing.english_proofread = keep_en_cloud;
+                self.writing.explicit_translation = keep_tr_cloud;
+
+                self.privacy_consent.allow_organize = keep_org_cloud;
+                self.privacy_consent.allow_proofread_en = keep_en_cloud;
+                self.privacy_consent.allow_translate = keep_tr_cloud;
+                if !self.privacy_consent.any_cloud_enabled() {
+                    self.privacy_consent.authorized_connection_id = None;
+                    self.privacy_consent.authorized_destination_fingerprint = None;
+                }
+            }
+        }
+
+        WritingMigrationResult {
+            changed: self.writing != before_writing || self.privacy_consent != before_consent,
+            cleared_legacy_and_blocked,
+        }
     }
 
     /// Schema 1 stored `live_preview` as a shared switch. A missing
     /// `qwen_live_preview` stays off, and a leftover `live_preview=true` on a
     /// non-Nemotron selection must not enable Nemotron after the next switch.
     fn migrate_legacy_preview_flags(&mut self, raw: &serde_json::Value) {
-        if self.schema_version >= PREFERENCES_SCHEMA_VERSION {
+        if self.schema_version >= 2 {
             return;
         }
         if raw.get("qwen_live_preview").is_none() {
@@ -681,7 +783,6 @@ impl Preferences {
         if self.selected_model_id != crate::registry::NEMOTRON_MODEL_ID {
             self.live_preview = false;
         }
-        self.schema_version = PREFERENCES_SCHEMA_VERSION;
     }
 
     pub fn save_atomic(&self, path: &Path) -> Result<()> {
@@ -1388,5 +1489,170 @@ mod tests {
             label: "⌥+F5".into(),
         };
         assert!(opt_f5_a.conflicts_with(&opt_f5_b));
+    }
+
+    #[test]
+    fn legacy_writing_and_consent_migration_never_increases_cloud_sending() {
+        use crate::connections::ProviderKind;
+
+        let conn = ConnectionProfile {
+            id: "or-1".into(),
+            name: "OpenRouter".into(),
+            kind: ProviderKind::OpenAiCompatible,
+            base_url: "https://openrouter.ai/api/v1".into(),
+            model: "openai/gpt-4.1-mini".into(),
+        };
+
+        // Test all 64 (8 feature x 8 consent) combinations on legacy schema v2
+        for f_bits in 0u8..8 {
+            for c_bits in 0u8..8 {
+                let f_org = (f_bits & 1) != 0;
+                let f_en = (f_bits & 2) != 0;
+                let f_tr = (f_bits & 4) != 0;
+                let c_org = (c_bits & 1) != 0;
+                let c_en = (c_bits & 2) != 0;
+                let c_tr = (c_bits & 4) != 0;
+
+                // Old runtime sent organize/proofread ONLY if (!f_org || c_org) && (!f_en || c_en)
+                let old_and_ok = (!f_org || c_org) && (!f_en || c_en);
+                let old_could_send_org = f_org && old_and_ok;
+                let old_could_send_en = f_en && old_and_ok;
+                let old_could_send_tr = f_tr && c_tr;
+
+                let mut prefs = Preferences {
+                    schema_version: 2,
+                    writing: WritingConfig {
+                        smart_organization: f_org,
+                        english_proofread: f_en,
+                        explicit_translation: f_tr,
+                        translation_target: "Japanese".into(),
+                    },
+                    privacy_consent: PrivacyConsent {
+                        allow_organize: c_org,
+                        allow_proofread_en: c_en,
+                        allow_translate: c_tr,
+                        authorized_connection_id: Some(conn.id.clone()),
+                        authorized_destination_fingerprint: Some(conn.destination_fingerprint()),
+                    },
+                    ..Default::default()
+                };
+
+                let res = prefs.reconcile_writing_and_consent(Some(&conn), true);
+
+                let new_sends_org =
+                    prefs.writing.smart_organization && prefs.privacy_consent.allow_organize;
+                let new_sends_en =
+                    prefs.writing.english_proofread && prefs.privacy_consent.allow_proofread_en;
+                let new_sends_tr =
+                    prefs.writing.explicit_translation && prefs.privacy_consent.allow_translate;
+
+                // Core safety invariant: migration NEVER enables cloud sending for any feature
+                // that could not send before!
+                assert!(
+                    !new_sends_org || old_could_send_org,
+                    "Organize unexpectedly gained cloud send for f={f_bits:03b} c={c_bits:03b}"
+                );
+                assert!(
+                    !new_sends_en || old_could_send_en,
+                    "ProofreadEn unexpectedly gained cloud send for f={f_bits:03b} c={c_bits:03b}"
+                );
+                assert!(
+                    !new_sends_tr || old_could_send_tr,
+                    "Translate unexpectedly gained cloud send for f={f_bits:03b} c={c_bits:03b}"
+                );
+
+                // Feature=off & consent=on -> consent cleared
+                if !f_org {
+                    assert!(!prefs.privacy_consent.allow_organize);
+                }
+                if !f_en {
+                    assert!(!prefs.privacy_consent.allow_proofread_en);
+                }
+                if !f_tr {
+                    assert!(!prefs.privacy_consent.allow_translate);
+                }
+
+                // Feature=on & consent=off -> Clean Up stays local, Proofread/Translate turn off
+                assert_eq!(prefs.writing.smart_organization, f_org);
+                assert_eq!(
+                    prefs.writing.english_proofread,
+                    prefs.privacy_consent.allow_proofread_en
+                );
+                assert_eq!(
+                    prefs.writing.explicit_translation,
+                    prefs.privacy_consent.allow_translate
+                );
+
+                // Translation target is preserved
+                assert_eq!(prefs.writing.translation_target, "Japanese");
+
+                // When all cloud consents are off, destination binding is cleared
+                if !prefs.privacy_consent.any_cloud_enabled() {
+                    assert!(prefs.privacy_consent.authorized_connection_id.is_none());
+                    assert!(prefs
+                        .privacy_consent
+                        .authorized_destination_fingerprint
+                        .is_none());
+                }
+
+                // Specifically verify AND-blocked detection
+                let expected_and_blocked = f_org && f_en && (c_org != c_en);
+                assert_eq!(res.cleared_legacy_and_blocked, expected_and_blocked);
+            }
+        }
+
+        // Schema v3 preserves intentional Local Clean Up + Cloud Proofread English across restarts
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("preferences.json");
+        let mut v3 = Preferences {
+            writing: WritingConfig {
+                smart_organization: true,
+                english_proofread: true,
+                explicit_translation: false,
+                translation_target: "English".into(),
+            },
+            privacy_consent: PrivacyConsent {
+                allow_organize: false,
+                allow_proofread_en: true,
+                allow_translate: false,
+                authorized_connection_id: Some(conn.id.clone()),
+                authorized_destination_fingerprint: Some(conn.destination_fingerprint()),
+            },
+            ..Default::default()
+        };
+        v3.save_atomic(&file).unwrap();
+        let (reloaded, res) = Preferences::load_and_reconcile(&file, Some(&conn)).unwrap();
+        assert!(!res.changed);
+        assert!(!res.cleared_legacy_and_blocked);
+        assert!(reloaded.writing.smart_organization);
+        assert!(!reloaded.privacy_consent.allow_organize);
+        assert!(reloaded.writing.english_proofread);
+        assert!(reloaded.privacy_consent.allow_proofread_en);
+
+        // Mismatched destination clears all cloud consent and turns off Proofread/Translate
+        let other_conn = ConnectionProfile {
+            model: "openai/gpt-4o-mini".into(),
+            ..conn.clone()
+        };
+        let (reconciled, mismatch_res) =
+            Preferences::load_and_reconcile(&file, Some(&other_conn)).unwrap();
+        assert!(mismatch_res.changed);
+        assert!(reconciled.writing.smart_organization);
+        assert!(!reconciled.writing.english_proofread);
+        assert!(!reconciled.privacy_consent.any_cloud_enabled());
+        assert!(reconciled
+            .privacy_consent
+            .authorized_connection_id
+            .is_none());
+
+        // Writing a v2 file on disk and loading with load_and_reconcile triggers legacy AND-gate
+        v3.schema_version = 2;
+        v3.save_atomic(&file).unwrap();
+        let (migrated, v2_res) = Preferences::load_and_reconcile(&file, Some(&conn)).unwrap();
+        assert!(v2_res.changed);
+        assert!(v2_res.cleared_legacy_and_blocked);
+        assert!(migrated.writing.smart_organization);
+        assert!(!migrated.writing.english_proofread);
+        assert!(!migrated.privacy_consent.allow_proofread_en);
     }
 }

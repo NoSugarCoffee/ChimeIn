@@ -255,7 +255,7 @@ fn options(s: Strings, available: &HashMap<String, Availability>) -> Vec<SelectI
         .map(|m| SelectItem::new(m.id, dictation::model_name(m.id)))
         .chain([SelectItem::new(
             BROWSE,
-            s.pick("比较和下载模型…", "Compare and Download Models…"),
+            s.pick("管理语音模型…", "Manage Speech Models…"),
         )])
         .collect()
 }
@@ -276,7 +276,7 @@ pub struct Panel {
 
 impl Panel {
     pub fn picker(self, s: Strings, p: Palette, status: Signal<crate::UiText>) -> impl IntoElement {
-        let title = s.pick("识别模型", "Speech model");
+        let title = s.pick("语音模型", "Speech Model");
         let selected = move || {
             self.ready
                 .get()
@@ -309,13 +309,7 @@ impl Panel {
         )
     }
 
-    pub fn render(
-        self,
-        s: Strings,
-        pal: Palette,
-        status: impl IntoElement,
-        text_models: impl IntoElement,
-    ) -> impl IntoElement {
+    pub fn render(self, s: Strings, pal: Palette, status: impl IntoElement) -> impl IntoElement {
         let methodology = s.pick(
             "质量与速度条基于本机 Apple Silicon（Metal，Q8_0）实测：准确度 = 100% − 错误率（中英模型测 20 句混说 + 6 句技术句，Parakeet 测 12 句纯英文）。",
             "Quality and speed bars reflect local Apple Silicon (Metal, Q8_0) tests: accuracy = 100% − error rate (20 mixed + 6 tech sentences, or 12 English sentences for Parakeet).",
@@ -344,11 +338,10 @@ impl Panel {
                 }
             }
 
-            let mut container = view().gap_4().child(group(
-                pal,
-                s.pick("语音模型 · 已在这台电脑上", "Speech Models · On this Mac"),
-                installed_panel,
-            ));
+            let mut container =
+                view()
+                    .gap_4()
+                    .child(group(pal, s.pick("已安装", "Installed"), installed_panel));
 
             if !downloadable.is_empty() {
                 let mut available_panel = panel(pal);
@@ -360,7 +353,7 @@ impl Panel {
                 }
                 container = container.child(group(
                     pal,
-                    s.pick("语音模型 · 可下载", "Speech Models · Available to download"),
+                    s.pick("可下载", "Available to Download"),
                     available_panel,
                 ));
             }
@@ -371,8 +364,7 @@ impl Panel {
         scroll().flex_1().child(
             page(pal, s.models_tab(), status)
                 .child(sections)
-                .child(note(pal, methodology))
-                .child(text_models),
+                .child(note(pal, methodology)),
         )
     }
 

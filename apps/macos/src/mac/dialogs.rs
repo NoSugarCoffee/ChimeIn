@@ -128,39 +128,15 @@ fn register_input_method() -> anyhow::Result<i32> {
         .status();
     Ok(status)
 }
-pub fn cross_app(zh: bool) {
+pub fn register_chimein_ime(zh: bool) {
     on_main(move |m| {
         let p = |cn, en| pick(zh, cn, en);
-        let trusted = ax::trusted();
-        let body = if zh {
-            format!("先在「语音输入」设置快捷键，并允许麦克风和辅助功能。将光标放入聊天或文档输入框后使用快捷键。\n\n在桌面等没有输入框的地方，听写结果会复制到剪贴板。若焦点切换，剪贴板不变，可在 5 分钟内从菜单栏复制草稿。\n\n要打拼音并在光标处看到实时预览，请在「系统设置 → 键盘 → 输入法」中添加「茶米输入法」。\n\n当前辅助功能权限：{}",if trusted{"已开启"}else{"未开启"})
-        } else {
-            format!("Set a shortcut in Voice Input and allow Microphone and Accessibility access. Use the shortcut at the cursor in a chat or document.\n\nWith no text field, dictation copies to the clipboard. If focus moves, the clipboard stays intact and you can copy the draft from the menu bar for 5 minutes.\n\nTo type Pinyin and see live preview at the caret, add ChimeIn in System Settings → Keyboard → Input Sources.\n\nCurrent Accessibility status: {}",if trusted{"Granted"}else{"Not Granted"})
-        };
-        let a = alert(
-            m,
-            p("跨应用听写设置", "Cross-App Dictation Setup"),
-            &body,
-            &[
-                p("完成", "Done"),
-                p("打开辅助功能", "Open Accessibility"),
-                p("添加茶米输入法", "Add ChimeIn"),
-                p("取消", "Cancel"),
-            ],
-        );
-        let response = a.runModal();
-        if response == NSAlertSecondButtonReturn {
-            settings(Pane::Accessibility)
-        }
-        if response != NSAlertThirdButtonReturn {
-            return;
-        }
         match register_input_method() {
             Ok(status) => {
                 let message = if zh {
-                    format!("请在「系统设置 → 键盘 → 输入法」中添加「茶米输入法」（状态码：{status}）。")
+                    format!("已登记茶米输入法，请在「系统设置 → 键盘 → 输入法」中添加「茶米输入法」（状态码：{status}）。")
                 } else {
-                    format!("Add ChimeIn in System Settings → Keyboard → Input Sources (status: {status}).")
+                    format!("ChimeIn is registered. Add ChimeIn in System Settings → Keyboard → Input Sources (status: {status}).")
                 };
                 let info = alert(
                     m,
@@ -180,7 +156,7 @@ pub fn cross_app(zh: bool) {
                     m,
                     p("安装未完成", "Installation Incomplete"),
                     &e.to_string(),
-                    &["OK"],
+                    &[p("好", "OK")],
                 )
                 .runModal();
             }

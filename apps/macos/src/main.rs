@@ -20,6 +20,7 @@ macro_rules! timing {
 mod audio_toolkit;
 mod capture;
 mod connection_ui;
+mod consent_store;
 mod dictation;
 mod dictionary_ui;
 #[allow(dead_code, unused_imports)]
@@ -86,7 +87,6 @@ pub(crate) enum NavTab {
     Writing,
     Dictionary,
     Models,
-    Privacy,
 }
 
 impl NavTab {
@@ -98,7 +98,6 @@ impl NavTab {
             Self::Writing => "M4 16 16 4a2.8 2.8 0 0 1 4 4L8 20l-5 1z M14 6l4 4M4 16l4 4",
             Self::Dictionary => "M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14",
             Self::Models => "M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5",
-            Self::Privacy => "M12 2l8 3v6q0 7-8 11Q4 18 4 11V5zM8.7 11.5l2.2 2.2 4.7-5",
         }
     }
 }
@@ -225,11 +224,13 @@ enum Message {
     FinishGuide,
     Toggle,
     SwitchModel(String),
-    ToggleLivePreview,
-    ToggleAutoSpaceCjk,
-    ToggleOmitTrailingPeriod,
+    SetLivePreview(bool),
+    SetAutoSpaceCjk(bool),
+    SetOmitTrailingPeriod(bool),
     SelectMicrophone(Option<String>),
     RefreshMicrophones,
+    RefreshPermissionsQuiet,
+    ShowPermissions,
     Shortcut(shortcut_ui::Action),
     CopySlot(RecoverySlotKind, u64),
     CopyOriginalRaw(u64),
@@ -257,9 +258,14 @@ enum Message {
         generation: u64,
         mics: Vec<MicInfo>,
     },
-    ToggleSmartOrg,
-    ToggleProofreadEn,
-    ToggleExplicitTranslate,
+    SetCleanUpSpeech(bool),
+    UseCloudCleanUp,
+    UseLocalCleanUp,
+    SetProofreadEn(bool),
+    SetTranslateOnRequest(bool),
+    ConfirmPendingConsent,
+    ConfirmPendingLocalCleanUp,
+    CancelPendingConsent,
     SetTranslationTarget(String),
     OpenConnectionEditor(Option<ConnectionProfile>),
     ConnectionSaved(ConnectionProfile),
@@ -267,10 +273,11 @@ enum Message {
     TestConnection(String),
     TestConnectionDone(String, Result<(u128, String), String>),
     DeleteConnection(String),
+    RetryKeychainDelete(String),
+    RetrySaveRevocation,
     OpenDictionaryEditor,
     Dictionary(dictionary_ui::Action),
     EditLearningUpdated,
-    ToggleCloudConsent(ConsentFeature),
     RevokeAllCloudConsent,
 }
 
@@ -554,15 +561,24 @@ fn surface() -> impl IntoElement {
     let dict_path = PersonalDictionary::default_path().ok();
     let learn_path = EditLearningStore::default_path().ok();
 
-    let mut initial_prefs = prefs_path
-        .as_ref()
-        .and_then(|p| Preferences::load(p).ok())
-        .unwrap_or_default();
-    mac::edit_learn::set_learn_enabled(initial_prefs.learn_from_post_dictation_edits);
     let initial_conns = conns_path
         .as_ref()
         .and_then(|p| ConnectionsStore::load(p).ok())
         .unwrap_or_default();
+    let (mut initial_prefs, initial_migration) = prefs_path
+        .as_ref()
+        .and_then(|p| {
+            let existed = p.is_file();
+            let (mut prefs, migration) =
+                Preferences::load_and_reconcile(p, initial_conns.active()).ok()?;
+            let marker_revoked = consent_store::apply_pending_revocation_marker(&mut prefs, p);
+            if existed && (migration.changed || marker_revoked) {
+                let _ = prefs.save_atomic(p);
+            }
+            Some((prefs, migration))
+        })
+        .unwrap_or_else(|| (Preferences::default(), Default::default()));
+    mac::edit_learn::set_learn_enabled(initial_prefs.learn_from_post_dictation_edits);
     let initial_dict = dict_path
         .as_ref()
         .and_then(|p| PersonalDictionary::load(p).ok());
@@ -581,11 +597,36 @@ fn surface() -> impl IntoElement {
     let ui = signal((initial_prefs.ui_language, s));
     localize_app_menu(s);
 
-    let tab = signal(if std::env::args().any(|arg| arg == "--show-permissions") {
-        NavTab::Privacy
-    } else {
-        NavTab::Dictation
+    let initial_perms = Permissions::read();
+    let tab = signal(NavTab::Dictation);
+    let permissions_expanded = signal(show_permissions || !initial_perms.granted());
+    let permissions_area = element_ref();
+    let pending_consent = signal(None::<consent_store::PendingConsent>);
+    let consent_area = element_ref();
+    let revocation_save_failed = signal(false);
+    let failed_keychain_delete = signal(None::<String>);
+    effect(move || {
+        let open = pending_consent.get().is_some();
+        mac::set_consent_dialog_open(open);
+        if open {
+            consent_area.reveal(
+                RevealOptions::default()
+                    .vertical(ScrollAlignment::End)
+                    .animated(false),
+            );
+        }
     });
+    if show_permissions {
+        let perm_ref = permissions_area;
+        spawn(async move {
+            timer(Duration::from_millis(80)).await;
+            perm_ref.reveal(
+                RevealOptions::default()
+                    .vertical(ScrollAlignment::Start)
+                    .animated(false),
+            );
+        });
+    }
     let language_save_failed = signal(false);
     let status = signal(UiText::label(Strings::loading_model));
     let ready = signal(false);
@@ -603,13 +644,16 @@ fn surface() -> impl IntoElement {
     let uninstalling = signal(None::<String>);
     let select_tab = move |target: NavTab| {
         shortcuts.cancel();
-        if target != NavTab::Models {
+        if target != NavTab::Writing {
             if connection_editor.is_open() {
                 connection_editor.close();
             }
-            if confirm_uninstall.get_untracked().is_some() {
-                confirm_uninstall.set(None);
+            if pending_consent.get_untracked().is_some() {
+                pending_consent.set(None);
             }
+        }
+        if target != NavTab::Models && confirm_uninstall.get_untracked().is_some() {
+            confirm_uninstall.set(None);
         }
         if help.get_untracked() {
             help.set(false);
@@ -621,6 +665,7 @@ fn surface() -> impl IntoElement {
     settings.on_close_press(move |_| {
         shortcuts.cancel();
         connection_editor.close();
+        pending_consent.set(None);
         confirm_uninstall.set(None);
         help.set(false);
         window.hide();
@@ -652,7 +697,17 @@ fn surface() -> impl IntoElement {
     );
     let consent_sig = signal(initial_prefs.privacy_consent.clone());
     let test_failed = signal(false);
-    let test_status = signal(UiText::default());
+    let test_status = signal(if initial_migration.cleared_legacy_and_blocked {
+        UiText::new(|s| {
+            s.pick(
+                "升级后已清除未生效的旧版云端授权组合，请按需逐项重新确认开启。",
+                "Cleared legacy blocked cloud settings on upgrade. Confirm each cloud feature again to turn it on.",
+            )
+            .into()
+        })
+    } else {
+        UiText::default()
+    });
 
     let failed_text = signal(Option::<(u64, String, DraftReason)>::None);
     let success_text = signal(Option::<(u64, String)>::None);
@@ -672,7 +727,7 @@ fn surface() -> impl IntoElement {
     });
     let download_state = signal(None::<models::Transfer>);
     let failures = signal(HashMap::<String, models::Failure>::new());
-    let check = signal(PermissionCheck::new(Permissions::read()));
+    let check = signal(PermissionCheck::new(initial_perms));
 
     let (tx, mut rx) = unbounded_channel();
     UI.set(tx).ok();
@@ -711,6 +766,7 @@ fn surface() -> impl IntoElement {
         let mut dict = initial_dict.unwrap_or_default();
         let mut learn = initial_learn;
         let mut authorization = Arc::new(AtomicBool::new(true));
+        let mut auth_version: u64 = 1;
         let mut current = None::<LoadedEngine>;
         let mut load_gen: u64 = 1;
         let mut showcase_pending = showcase_mode;
@@ -769,11 +825,19 @@ fn surface() -> impl IntoElement {
                 Message::ConnectionSaved(_)
                     | Message::SetActiveConnection(_)
                     | Message::DeleteConnection(_)
-                    | Message::ToggleCloudConsent(_)
+                    | Message::UseLocalCleanUp
+                    | Message::SetCleanUpSpeech(false)
+                    | Message::SetProofreadEn(false)
+                    | Message::SetTranslateOnRequest(false)
                     | Message::RevokeAllCloudConsent
+                    | Message::Key(Key::Purge)
             ) {
+                auth_version = auth_version.saturating_add(1);
                 authorization.store(false, Ordering::Release);
                 authorization = Arc::new(AtomicBool::new(true));
+                if pending_consent.get_untracked().is_some() {
+                    pending_consent.set(None);
+                }
             }
             if matches!(
                 msg,
@@ -862,6 +926,41 @@ fn surface() -> impl IntoElement {
                     dictionary.refresh_rime_status();
                     settings.focus();
                 }
+                Message::ShowPermissions => {
+                    dictionary.refresh_rime_status();
+                    select_tab(NavTab::Dictation);
+                    permissions_expanded.set(true);
+                    let mut next = check.get_untracked();
+                    next.permissions = Permissions::read();
+                    check.set(next);
+                    settings.focus();
+                    let perm_ref = permissions_area;
+                    spawn(async move {
+                        timer(Duration::from_millis(60)).await;
+                        perm_ref.reveal(
+                            RevealOptions::default()
+                                .vertical(ScrollAlignment::Start)
+                                .animated(false),
+                        );
+                    });
+                }
+                Message::RefreshPermissionsQuiet => {
+                    let fresh = Permissions::read();
+                    check.update(|state| {
+                        state.permissions = fresh;
+                    });
+                    if !fresh.granted() {
+                        permissions_expanded.set(true);
+                    }
+                    if fresh.ax == Some(true)
+                        && !running
+                        && !shortcuts.is_editing()
+                        && (prefs.hold_shortcut.is_some() || prefs.hands_free_shortcut.is_some())
+                        && !mac::shortcuts::has_active_tap()
+                    {
+                        apply_shortcuts_to_shell(&prefs);
+                    }
+                }
                 Message::MicsUpdated { generation, mics } => {
                     if microphone::mic_snapshot_is_current(generation, mic_list_gen) {
                         devices.set(mics);
@@ -871,6 +970,9 @@ fn surface() -> impl IntoElement {
                     let mut next = check.get_untracked();
                     let generation = next.recheck(Permissions::read);
                     check.set(next);
+                    if !next.permissions.granted() {
+                        permissions_expanded.set(true);
+                    }
                     if next.permissions.ax == Some(true)
                         && !running
                         && !shortcuts.is_editing()
@@ -887,38 +989,397 @@ fn surface() -> impl IntoElement {
                 Message::ExpirePermissionCheck(generation) => {
                     check.update(|state| state.expire(generation));
                 }
-                Message::ToggleSmartOrg => {
-                    prefs.writing.smart_organization = !prefs.writing.smart_organization;
-                    if let Some(p) = &prefs_path {
-                        let _ = prefs.save_atomic(p);
+                Message::SetCleanUpSpeech(want) => {
+                    if !want {
+                        let outcome = consent_store::disable_feature_and_revoke(
+                            &mut prefs,
+                            prefs_path.as_deref(),
+                            ConsentFeature::Organize,
+                        );
+                        revocation_save_failed.set(!outcome.persisted);
+                        if !outcome.persisted {
+                            test_failed.set(true);
+                            test_status.set(UiText::new(|s| {
+                                s.pick(
+                                    "已暂停发送，撤销未保存，请重试。",
+                                    "Sending paused. Revocation wasn't saved. Try again.",
+                                )
+                                .into()
+                            }));
+                        }
+                        sync_v11_ui(&prefs, &conns);
+                    } else if let Some(conn) = conns.active() {
+                        if conn.requires_cloud_consent() {
+                            if revocation_save_failed.get_untracked() {
+                                test_failed.set(true);
+                                test_status.set(UiText::new(|s| {
+                                    s.pick(
+                                        "请先重试保存之前的撤销，再开启云端功能。",
+                                        "Retry saving the previous revocation before turning on a cloud feature.",
+                                    )
+                                    .into()
+                                }));
+                            } else if !prefs.writing.smart_organization {
+                                pending_consent.set(Some(consent_store::PendingConsent::capture(
+                                    ConsentFeature::Organize,
+                                    conn,
+                                    prefs.writing.translation_target.clone(),
+                                    true,
+                                    auth_version,
+                                )));
+                            }
+                        } else if consent_store::commit_local_writing_change(
+                            &mut prefs,
+                            prefs_path.as_deref(),
+                            |p| p.writing.smart_organization = true,
+                        )
+                        .is_ok()
+                        {
+                            sync_v11_ui(&prefs, &conns);
+                        } else {
+                            test_failed.set(true);
+                            test_status.set(UiText::new(|s| {
+                                s.pick(
+                                    "无法保存文字处理设置，请重试。",
+                                    "Could not save text processing settings. Try again.",
+                                )
+                                .into()
+                            }));
+                        }
+                    } else if consent_store::commit_local_writing_change(
+                        &mut prefs,
+                        prefs_path.as_deref(),
+                        |p| p.writing.smart_organization = true,
+                    )
+                    .is_ok()
+                    {
+                        sync_v11_ui(&prefs, &conns);
+                    } else {
+                        test_failed.set(true);
+                        test_status.set(UiText::new(|s| {
+                            s.pick(
+                                "无法保存文字处理设置，请重试。",
+                                "Could not save text processing settings. Try again.",
+                            )
+                            .into()
+                        }));
+                    }
+                }
+                Message::UseCloudCleanUp => {
+                    if let Some(conn) = conns.active() {
+                        if conn.requires_cloud_consent() {
+                            if revocation_save_failed.get_untracked() {
+                                test_failed.set(true);
+                                test_status.set(UiText::new(|s| {
+                                    s.pick(
+                                        "请先重试保存之前的撤销，再开启云端功能。",
+                                        "Retry saving the previous revocation before turning on a cloud feature.",
+                                    )
+                                    .into()
+                                }));
+                            } else if conn.kind == ProviderKind::Anthropic
+                                && !keychain_present_sig.get_untracked().contains(&conn.id)
+                            {
+                                test_failed.set(true);
+                                test_status.set(UiText::new(|s| {
+                                    s.pick(
+                                        "缺少必需的 API 密钥，请先编辑连接并保存密钥。",
+                                        "Missing required API key. Edit the connection and save a key first.",
+                                    )
+                                    .into()
+                                }));
+                            } else {
+                                pending_consent.set(Some(consent_store::PendingConsent::capture(
+                                    ConsentFeature::Organize,
+                                    conn,
+                                    prefs.writing.translation_target.clone(),
+                                    false,
+                                    auth_version,
+                                )));
+                            }
+                        }
+                    }
+                }
+                Message::UseLocalCleanUp => {
+                    let outcome =
+                        consent_store::switch_organize_to_local(&mut prefs, prefs_path.as_deref());
+                    revocation_save_failed.set(!outcome.persisted);
+                    if outcome.persisted {
+                        test_failed.set(false);
+                        test_status.set(UiText::new(|s| {
+                            s.pick(
+                                "整理口语已改用本机规则，云端授权已撤销。",
+                                "Clean Up Speech switched to Local Rules. Cloud access revoked.",
+                            )
+                            .into()
+                        }));
+                    } else {
+                        test_failed.set(true);
+                        test_status.set(UiText::new(|s| {
+                            s.pick(
+                                "已暂停发送，撤销未保存，请重试。",
+                                "Sending paused. Revocation wasn't saved. Try again.",
+                            )
+                            .into()
+                        }));
                     }
                     sync_v11_ui(&prefs, &conns);
                 }
-                Message::ToggleProofreadEn => {
-                    prefs.writing.english_proofread = !prefs.writing.english_proofread;
-                    if let Some(p) = &prefs_path {
-                        let _ = prefs.save_atomic(p);
+                Message::SetProofreadEn(want) => {
+                    if !want {
+                        let outcome = consent_store::disable_feature_and_revoke(
+                            &mut prefs,
+                            prefs_path.as_deref(),
+                            ConsentFeature::ProofreadEn,
+                        );
+                        revocation_save_failed.set(!outcome.persisted);
+                        if !outcome.persisted {
+                            test_failed.set(true);
+                            test_status.set(UiText::new(|s| {
+                                s.pick(
+                                    "已暂停发送，撤销未保存，请重试。",
+                                    "Sending paused. Revocation wasn't saved. Try again.",
+                                )
+                                .into()
+                            }));
+                        }
+                        sync_v11_ui(&prefs, &conns);
+                    } else if let Some(conn) = conns.active() {
+                        if conn.requires_cloud_consent() {
+                            if revocation_save_failed.get_untracked() {
+                                test_failed.set(true);
+                                test_status.set(UiText::new(|s| {
+                                    s.pick(
+                                        "请先重试保存之前的撤销，再开启云端功能。",
+                                        "Retry saving the previous revocation before turning on a cloud feature.",
+                                    )
+                                    .into()
+                                }));
+                            } else if conn.kind == ProviderKind::Anthropic
+                                && !keychain_present_sig.get_untracked().contains(&conn.id)
+                            {
+                                test_failed.set(true);
+                                test_status.set(UiText::new(|s| {
+                                    s.pick(
+                                        "缺少必需的 API 密钥，请先编辑连接并保存密钥。",
+                                        "Missing required API key. Edit the connection and save a key first.",
+                                    )
+                                    .into()
+                                }));
+                            } else {
+                                pending_consent.set(Some(consent_store::PendingConsent::capture(
+                                    ConsentFeature::ProofreadEn,
+                                    conn,
+                                    prefs.writing.translation_target.clone(),
+                                    true,
+                                    auth_version,
+                                )));
+                            }
+                        } else if consent_store::commit_local_writing_change(
+                            &mut prefs,
+                            prefs_path.as_deref(),
+                            |p| p.writing.english_proofread = true,
+                        )
+                        .is_ok()
+                        {
+                            sync_v11_ui(&prefs, &conns);
+                        }
                     }
-                    sync_v11_ui(&prefs, &conns);
                 }
-                Message::ToggleExplicitTranslate => {
-                    prefs.writing.explicit_translation = !prefs.writing.explicit_translation;
-                    if let Some(p) = &prefs_path {
-                        let _ = prefs.save_atomic(p);
+                Message::SetTranslateOnRequest(want) => {
+                    if !want {
+                        let outcome = consent_store::disable_feature_and_revoke(
+                            &mut prefs,
+                            prefs_path.as_deref(),
+                            ConsentFeature::Translate,
+                        );
+                        revocation_save_failed.set(!outcome.persisted);
+                        if !outcome.persisted {
+                            test_failed.set(true);
+                            test_status.set(UiText::new(|s| {
+                                s.pick(
+                                    "已暂停发送，撤销未保存，请重试。",
+                                    "Sending paused. Revocation wasn't saved. Try again.",
+                                )
+                                .into()
+                            }));
+                        }
+                        sync_v11_ui(&prefs, &conns);
+                    } else if let Some(conn) = conns.active() {
+                        if conn.requires_cloud_consent() {
+                            if revocation_save_failed.get_untracked() {
+                                test_failed.set(true);
+                                test_status.set(UiText::new(|s| {
+                                    s.pick(
+                                        "请先重试保存之前的撤销，再开启云端功能。",
+                                        "Retry saving the previous revocation before turning on a cloud feature.",
+                                    )
+                                    .into()
+                                }));
+                            } else if conn.kind == ProviderKind::Anthropic
+                                && !keychain_present_sig.get_untracked().contains(&conn.id)
+                            {
+                                test_failed.set(true);
+                                test_status.set(UiText::new(|s| {
+                                    s.pick(
+                                        "缺少必需的 API 密钥，请先编辑连接并保存密钥。",
+                                        "Missing required API key. Edit the connection and save a key first.",
+                                    )
+                                    .into()
+                                }));
+                            } else {
+                                pending_consent.set(Some(consent_store::PendingConsent::capture(
+                                    ConsentFeature::Translate,
+                                    conn,
+                                    prefs.writing.translation_target.clone(),
+                                    true,
+                                    auth_version,
+                                )));
+                            }
+                        } else if consent_store::commit_local_writing_change(
+                            &mut prefs,
+                            prefs_path.as_deref(),
+                            |p| p.writing.explicit_translation = true,
+                        )
+                        .is_ok()
+                        {
+                            sync_v11_ui(&prefs, &conns);
+                        }
                     }
-                    sync_v11_ui(&prefs, &conns);
+                }
+                Message::ConfirmPendingLocalCleanUp => {
+                    let Some(pending) = pending_consent.get_untracked() else {
+                        continue;
+                    };
+                    pending_consent.set(None);
+                    if pending.feature == ConsentFeature::Organize {
+                        if consent_store::commit_local_writing_change(
+                            &mut prefs,
+                            prefs_path.as_deref(),
+                            |p| p.writing.smart_organization = true,
+                        )
+                        .is_ok()
+                        {
+                            test_failed.set(false);
+                            test_status.set(UiText::new(|s| {
+                                s.pick(
+                                    "已在本机开启整理口语，不发送文字到云端。",
+                                    "Clean Up Speech enabled locally. No text is sent to the cloud.",
+                                )
+                                .into()
+                            }));
+                            sync_v11_ui(&prefs, &conns);
+                        } else {
+                            test_failed.set(true);
+                            test_status.set(UiText::new(|s| {
+                                s.pick(
+                                    "无法保存设置，整理口语保持关闭。",
+                                    "Could not save settings. Clean Up Speech stays off.",
+                                )
+                                .into()
+                            }));
+                        }
+                    }
+                }
+                Message::ConfirmPendingConsent => {
+                    let Some(pending) = pending_consent.get_untracked() else {
+                        continue;
+                    };
+                    pending_consent.set(None);
+                    if revocation_save_failed.get_untracked() {
+                        test_failed.set(true);
+                        test_status.set(UiText::new(|s| {
+                            s.pick(
+                                "已暂停发送，撤销未保存，请先重试保存。",
+                                "Sending paused. Save the pending revocation before granting access.",
+                            )
+                            .into()
+                        }));
+                        continue;
+                    }
+                    if pending.kind == ProviderKind::Anthropic
+                        && !keychain_present_sig
+                            .get_untracked()
+                            .contains(&pending.connection_id)
+                    {
+                        test_failed.set(true);
+                        test_status.set(UiText::new(|s| {
+                            s.pick(
+                                "缺少必需的 API 密钥，请先编辑连接并保存密钥。",
+                                "Missing required API key. Edit the connection and save a key first.",
+                            )
+                            .into()
+                        }));
+                        continue;
+                    }
+                    match consent_store::commit_cloud_grant(
+                        &mut prefs,
+                        prefs_path.as_deref(),
+                        conns.active(),
+                        &pending,
+                        auth_version,
+                    ) {
+                        Ok(()) => {
+                            let feature = pending.feature;
+                            test_failed.set(false);
+                            test_status.set(UiText::new(move |s| {
+                                let name = feature_display_name(s, feature);
+                                if s.is_zh() {
+                                    format!("已允许发送文字 · {name}")
+                                } else {
+                                    format!("Allowed to send text · {name}")
+                                }
+                            }));
+                            sync_v11_ui(&prefs, &conns);
+                        }
+                        Err(_) => {
+                            test_failed.set(true);
+                            test_status.set(UiText::new(|s| {
+                                s.pick(
+                                    "无法保存云端授权，功能保持关闭。",
+                                    "Could not save cloud access. Feature stays off.",
+                                )
+                                .into()
+                            }));
+                            sync_v11_ui(&prefs, &conns);
+                        }
+                    }
+                }
+                Message::CancelPendingConsent => {
+                    pending_consent.set(None);
                 }
                 Message::SetTranslationTarget(target) => {
-                    prefs.writing.translation_target = target;
-                    if let Some(p) = &prefs_path {
-                        let _ = prefs.save_atomic(p);
+                    if consent_store::commit_local_writing_change(
+                        &mut prefs,
+                        prefs_path.as_deref(),
+                        |p| p.writing.translation_target = target.clone(),
+                    )
+                    .is_ok()
+                    {
+                        pending_consent.update(|p| {
+                            if let Some(pending) = p.as_mut() {
+                                if pending.feature == ConsentFeature::Translate {
+                                    pending.target_language = target.clone();
+                                }
+                            }
+                        });
+                        sync_v11_ui(&prefs, &conns);
+                    } else {
+                        test_failed.set(true);
+                        test_status.set(UiText::new(|s| {
+                            s.pick(
+                                "无法保存目标语言设置，请重试。",
+                                "Could not save target language. Try again.",
+                            )
+                            .into()
+                        }));
                     }
-                    sync_v11_ui(&prefs, &conns);
                 }
                 Message::OpenConnectionEditor(existing) => {
                     shortcuts.cancel();
-                    if tab.get_untracked() != NavTab::Models {
-                        tab.set(NavTab::Models);
+                    pending_consent.set(None);
+                    if tab.get_untracked() != NavTab::Writing {
+                        tab.set(NavTab::Writing);
                     }
                     match existing {
                         Some(profile) => connection_editor.open_edit(profile),
@@ -927,19 +1388,44 @@ fn surface() -> impl IntoElement {
                 }
                 Message::ConnectionSaved(profile) => {
                     test_failed.set(false);
-                    let had_consent = prefs.privacy_consent.any_cloud_enabled();
-                    match conns.upsert(profile, &mut prefs.privacy_consent) {
-                        Ok(()) => {
-                            let has_consent = prefs.privacy_consent.any_cloud_enabled();
-                            if let Some(p) = &conns_path {
-                                let _ = conns.save_atomic(p);
+                    match consent_store::save_connection_and_reconcile(
+                        &mut conns,
+                        &mut prefs,
+                        conns_path.as_deref(),
+                        prefs_path.as_deref(),
+                        profile,
+                    ) {
+                        Ok(outcome) => {
+                            if !outcome.prefs_saved {
+                                revocation_save_failed.set(true);
+                                test_failed.set(true);
+                                test_status.set(UiText::new(|s| {
+                                    s.pick(
+                                        "已暂停发送，撤销未保存，请重试。",
+                                        "Sending paused. Revocation wasn't saved. Try again.",
+                                    )
+                                    .into()
+                                }));
+                            } else if !outcome.conns_saved {
+                                test_failed.set(true);
+                                test_status.set(UiText::new(|s| {
+                                    s.pick(
+                                        "无法保存连接配置，请检查磁盘权限后重试。",
+                                        "Could not save connection configuration. Check permissions and try again.",
+                                    )
+                                    .into()
+                                }));
+                            } else {
+                                revocation_save_failed.set(false);
+                                test_status.set(UiText::new(move |s| {
+                                    connection_saved_notice(
+                                        s,
+                                        outcome.had_consent,
+                                        outcome.has_consent,
+                                    )
+                                    .into()
+                                }));
                             }
-                            if let Some(p) = &prefs_path {
-                                let _ = prefs.save_atomic(p);
-                            }
-                            test_status.set(UiText::new(move |s| {
-                                connection_saved_notice(s, had_consent, has_consent).into()
-                            }));
                             sync_v11_ui(&prefs, &conns);
                         }
                         Err(e) => {
@@ -950,12 +1436,42 @@ fn surface() -> impl IntoElement {
                     }
                 }
                 Message::SetActiveConnection(next_id) => {
-                    conns.set_active(next_id, &mut prefs.privacy_consent);
-                    if let Some(p) = &conns_path {
-                        let _ = conns.save_atomic(p);
-                    }
-                    if let Some(p) = &prefs_path {
-                        let _ = prefs.save_atomic(p);
+                    let outcome = consent_store::set_active_connection_and_reconcile(
+                        &mut conns,
+                        &mut prefs,
+                        conns_path.as_deref(),
+                        prefs_path.as_deref(),
+                        next_id,
+                    );
+                    if !outcome.prefs_saved {
+                        revocation_save_failed.set(true);
+                        test_failed.set(true);
+                        test_status.set(UiText::new(|s| {
+                            s.pick(
+                                "已暂停发送，撤销未保存，请重试。",
+                                "Sending paused. Revocation wasn't saved. Try again.",
+                            )
+                            .into()
+                        }));
+                    } else if !outcome.conns_saved {
+                        test_failed.set(true);
+                        test_status.set(UiText::new(|s| {
+                            s.pick(
+                                "无法保存所选连接，请重试。",
+                                "Could not save selected connection. Try again.",
+                            )
+                            .into()
+                        }));
+                    } else if outcome.revoked {
+                        revocation_save_failed.set(false);
+                        test_failed.set(false);
+                        test_status.set(UiText::new(|s| {
+                            s.pick(
+                                "目标已更改，原有云端授权已撤销。请逐项重新开启。",
+                                "Destination changed. Prior cloud access was revoked — turn on each feature again.",
+                            )
+                            .into()
+                        }));
                     }
                     sync_v11_ui(&prefs, &conns);
                 }
@@ -966,8 +1482,8 @@ fn surface() -> impl IntoElement {
                         test_failed.set(false);
                         test_status.set(UiText::new(|s| {
                             s.pick(
-                                "正在用固定样句测试连通性…",
-                                "Testing reachability with fixed sample…",
+                                "正在用固定测试样句检测连通性…",
+                                "Testing reachability with a fixed test phrase…",
                             )
                             .into()
                         }));
@@ -981,38 +1497,130 @@ fn surface() -> impl IntoElement {
                     }
                 }
                 Message::TestConnectionDone(name, res) => match res {
-                    Ok((ms, preview)) => {
+                    Ok((ms, _preview)) => {
                         test_failed.set(false);
-                        test_status.set(UiText::new(|s| if s.is_zh() {
-                            format!("{name} 连通正常 ({ms} ms · 返回 \"{preview}\") · 未授予文本上传权限")
-                        } else {
-                            format!("{name} reachable ({ms} ms · reply \"{preview}\") · No cloud consent granted")
+                        test_status.set(UiText::new(move |s| {
+                            if s.is_zh() {
+                                format!("{name} 连接正常 · {ms} ms · 授权未变")
+                            } else {
+                                format!("{name} connected · {ms} ms · Access unchanged")
+                            }
                         }));
                     }
                     Err(e) => {
                         test_failed.set(true);
-                        test_status.set(UiText::new(|s| {
-                            format!("{name} · {}: {e}", s.pick("连接失败", "Failed"))
+                        test_status.set(UiText::new(move |s| {
+                            format!("{name} · {}: {e}", s.pick("连接失败", "Connection failed"))
                         }));
                     }
                 },
                 Message::DeleteConnection(conn_id) => {
-                    if conns.remove(&conn_id, &mut prefs.privacy_consent) {
+                    let outcome = consent_store::delete_connection_and_key(
+                        &mut conns,
+                        &mut prefs,
+                        conns_path.as_deref(),
+                        prefs_path.as_deref(),
+                        &conn_id,
+                        keychain::delete,
+                    );
+                    if outcome.removed {
                         connection_editor.close_if_editing(&conn_id);
-                        test_failed.set(false);
-                        keychain::delete(&conn_id);
-                        if let Some(p) = &conns_path {
-                            let _ = conns.save_atomic(p);
+                        if !outcome.prefs_saved {
+                            revocation_save_failed.set(true);
+                        } else {
+                            revocation_save_failed.set(false);
                         }
-                        if let Some(p) = &prefs_path {
-                            let _ = prefs.save_atomic(p);
+                        match outcome.keychain_result {
+                            Ok(()) => {
+                                if failed_keychain_delete.get_untracked().as_deref()
+                                    == Some(conn_id.as_str())
+                                {
+                                    failed_keychain_delete.set(None);
+                                }
+                                if !outcome.prefs_saved {
+                                    test_failed.set(true);
+                                    test_status.set(UiText::new(|s| {
+                                        s.pick(
+                                            "连接与密钥已删除，但撤销未写入磁盘，请重试保存。",
+                                            "Connection and key removed, but revocation wasn't saved to disk. Try again.",
+                                        )
+                                        .into()
+                                    }));
+                                } else if !outcome.conns_saved {
+                                    test_failed.set(true);
+                                    test_status.set(UiText::new(|s| {
+                                        s.pick(
+                                            "钥匙串密钥已删除，但连接列表保存失败，请重试。",
+                                            "Keychain key removed, but saving the connections list failed. Try again.",
+                                        )
+                                        .into()
+                                    }));
+                                } else {
+                                    test_failed.set(false);
+                                    test_status.set(UiText::new(|s| {
+                                        s.pick(
+                                            "连接和钥匙串密钥已删除，相关云端授权已撤销。",
+                                            "Connection and Keychain key deleted. Cloud access revoked.",
+                                        )
+                                        .into()
+                                    }));
+                                }
+                            }
+                            Err(_) => {
+                                failed_keychain_delete.set(Some(conn_id));
+                                test_failed.set(true);
+                                test_status.set(UiText::new(|s| {
+                                    s.pick(
+                                        "连接已删除，但钥匙串密钥未能移除，请重试。",
+                                        "Connection deleted, but couldn't remove the Keychain key. Try again.",
+                                    )
+                                    .into()
+                                }));
+                            }
                         }
-                        test_status.set(UiText::new(|s| s.pick(
-                                "已移除连接与钥匙串 Key，相关云端授权已自动撤销",
-                                "Connection & Keychain key removed; dependent cloud consent revoked",
-                            )
-                            .into()));
                         sync_v11_ui(&prefs, &conns);
+                    }
+                }
+                Message::RetryKeychainDelete(conn_id) => match keychain::delete(&conn_id) {
+                    Ok(()) => {
+                        failed_keychain_delete.set(None);
+                        test_failed.set(false);
+                        test_status.set(UiText::new(|s| {
+                            s.pick("钥匙串密钥已移除。", "Keychain key removed.").into()
+                        }));
+                        sync_v11_ui(&prefs, &conns);
+                    }
+                    Err(_) => {
+                        test_failed.set(true);
+                        test_status.set(UiText::new(|s| {
+                            s.pick(
+                                "钥匙串密钥仍未能移除，请检查钥匙串访问权限后重试。",
+                                "Still couldn't remove the Keychain key. Check Keychain access and try again.",
+                            )
+                            .into()
+                        }));
+                    }
+                },
+                Message::RetrySaveRevocation => {
+                    let outcome =
+                        consent_store::retry_save_revocation(&prefs, prefs_path.as_deref());
+                    if outcome.persisted {
+                        revocation_save_failed.set(false);
+                        test_failed.set(false);
+                        test_status.set(UiText::new(|s| {
+                            s.pick("撤销状态已保存到磁盘。", "Revocation saved to disk.")
+                                .into()
+                        }));
+                    } else {
+                        revocation_save_failed.set(true);
+                        test_failed.set(true);
+                        test_status.set(UiText::new(|s| {
+                            s.pick(
+                                "已暂停发送，撤销仍未保存，请重试。",
+                                "Sending paused. Revocation still wasn't saved. Try again.",
+                            )
+                            .into()
+                        }));
                     }
                 }
                 Message::OpenDictionaryEditor => mac::dialogs::dictionary(is_zh),
@@ -1045,27 +1653,28 @@ fn surface() -> impl IntoElement {
                         }
                     }
                 }
-                Message::ToggleCloudConsent(feature) => {
-                    if let Some(active_conn) = conns.active() {
-                        if active_conn.requires_cloud_consent() {
-                            let currently =
-                                prefs.privacy_consent.is_authorized(feature, active_conn);
-                            prefs.privacy_consent.set_feature_consent(
-                                feature,
-                                !currently,
-                                active_conn,
-                            );
-                            if let Some(p) = &prefs_path {
-                                let _ = prefs.save_atomic(p);
-                            }
-                            sync_v11_ui(&prefs, &conns);
-                        }
-                    }
-                }
                 Message::RevokeAllCloudConsent => {
-                    prefs.privacy_consent.revoke_all();
-                    if let Some(p) = &prefs_path {
-                        let _ = prefs.save_atomic(p);
+                    let outcome =
+                        consent_store::revoke_all_and_persist(&mut prefs, prefs_path.as_deref());
+                    revocation_save_failed.set(!outcome.persisted);
+                    if outcome.persisted {
+                        test_failed.set(false);
+                        test_status.set(UiText::new(|s| {
+                            s.pick(
+                                "云端授权已撤销。本机听写和本机整理仍可用。",
+                                "Cloud access revoked. On-device dictation and local cleanup remain available.",
+                            )
+                            .into()
+                        }));
+                    } else {
+                        test_failed.set(true);
+                        test_status.set(UiText::new(|s| {
+                            s.pick(
+                                "已暂停发送，撤销未保存，请重试。",
+                                "Sending paused. Revocation wasn't saved. Try again.",
+                            )
+                            .into()
+                        }));
                     }
                     sync_v11_ui(&prefs, &conns);
                 }
@@ -1116,7 +1725,6 @@ fn surface() -> impl IntoElement {
                                         NavTab::Writing,
                                         NavTab::Dictionary,
                                         NavTab::Models,
-                                        NavTab::Privacy,
                                         NavTab::Dictation,
                                     ] {
                                         eprintln!("chimein-showcase: tab={t:?}");
@@ -1127,7 +1735,7 @@ fn surface() -> impl IntoElement {
                                     send(Message::Demo);
                                     timer(Duration::from_secs(7)).await;
                                     eprintln!("chimein-showcase: toggle-live-preview");
-                                    send(Message::ToggleLivePreview);
+                                    send(Message::SetLivePreview(!live_preview.get_untracked()));
                                     timer(Duration::from_secs(3)).await;
                                     eprintln!("chimein-showcase: demo-2 (alternate mode)");
                                     send(Message::Demo);
@@ -1204,11 +1812,18 @@ fn surface() -> impl IntoElement {
                         }
                     }
                 }
-                Message::ToggleLivePreview
+                Message::SetLivePreview(want)
                     if !running
                         && !model_loading.get_untracked()
                         && uninstalling.get_untracked().is_none() =>
                 {
+                    let loaded_caps = current.as_ref().map(|e| &e.capabilities);
+                    let currently_on =
+                        loaded_caps.is_some_and(|caps| prefs.live_preview_enabled_for(caps));
+                    if want == currently_on {
+                        live_preview.set(currently_on);
+                        continue;
+                    }
                     let (qwen_ready, nemotron_ready) = ModelRegistry::default_macos()
                         .map(|reg| {
                             (
@@ -1223,7 +1838,6 @@ fn surface() -> impl IntoElement {
                             )
                         })
                         .unwrap_or((false, false));
-                    let loaded_caps = current.as_ref().map(|e| &e.capabilities);
                     match dictation::plan_live_preview_toggle(
                         &prefs,
                         loaded_caps,
@@ -1258,16 +1872,15 @@ fn surface() -> impl IntoElement {
                             tab.set(NavTab::Models);
                             status.set(UiText::new(|s| {
                                 s.pick(
-                                    "请先在「模型」页下载 Qwen3-ASR 0.6B 或 Nemotron 3.5",
-                                    "Download Qwen3-ASR 0.6B or Nemotron 3.5 in Models first",
+                                    "请先在「语音模型」页下载 Qwen3-ASR 0.6B 或 Nemotron 3.5",
+                                    "Download Qwen3-ASR 0.6B or Nemotron 3.5 in Speech Models first",
                                 )
                                 .into()
                             }));
                         }
                     }
                 }
-                Message::ToggleAutoSpaceCjk => {
-                    let next = !prefs.auto_space_cjk;
+                Message::SetAutoSpaceCjk(next) => {
                     let saved = prefs_path
                         .as_deref()
                         .is_some_and(|p| prefs.save_auto_space_cjk(p, next).is_ok());
@@ -1277,8 +1890,7 @@ fn surface() -> impl IntoElement {
                         eprintln!("chimein: failed to save auto_space_cjk preference");
                     }
                 }
-                Message::ToggleOmitTrailingPeriod => {
-                    let next = !prefs.omit_trailing_period;
+                Message::SetOmitTrailingPeriod(next) => {
                     let saved = prefs_path
                         .as_deref()
                         .is_some_and(|p| prefs.save_omit_trailing_period(p, next).is_ok());
@@ -2284,47 +2896,6 @@ fn surface() -> impl IntoElement {
                 .on_open(|| send(Message::RefreshMicrophones))
                 .disabled(move || active.get()),
             ));
-        let recognition = panel(pal)
-            .child(catalog.picker(s, pal, status))
-            .child(divider(pal))
-            .child(row(
-                detail(pal, s.live_preview_row(), move || {
-                    dictation::live_preview_hint(s, &selected_model.get())
-                }),
-                toggle(
-                    pal,
-                    s.live_preview_row(),
-                    move || live_preview.get(),
-                    move || active.get() || model_loading.get(),
-                    || send(Message::ToggleLivePreview),
-                ),
-            ))
-            .child(divider(pal))
-            .child(row(
-                detail(pal, s.auto_space_cjk_row(), s.auto_space_cjk_hint()),
-                toggle(
-                    pal,
-                    s.auto_space_cjk_row(),
-                    move || auto_space_cjk.get(),
-                    || false,
-                    || send(Message::ToggleAutoSpaceCjk),
-                ),
-            ))
-            .child(divider(pal))
-            .child(row(
-                detail(
-                    pal,
-                    s.omit_trailing_period_row(),
-                    s.omit_trailing_period_hint(),
-                ),
-                toggle(
-                    pal,
-                    s.omit_trailing_period_row(),
-                    move || omit_trailing_period.get(),
-                    || false,
-                    || send(Message::ToggleOmitTrailingPeriod),
-                ),
-            ));
         let original = move |generation| {
             action(
                 pal,
@@ -2333,18 +2904,32 @@ fn surface() -> impl IntoElement {
                 move || send(Message::CopyOriginalRaw(generation)),
             )
         };
+        let active_cloud_name = move || {
+            let conns_snap = connections_sig.get();
+            let active_conn = conns_snap.active()?;
+            if !active_conn.requires_cloud_consent() {
+                return None;
+            }
+            let consent_snap = consent_sig.get();
+            (consent_snap.authorized_count(active_conn) > 0).then(|| active_conn.name.clone())
+        };
         let trial = view()
             .element_ref(&trial_area)
             .child(row(
                 view()
                     .gap_1()
-                    .child(label(pal, s.pick("试一下", "Try dictation")))
+                    .child(label(pal, s.pick("试说一句", "Try Dictation")))
                     .child(
                         note(pal, move || {
                             if active.get() {
                                 status.get().render(s).to_owned()
                             } else {
-                                dictation::trial_hint(s, check.get().permissions.mic).to_owned()
+                                let cloud = active_cloud_name();
+                                dictation::trial_hint(
+                                    s,
+                                    check.get().permissions.mic,
+                                    cloud.as_deref(),
+                                )
                             }
                         })
                         .accessibility_live_region(|| nsh_core::LiveRegion::Polite),
@@ -2387,55 +2972,211 @@ fn surface() -> impl IntoElement {
                 }
                 Some(rows)
             }));
-        let assistance = panel(pal)
-            .child(trial)
+        let input_with_trial = input.child(divider(pal)).child(trial);
+
+        let permissions_panel = panel(pal)
+            .element_ref(&permissions_area)
+            .child(row(
+                detail(
+                    pal,
+                    s.pick("系统权限与跨应用", "Permissions & Other Apps"),
+                    move || {
+                        if check.get().permissions.granted() {
+                            s.pick(
+                                "麦克风与辅助功能均已授权 · 音频始终留在这台 Mac",
+                                "Microphone and Accessibility granted · Audio stays on this Mac",
+                            )
+                        } else {
+                            s.pick(
+                                "请展开并授予缺失权限以正常录音和跨应用输入",
+                                "Expand to allow missing permissions for dictation and other apps",
+                            )
+                        }
+                    },
+                ),
+                actions()
+                    .child(
+                        value(pal, move || {
+                            if check.get().permissions.granted() {
+                                s.pick("已授权", "Granted")
+                            } else {
+                                s.pick("需要授权", "Action Needed")
+                            }
+                        })
+                        .text_color(move || {
+                            rgb(if check.get().permissions.granted() {
+                                pal.text_secondary
+                            } else {
+                                pal.status_recovery
+                            })
+                        }),
+                    )
+                    .child(action(
+                        pal,
+                        Link,
+                        move || {
+                            if permissions_expanded.get() {
+                                s.pick("收起", "Hide")
+                            } else {
+                                s.pick("展开", "Show")
+                            }
+                        },
+                        move || permissions_expanded.set(!permissions_expanded.get_untracked()),
+                    )),
+            ))
+            .child(when(
+                move || permissions_expanded.get(),
+                move || {
+                    view()
+                        .child(divider(pal))
+                        .child(row(
+                            label(pal, s.pick("麦克风", "Microphone")),
+                            actions()
+                                .child(
+                                    value(pal, move || check.get().permissions.mic.label(s))
+                                        .text_color(move || {
+                                            rgb(
+                                                if check.get().permissions.mic == MicAccess::Granted
+                                                {
+                                                    pal.text_secondary
+                                                } else {
+                                                    pal.status_recovery
+                                                },
+                                            )
+                                        }),
+                                )
+                                .child(
+                                    action(
+                                        pal,
+                                        Secondary,
+                                        s.pick("打开系统设置", "Open System Settings"),
+                                        || mac::settings(mac::Pane::Microphone),
+                                    )
+                                    .accessibility_label(
+                                        s.pick(
+                                            "打开系统设置（麦克风）",
+                                            "Open System Settings (Microphone)",
+                                        ),
+                                    ),
+                                ),
+                        ))
+                        .child(divider(pal))
+                        .child(row(
+                            label(pal, s.pick("辅助功能", "Accessibility")),
+                            actions()
+                                .child(
+                                    value(pal, move || {
+                                        permissions::ax_label(check.get().permissions.ax, s)
+                                    })
+                                    .text_color(move || {
+                                        rgb(if check.get().permissions.ax == Some(true) {
+                                            pal.text_secondary
+                                        } else {
+                                            pal.status_recovery
+                                        })
+                                    }),
+                                )
+                                .child(
+                                    action(
+                                        pal,
+                                        Secondary,
+                                        s.pick("打开系统设置", "Open System Settings"),
+                                        || mac::settings(mac::Pane::Accessibility),
+                                    )
+                                    .accessibility_label(
+                                        s.pick(
+                                            "打开系统设置（辅助功能）",
+                                            "Open System Settings (Accessibility)",
+                                        ),
+                                    ),
+                                ),
+                        ))
+                        .child(divider(pal))
+                        .child(row(
+                            detail(
+                                pal,
+                                s.pick("跨应用输入与茶米输入法", "Other Apps & Input Method"),
+                                move || {
+                                    dictation::cross_app_hint(
+                                        s,
+                                        check.get().permissions.ax,
+                                        shortcuts.bound(),
+                                    )
+                                },
+                            ),
+                            action(
+                                pal,
+                                Secondary,
+                                s.pick("添加茶米输入法…", "Add ChimeIn…"),
+                                move || mac::dialogs::register_chimein_ime(s.is_zh()),
+                            ),
+                        ))
+                        .child(divider(pal))
+                        .child(row(
+                            view().gap_1().child(local(pal, s)).child(when(
+                                move || !check.get().notice(s).is_empty(),
+                                move || {
+                                    note(pal, move || check.get().notice(s))
+                                        .accessibility_live_region(|| nsh_core::LiveRegion::Polite)
+                                        .text_color(move || {
+                                            rgb(if check.get().permissions.granted() {
+                                                pal.text_secondary
+                                            } else {
+                                                pal.status_recovery
+                                            })
+                                        })
+                                },
+                            )),
+                            action(pal, Secondary, s.pick("重新检查", "Recheck"), || {
+                                send(Message::RecheckPermissions)
+                            }),
+                        ))
+                },
+            ));
+
+        let recognition = panel(pal)
+            .child(catalog.picker(s, pal, status))
+            .child(divider(pal))
+            .child(row(
+                detail(pal, s.live_preview_row(), move || {
+                    dictation::live_preview_hint(s, &selected_model.get())
+                }),
+                toggle(
+                    pal,
+                    s.live_preview_row(),
+                    move || live_preview.get(),
+                    move || active.get() || model_loading.get(),
+                    |want| send(Message::SetLivePreview(want)),
+                ),
+            ))
+            .child(divider(pal))
+            .child(row(
+                detail(pal, s.auto_space_cjk_row(), s.auto_space_cjk_hint()),
+                toggle(
+                    pal,
+                    s.auto_space_cjk_row(),
+                    move || auto_space_cjk.get(),
+                    || false,
+                    |want| send(Message::SetAutoSpaceCjk(want)),
+                ),
+            ))
             .child(divider(pal))
             .child(row(
                 detail(
                     pal,
-                    s.pick("跨应用输入", "Cross-app input"),
-                    move || {
-                        dictation::cross_app_hint(s, check.get().permissions.ax, shortcuts.bound())
-                    },
+                    s.omit_trailing_period_row(),
+                    s.omit_trailing_period_hint(),
                 ),
-                action(pal, Secondary, s.cross_app_setup(), move || {
-                    mac::dialogs::cross_app(s.is_zh())
-                }),
-            ))
-            .child(when(
-                move || guiding.get() || help.get(),
-                move || {
-                    view().child(divider(pal)).child(row(
-                        note(
-                            pal,
-                            s.pick(
-                                "自带录音仅在本机识别，不开麦、不整理、不写入其他应用。",
-                                "Bundled audio runs locally. No mic, Smart Organization or external insertion.",
-                            ),
-                        ),
-                        actions()
-                            .child(when(move || ready.get() && !active.get(), sample_or_setup))
-                            .child(
-                                action(pal, Secondary, s.practice_window(), mac::practice::open)
-                                    .disabled(move || active.get() || !ready.get()),
-                            ),
-                    ))
-                },
-            ))
-            .child(when(
-                move || guide_save_failed.get(),
-                move || {
-                    note(
-                        pal,
-                        s.pick(
-                            "无法保存引导状态，请重试。",
-                            "Could not save setup progress. Try again.",
-                        ),
-                    )
-                    .text_color(rgb(pal.status_error))
-                },
-            ))
-            .child(divider(pal))
+                toggle(
+                    pal,
+                    s.omit_trailing_period_row(),
+                    move || omit_trailing_period.get(),
+                    || false,
+                    |want| send(Message::SetOmitTrailingPeriod(want)),
+                ),
+            ));
+
+        let help_panel = panel(pal)
             .child(row(
                 label(pal, s.pick("听写帮助", "Dictation Help")),
                 action(
@@ -2458,7 +3199,59 @@ fn surface() -> impl IntoElement {
                         }
                     },
                 ),
+            ))
+            .child(when(
+                move || guiding.get() || help.get(),
+                move || {
+                    view()
+                        .child(divider(pal))
+                        .child(row(
+                            note(
+                                pal,
+                                s.pick(
+                                    "自带样音仅在本机识别，不开麦、不发云端、不写入其他应用。",
+                                    "Bundled sample runs locally. No mic, cloud calls, or external insertion.",
+                                ),
+                            ),
+                            actions()
+                                .child(when(move || ready.get() && !active.get(), sample_or_setup))
+                                .child(
+                                    action(
+                                        pal,
+                                        Secondary,
+                                        s.practice_window(),
+                                        mac::practice::open,
+                                    )
+                                    .disabled(move || active.get() || !ready.get()),
+                                ),
+                        ))
+                        .child(divider(pal))
+                        .child(row(
+                            note(
+                                pal,
+                                s.pick(
+                                    "快捷键听写时，若焦点停留在非文本区域会自动复制一次；非安全输入框写入失败时也会自动复制以便 ⌘V 粘贴。安全密码框绝不读写或复制，未写入草稿保留 5 分钟。",
+                                    "Shortcut dictation copies once when focus stays on a confirmed non-text target, and auto-copies non-secure failed writes so you can press ⌘V. Secure password fields are never read or copied, and failed drafts stay for 5 minutes.",
+                                ),
+                            ),
+                            view(),
+                        ))
+                },
+            ))
+            .child(when(
+                move || guide_save_failed.get(),
+                move || {
+                    note(
+                        pal,
+                        s.pick(
+                            "无法保存引导状态，请重试。",
+                            "Could not save setup progress. Try again.",
+                        ),
+                    )
+                    .text_color(rgb(pal.status_error))
+                },
             ));
+
         scroll().flex_1().child(
             page(pal, s.dictation_tab(), view())
                 .child(when(
@@ -2484,8 +3277,8 @@ fn surface() -> impl IntoElement {
                         note(
                             pal,
                             s.pick(
-                                "文字整理服务失败，已回退到本机处理。",
-                                "Text organization service failed. Used local processing.",
+                                "文字处理失败，已保留本机结果。",
+                                "Text processing failed. Kept the local result.",
                             ),
                         )
                         .text_color(rgb(pal.status_recovery))
@@ -2539,25 +3332,28 @@ fn surface() -> impl IntoElement {
                 .child(group(
                     pal,
                     s.pick("快捷键与麦克风", "Shortcuts & Microphone"),
-                    input,
+                    input_with_trial,
                 ))
                 .child(group(
                     pal,
-                    s.pick("语音识别", "Speech Recognition"),
+                    s.pick("系统权限与跨应用", "Permissions & Other Apps"),
+                    permissions_panel,
+                ))
+                .child(group(
+                    pal,
+                    s.pick("识别与格式", "Recognition & Format"),
                     recognition,
                 ))
-                .child(group(
-                    pal,
-                    s.pick("测试与跨应用", "Test & Cross-App"),
-                    assistance,
-                )),
+                .child(help_panel)
+                .child(note(pal, s.audio_stays_local())),
         )
     };
 
     let make_writing_view = move || {
         use settings::*;
         let (_, s) = ui.get();
-        let language = s.pick("目标语言", "Target language");
+        let is_zh = s.is_zh();
+        let language = s.pick("翻译为", "Target language");
         let translations = [
             ("English", s.pick("英语", "English")),
             (
@@ -2566,17 +3362,17 @@ fn surface() -> impl IntoElement {
             ),
             ("Japanese", s.pick("日语", "Japanese")),
         ];
+        let target_label_for = move |code: &str| {
+            translations
+                .iter()
+                .find(|(id, _)| *id == code)
+                .map(|(_, name)| (*name).to_owned())
+                .unwrap_or_else(|| code.to_owned())
+        };
         let target = picker(
             pal,
             language,
-            move || {
-                let target = writing.get().translation_target;
-                translations
-                    .iter()
-                    .find(|(id, _)| *id == target)
-                    .map(|(_, name)| name.to_string())
-                    .unwrap_or(target)
-            },
+            move || target_label_for(&writing.get().translation_target),
             move || Some(writing.get().translation_target.into()),
             |id| send(Message::SetTranslationTarget(id.into())),
         )
@@ -2586,168 +3382,535 @@ fn surface() -> impl IntoElement {
                 .to_vec(),
         );
 
-        let engine_panel = panel(pal).child(row(
-            detail(
+        let make_service_picker = move || {
+            picker(
                 pal,
-                move || dictation::text_engine_summary(s, connections_sig.get().active()).title,
-                move || dictation::text_engine_summary(s, connections_sig.get().active()).subtitle,
-            ),
-            action(
-                pal,
-                Secondary,
+                s.pick("文字服务", "Text Service"),
                 move || {
-                    dictation::text_engine_summary(s, connections_sig.get().active()).action_label
+                    connections_sig
+                        .get()
+                        .active()
+                        .map(|c| c.name.clone())
+                        .unwrap_or_else(|| s.pick("无", "None").to_owned())
                 },
-                move || select_tab(NavTab::Models),
-            ),
-        ));
-
-        let allow_cloud_label = s.pick("允许发送文字到云端", "Allow sending text to cloud");
-        let inline_runtime = move |feature: ConsentFeature,
-                                   consent_ax: &'static str,
-                                   configure_ax: &'static str,
-                                   needs_model: bool,
-                                   feature_on: fn(
-            &chimein_core::writing::WritingConfig,
-        ) -> bool| {
-            dynamic(move || {
-                let conns_snap = connections_sig.get();
-                match conns_snap.active() {
-                    Some(c) if c.requires_cloud_consent() => {
-                        let c_hint = c.clone();
-                        let c_color = c.clone();
-                        let checked = move || {
-                            connections_sig.get().active().is_some_and(|active| {
-                                active.requires_cloud_consent()
-                                    && consent_sig.get().is_authorized(feature, active)
-                            })
-                        };
-                        sub_row(
-                            view()
-                                .gap(px(2.))
-                                .child(sub_label(pal, allow_cloud_label))
-                                .child(
-                                    note(pal, move || {
-                                        dictation::cloud_feature_hint(
-                                            s,
-                                            feature,
-                                            feature_on(&writing.get()),
-                                            &c_hint,
-                                            &consent_sig.get(),
-                                        )
-                                        .0
-                                    })
-                                    .text_color(move || {
-                                        let (_, warn) = dictation::cloud_feature_hint(
-                                            s,
-                                            feature,
-                                            feature_on(&writing.get()),
-                                            &c_color,
-                                            &consent_sig.get(),
-                                        );
-                                        rgb(if warn {
-                                            pal.status_recovery
-                                        } else {
-                                            pal.text_secondary
-                                        })
-                                    }),
-                                ),
-                            toggle(
-                                pal,
-                                consent_ax,
-                                checked,
-                                || false,
-                                move || send(Message::ToggleCloudConsent(feature)),
-                            ),
-                        )
-                    }
-                    Some(_) => view().py(px(2.)).child(note(
-                        pal,
-                        s.pick("本机回环 · 不联网", "Local loopback · Offline"),
-                    )),
-                    None if needs_model => sub_row(
-                        note(
-                            pal,
-                            s.pick("需配置云端文字模型", "Requires a cloud text model"),
-                        )
-                        .text_color(move || {
-                            rgb(if feature_on(&writing.get()) {
-                                pal.status_recovery
-                            } else {
-                                pal.text_secondary
-                            })
-                        }),
-                        action(pal, Link, s.pick("去配置", "Configure"), move || {
-                            select_tab(NavTab::Models)
-                        })
-                        .accessibility_label(configure_ax),
-                    ),
-                    None => view()
-                        .py(px(2.))
-                        .child(note(pal, s.pick("仅本机规则整理", "Local rules only"))),
+                move || {
+                    Some(
+                        connections_sig
+                            .get()
+                            .active_connection_id
+                            .unwrap_or_default()
+                            .into(),
+                    )
+                },
+                |id| {
+                    send(Message::SetActiveConnection(
+                        (!id.is_empty()).then(|| id.to_owned()),
+                    ))
+                },
+            )
+            .items(move || {
+                let mut items = vec![SelectItem::new("", s.pick("无", "None"))];
+                for c in connections_sig.get().connections {
+                    items.push(SelectItem::new(c.id, format!("{} · {}", c.name, c.model)));
                 }
+                items
             })
         };
 
-        let organize_block = view()
+        let authorized_list_text = move || {
+            let conns_snap = connections_sig.get();
+            let consent_snap = consent_sig.get();
+            let Some(active) = conns_snap.active() else {
+                return s
+                    .pick("未允许发送听写文字", "No transcript sharing allowed")
+                    .to_owned();
+            };
+            if !active.requires_cloud_consent() {
+                return s
+                    .pick(
+                        "本机回环连接不计作云端授权",
+                        "Local loopback connection (not cloud access)",
+                    )
+                    .to_owned();
+            }
+            let features = consent_snap.authorized_features(active);
+            if features.is_empty() {
+                s.pick("未允许发送听写文字", "No transcript sharing allowed")
+                    .to_owned()
+            } else {
+                let names: Vec<&str> = features
+                    .into_iter()
+                    .map(|f| feature_display_name(s, f))
+                    .collect();
+                let missing_key = active.kind == ProviderKind::Anthropic
+                    && !keychain_present_sig.get().contains(&active.id);
+                if missing_key {
+                    format!(
+                        "{} · {}",
+                        names.join(s.pick("、", ", ")),
+                        s.pick(
+                            "已授权 · 暂不可用（缺密钥）",
+                            "Allowed · Unavailable (No Key)"
+                        )
+                    )
+                } else {
+                    names.join(s.pick("、", ", "))
+                }
+            }
+        };
+
+        let has_active_cloud_consent = move || {
+            let conns_snap = connections_sig.get();
+            let consent_snap = consent_sig.get();
+            conns_snap
+                .active()
+                .is_some_and(|c| consent_snap.authorized_count(c) > 0)
+                || consent_snap.any_cloud_enabled()
+        };
+
+        let active_summary_detail = move || {
+            let conns_snap = connections_sig.get();
+            match conns_snap.active() {
+                Some(c) => {
+                    let key = if c.kind == ProviderKind::LocalOllama {
+                        s.pick("旧版回环连接", "Legacy loopback")
+                    } else if keychain_present_sig.get().contains(&c.id) {
+                        s.pick("密钥已存入钥匙串", "Key in Keychain")
+                    } else {
+                        s.pick("未存密钥", "No key")
+                    };
+                    format!(
+                        "{} · {key} · {}",
+                        c.kind.display_name(s.is_zh()),
+                        c.normalized_base_url()
+                    )
+                }
+                None => dictation::text_engine_summary(s, None).subtitle,
+            }
+        };
+
+        let active_manage_menu = move || {
+            dynamic(move || {
+                let active = connections_sig.get().active().cloned()?;
+                let id_stop = active.id.clone();
+                let edit_profile = active.clone();
+                let id_test = active.id.clone();
+                let id_delete = active.id.clone();
+                let ax_name = format!(
+                    "{}: {}",
+                    s.pick("管理连接", "Manage connection"),
+                    active.name
+                );
+                Some(
+                    nsh_base::menu()
+                        .popup_class(popup(pal))
+                        .trigger(
+                            trigger(pal)
+                                .role(AccessibilityRole::Button)
+                                .focusable(true)
+                                .label(ax_name)
+                                .child(value(pal, s.pick("管理…", "Manage…"))),
+                        )
+                        .child(menu_item(
+                            pal,
+                            s.pick("取消选用", "Stop Using"),
+                            false,
+                            move || {
+                                let _ = &id_stop;
+                                send(Message::SetActiveConnection(None))
+                            },
+                        ))
+                        .child(menu_item(
+                            pal,
+                            s.pick("编辑…", "Edit…"),
+                            false,
+                            move || send(Message::OpenConnectionEditor(Some(edit_profile.clone()))),
+                        ))
+                        .child(menu_item(
+                            pal,
+                            s.pick("测试连通", "Test"),
+                            false,
+                            move || send(Message::TestConnection(id_test.clone())),
+                        ))
+                        .child(menu_item(
+                            pal,
+                            s.pick("删除", "Delete"),
+                            true,
+                            move || send(Message::DeleteConnection(id_delete.clone())),
+                        )),
+                )
+            })
+        };
+
+        let service_card = panel(pal)
+            .child(row(
+                detail(
+                    pal,
+                    move || dictation::text_engine_summary(s, connections_sig.get().active()).title,
+                    active_summary_detail,
+                ),
+                actions()
+                    .child(when(
+                        move || !connections_sig.with(|c| c.connections.is_empty()),
+                        make_service_picker,
+                    ))
+                    .child(active_manage_menu()),
+            ))
+            .child(each(
+                move || {
+                    let store = connections_sig.get();
+                    let active_id = store.active_connection_id.as_deref();
+                    store
+                        .connections
+                        .into_iter()
+                        .filter(|c| Some(c.id.as_str()) != active_id)
+                        .collect::<Vec<_>>()
+                },
+                |c| c.id.clone(),
+                move |conn, _| {
+                    view().child(divider(pal)).child(connection_row(
+                        pal,
+                        s,
+                        conn,
+                        connections_sig,
+                        keychain_present_sig,
+                    ))
+                },
+            ))
+            .child(when(
+                move || {
+                    connections_sig
+                        .get()
+                        .active()
+                        .is_some_and(|c| c.requires_cloud_consent())
+                        || has_active_cloud_consent()
+                        || revocation_save_failed.get()
+                },
+                move || {
+                    view().child(divider(pal)).child(row(
+                        detail(
+                            pal,
+                            s.pick("已授权发送文字的功能", "Features Allowed to Send Text"),
+                            authorized_list_text,
+                        ),
+                        actions()
+                            .child(when(
+                                move || revocation_save_failed.get(),
+                                move || {
+                                    action(
+                                        pal,
+                                        Secondary,
+                                        s.pick("重试保存", "Retry Save"),
+                                        || send(Message::RetrySaveRevocation),
+                                    )
+                                },
+                            ))
+                            .child(when(has_active_cloud_consent, move || {
+                                action(
+                                    pal,
+                                    DangerAction,
+                                    s.pick("撤销全部云端授权", "Revoke All Cloud Access"),
+                                    || send(Message::RevokeAllCloudConsent),
+                                )
+                            })),
+                    ))
+                },
+            ));
+
+        let status_notice = dynamic(move || {
+            let msg = test_status.get().render(s).to_owned();
+            let retry_key_id = failed_keychain_delete.get();
+            if msg.is_empty() && retry_key_id.is_none() {
+                return None;
+            }
+            Some(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        note(pal, msg)
+                            .accessibility_live_region(|| nsh_core::LiveRegion::Polite)
+                            .text_color(move || {
+                                rgb(if test_failed.get() {
+                                    pal.status_error
+                                } else {
+                                    pal.text_secondary
+                                })
+                            }),
+                    )
+                    .child(dynamic(move || {
+                        let conn_id = failed_keychain_delete.get()?;
+                        Some(action(
+                            pal,
+                            Secondary,
+                            s.pick("重试删除密钥", "Retry Key Removal"),
+                            move || send(Message::RetryKeychainDelete(conn_id.clone())),
+                        ))
+                    })),
+            )
+        });
+
+        let confirmation_card = dynamic(move || {
+            let pending = pending_consent.get()?;
+            let feature_name = feature_display_name(s, pending.feature);
+            let title = if is_zh {
+                format!(
+                    "允许「{feature_name}」将文字发往 {} 吗？",
+                    pending.connection_name
+                )
+            } else {
+                format!(
+                    "Allow {feature_name} to send text to {}?",
+                    pending.connection_name
+                )
+            };
+            let local_org_active = writing.get().smart_organization;
+            let scope_copy = match pending.feature {
+                ConsentFeature::Organize => s
+                    .pick(
+                        "每次听写会将听写全文（可能含词典校正）发往此服务，用于去除口头语、处理改口和列表。",
+                        "Every dictation sends the full transcript (which may include dictionary corrections) to remove fillers and format corrections and lists.",
+                    )
+                    .to_owned(),
+                ConsentFeature::ProofreadEn => {
+                    let base = s.pick(
+                        "每次听写会将整段听写文字（包含中文及词典校正）发往此服务，仅修改英文部分。",
+                        "Every dictation sends the entire transcript — including Chinese text and dictionary corrections — to this service. Only English is edited.",
+                    );
+                    if local_org_active {
+                        format!(
+                            "{base} {}",
+                            s.pick(
+                                "本机整理会继续运行，但不阻止英文纠错发送全文。",
+                                "Local cleanup still allows Proofread English to send the full transcript.",
+                            )
+                        )
+                    } else {
+                        base.to_owned()
+                    }
+                }
+                ConsentFeature::Translate => {
+                    let lang = target_label_for(&pending.target_language);
+                    if is_zh {
+                        format!(
+                            "仅在句尾明确说出「翻译一下」或“translate this”时，发送去掉口令后的听写正文（可能含词典校正）并翻译为{lang}。普通听写零云端请求。"
+                        )
+                    } else {
+                        format!(
+                            "Only when you end with “translate this” or “翻译一下”, sends the transcript without the trigger phrase (possibly with dictionary corrections) to translate into {lang}. Zero cloud calls during normal dictation."
+                        )
+                    }
+                }
+            };
+            let guarantee = s.pick(
+                "不发送音频或词典文件。仅授权此功能，直到你关闭它、撤销授权或更换目标。",
+                "Audio and dictionary files stay on this Mac. Access applies only to this feature until you turn it off, revoke access, or change destinations.",
+            );
+
+            let mut buttons = actions().justify_end().pt(px(4.)).child(action(
+                pal,
+                Secondary,
+                s.pick("取消", "Cancel"),
+                || send(Message::CancelPendingConsent),
+            ));
+            if pending.feature == ConsentFeature::Organize && pending.opened_from_off {
+                buttons = buttons.child(action(
+                    pal,
+                    Secondary,
+                    s.pick("仅在本机开启", "Turn On Locally"),
+                    || send(Message::ConfirmPendingLocalCleanUp),
+                ));
+            }
+            buttons = buttons.child(action(
+                pal,
+                Primary,
+                s.pick("允许并开启", "Allow and Turn On"),
+                || send(Message::ConfirmPendingConsent),
+            ));
+
+            let meta_row = |k: &'static str, v: String| {
+                view()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .gap_3()
+                    .min_h(px(22.))
+                    .child(note(pal, k))
+                    .child(value(pal, v))
+            };
+            let mut details = view()
+                .gap(px(3.))
+                .child(meta_row(
+                    s.pick("接口协议", "API Format"),
+                    pending.kind.display_name(is_zh).to_owned(),
+                ))
+                .child(meta_row(
+                    s.pick("接口地址", "Base URL"),
+                    pending.normalized_base_url.clone(),
+                ))
+                .child(meta_row(s.pick("模型", "Model"), pending.model.clone()));
+            if pending.feature == ConsentFeature::Translate {
+                details = details.child(meta_row(
+                    s.pick("翻译为", "Target Language"),
+                    target_label_for(&pending.target_language),
+                ));
+            }
+
+            Some(
+                panel(pal)
+                    .element_ref(&consent_area)
+                    .border_1()
+                    .border_color(rgb(pal.accent_primary))
+                    .bg(rgb(pal.surface_container_high))
+                    .py(px(12.))
+                    .gap(px(8.))
+                    .child(
+                        text(title)
+                            .text_size(px(14.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(rgb(pal.text_primary)),
+                    )
+                    .child(details)
+                    .child(divider(pal))
+                    .child(note(pal, scope_copy).text_color(rgb(pal.text_primary)))
+                    .child(note(pal, guarantee))
+                    .child(buttons),
+            )
+        });
+
+        // Card 1 — Auto Polish (Clean Up Speech + Proofread English)
+        let cleanup_cloud_active = move || {
+            writing.get().smart_organization
+                && connections_sig.get().active().is_some_and(|c| {
+                    c.requires_cloud_consent()
+                        && consent_sig.get().is_authorized(ConsentFeature::Organize, c)
+                })
+        };
+        let cleanup_local_with_cloud_available = move || {
+            writing.get().smart_organization
+                && connections_sig.get().active().is_some_and(|c| {
+                    c.requires_cloud_consent()
+                        && !consent_sig.get().is_authorized(ConsentFeature::Organize, c)
+                })
+        };
+        let cleanup_status = move || {
+            if !writing.get().smart_organization {
+                return s.pick("关闭", "Off");
+            }
+            match connections_sig.get().active() {
+                Some(c) if !c.requires_cloud_consent() => s.pick("本机回环", "Local Loopback"),
+                Some(c) if consent_sig.get().is_authorized(ConsentFeature::Organize, c) => {
+                    s.pick("云端", "Cloud")
+                }
+                _ => s.pick("本机规则", "Local Rules"),
+            }
+        };
+
+        let proofread_checked = move || {
+            let w = writing.get();
+            if !w.english_proofread {
+                return false;
+            }
+            connections_sig.get().active().is_some_and(|c| {
+                !c.requires_cloud_consent()
+                    || consent_sig
+                        .get()
+                        .is_authorized(ConsentFeature::ProofreadEn, c)
+            })
+        };
+        let proofread_disabled = move || connections_sig.get().active().is_none();
+        let proofread_status = move || match connections_sig.get().active() {
+            None => s.pick("需连接", "Connection Required"),
+            Some(c) if !c.requires_cloud_consent() => {
+                if writing.get().english_proofread {
+                    s.pick("本机回环", "Local Loopback")
+                } else {
+                    s.pick("关闭", "Off")
+                }
+            }
+            Some(_) if proofread_checked() => s.pick("云端", "Cloud"),
+            Some(_) => s.pick("关闭", "Off"),
+        };
+
+        let auto_polish_panel = panel(pal)
             .child(row(
                 detail(
                     pal,
                     s.smart_org_label(),
                     s.pick(
-                        "去口癖、处理改口和列表。",
-                        "Clean up fillers, corrections and lists.",
+                        "去除口头语，处理改口和列表。",
+                        "Remove fillers and format corrections and lists.",
                     ),
                 ),
-                toggle(
-                    pal,
-                    s.smart_org_label(),
-                    move || writing.get().smart_organization,
-                    || false,
-                    || send(Message::ToggleSmartOrg),
-                ),
+                actions()
+                    .child(when(cleanup_local_with_cloud_available, move || {
+                        action(pal, Link, s.pick("改用云端…", "Use Cloud…"), || {
+                            send(Message::UseCloudCleanUp)
+                        })
+                    }))
+                    .child(when(cleanup_cloud_active, move || {
+                        action(pal, Link, s.pick("改用本机", "Use Local Rules"), || {
+                            send(Message::UseLocalCleanUp)
+                        })
+                    }))
+                    .child(value(pal, cleanup_status))
+                    .child(toggle(
+                        pal,
+                        s.smart_org_label(),
+                        move || writing.get().smart_organization,
+                        || false,
+                        |want| send(Message::SetCleanUpSpeech(want)),
+                    )),
             ))
-            .child(sub_group(pal).child(inline_runtime(
-                ConsentFeature::Organize,
-                s.pick("云端授权：智能整理", "Cloud consent: Smart Organization"),
-                "",
-                false,
-                |w| w.smart_organization,
-            )));
-
-        let proofread_block = view()
+            .child(divider(pal))
             .child(row(
                 detail(
                     pal,
                     s.proofread_en_label(),
                     s.pick(
-                        "轻度修正英文语法，保留中文原文。",
-                        "Make light English grammar corrections while keeping Chinese verbatim.",
+                        "发送全文（含中文），仅修改英文。",
+                        "Sends the full transcript (including Chinese) and edits only English.",
                     ),
                 ),
-                toggle(
+                actions().child(value(pal, proofread_status)).child(toggle(
                     pal,
                     s.proofread_en_label(),
-                    move || writing.get().english_proofread,
-                    || false,
-                    || send(Message::ToggleProofreadEn),
-                ),
-            ))
-            .child(sub_group(pal).child(inline_runtime(
-                ConsentFeature::ProofreadEn,
-                s.pick(
-                    "云端授权：英文语法纠错",
-                    "Cloud consent: English Proofreading",
-                ),
-                s.pick(
-                    "为英文语法纠错配置文字模型",
-                    "Configure text model for English Proofreading",
-                ),
-                true,
-                |w| w.english_proofread,
-            )));
+                    proofread_checked,
+                    proofread_disabled,
+                    |want| send(Message::SetProofreadEn(want)),
+                )),
+            ));
 
-        let translate_block = view()
+        // Card 2 — Voice Commands (Translate on Request)
+        let translate_checked = move || {
+            let w = writing.get();
+            if !w.explicit_translation {
+                return false;
+            }
+            connections_sig.get().active().is_some_and(|c| {
+                !c.requires_cloud_consent()
+                    || consent_sig
+                        .get()
+                        .is_authorized(ConsentFeature::Translate, c)
+            })
+        };
+        let translate_disabled = move || connections_sig.get().active().is_none();
+        let translate_status = move || match connections_sig.get().active() {
+            None => s.pick("需连接", "Connection Required"),
+            Some(c) if !c.requires_cloud_consent() => {
+                if writing.get().explicit_translation {
+                    s.pick("本机回环", "Local Loopback")
+                } else {
+                    s.pick("关闭", "Off")
+                }
+            }
+            Some(_) if translate_checked() => s.pick("云端", "Cloud"),
+            Some(_) => s.pick("关闭", "Off"),
+        };
+
+        let voice_commands_panel = panel(pal)
             .child(row(
                 detail(
                     pal,
@@ -2757,52 +3920,60 @@ fn surface() -> impl IntoElement {
                         "End with “translate this” or 「翻译一下」.",
                     ),
                 ),
-                toggle(
+                actions().child(value(pal, translate_status)).child(toggle(
                     pal,
                     s.explicit_translate_label(),
-                    move || writing.get().explicit_translation,
-                    || false,
-                    || send(Message::ToggleExplicitTranslate),
-                ),
+                    translate_checked,
+                    translate_disabled,
+                    |want| send(Message::SetTranslateOnRequest(want)),
+                )),
             ))
-            .child(
-                sub_group(pal)
-                    .child(sub_row(sub_label(pal, language), target))
-                    .child(inline_runtime(
-                        ConsentFeature::Translate,
-                        s.pick(
-                            "云端授权：按口令翻译",
-                            "Cloud consent: Translate on request",
-                        ),
-                        s.pick(
-                            "为按口令翻译配置文字模型",
-                            "Configure text model for Translate on request",
-                        ),
-                        true,
-                        |w| w.explicit_translation,
-                    )),
-            );
-
-        let features_panel = panel(pal)
-            .child(organize_block)
-            .child(divider(pal))
-            .child(proofread_block)
-            .child(divider(pal))
-            .child(translate_block);
+            .child(sub_group(pal).child(sub_row(sub_label(pal, language), target)));
 
         let privacy_note = s.pick(
-            "音频永远留在 Mac 本机。云端授权按功能默认关闭，切换服务商、地址或模型时自动重置。",
-            "Audio always stays on this Mac. Cloud consent defaults off per feature and resets automatically if you change provider, endpoint, or model.",
+            "音频与词典文件始终留在这台 Mac。更换服务、地址或模型会自动撤销全部云端授权。",
+            "Audio and dictionary files stay on this Mac. Changing service, URL, or model automatically revokes all cloud access.",
         );
 
         scroll().flex_1().child(
             page(pal, s.writing_tab(), view())
-                .child(group(pal, s.pick("处理引擎", "Text Engine"), engine_panel))
-                .child(group(
+                .child(group_with_action(
                     pal,
-                    s.pick("整理与翻译", "Formatting & Translation"),
-                    features_panel,
+                    s.pick("文字服务与云端授权", "Text Service & Cloud Access"),
+                    action(pal, Primary, s.add_connection_btn(), || {
+                        send(Message::OpenConnectionEditor(None))
+                    }),
+                    view()
+                        .gap_2()
+                        .child(connection_editor.render(s, pal, connections_sig, consent_sig))
+                        .child(service_card)
+                        .child(status_notice),
                 ))
+                .child(confirmation_card)
+                .child(
+                    view()
+                        .gap(px(4.))
+                        .child(group(
+                            pal,
+                            s.pick(
+                                "自动润色 · 每次听写自动生效",
+                                "Auto Polish · Runs automatically on every dictation",
+                            ),
+                            auto_polish_panel,
+                        )),
+                )
+                .child(
+                    view()
+                        .gap(px(4.))
+                        .child(group(
+                            pal,
+                            s.pick(
+                                "语音指令 · 仅说出触发口令时生效，平时零请求",
+                                "Voice Commands · Runs only on trigger phrase; zero cloud calls during normal dictation",
+                            ),
+                            voice_commands_panel,
+                        )),
+                )
                 .child(note(pal, privacy_note)),
         )
     };
@@ -2812,268 +3983,11 @@ fn surface() -> impl IntoElement {
     let make_models_view = move || {
         use settings::*;
         let (_, s) = ui.get();
-        let empty = s.pick(
-            "支持 OpenRouter、OpenAI、DeepSeek、Gemini 及自定义 OpenAI 兼容接口（或 Anthropic）。API Key 仅存钥匙串，保存或测试连接不会自动开启云端授权。",
-            "Connect OpenRouter, OpenAI, DeepSeek, Gemini, or any custom OpenAI-compatible (or Anthropic) endpoint. API keys stay in Keychain; saving or testing never enables cloud consent.",
-        );
-        let connections = panel(pal)
-            .child(when(
-                move || connections_sig.with(|c| c.connections.is_empty()),
-                move || {
-                    row(
-                        detail(
-                            pal,
-                            s.pick("尚未添加云端文字模型", "No cloud text models yet"),
-                            empty,
-                        ),
-                        view(),
-                    )
-                },
-            ))
-            .child(each(
-                move || connections_sig.get().connections,
-                |c| c.id.clone(),
-                move |conn, index| {
-                    view()
-                        .child(when(move || index.get() > 0, move || divider(pal)))
-                        .child(connection_row(
-                            pal,
-                            s,
-                            conn,
-                            connections_sig,
-                            keychain_present_sig,
-                        ))
-                },
-            ));
-        let text_models = view()
-            .gap_2()
-            .child(group_with_action(
-                pal,
-                s.pick("文本模型 · 云端 BYOK", "Text Models · Cloud BYOK"),
-                action(pal, Primary, s.add_connection_btn(), || {
-                    send(Message::OpenConnectionEditor(None))
-                }),
-                view()
-                    .gap_2()
-                    .child(connection_editor.render(s, pal))
-                    .child(connections),
-            ))
-            .child(when(
-                move || !test_status.get().render(s).is_empty(),
-                move || {
-                    note(pal, move || test_status.get().render(s).to_owned())
-                        .accessibility_live_region(|| nsh_core::LiveRegion::Polite)
-                        .text_color(move || {
-                            rgb(if test_failed.get() {
-                                pal.status_error
-                            } else {
-                                pal.text_secondary
-                            })
-                        })
-                },
-            ))
-            .child(note(
-                pal,
-                s.pick(
-                    "API Key 仅保存在本机钥匙串中，保存或测试连接不会自动开启云端授权；云端连接需在「智能整理」按功能开启授权后才会发送文字。",
-                    "API keys stay in macOS Keychain. Saving or testing never enables cloud consent; authorize cloud features individually in Smart Organization.",
-                ),
-            ));
-
         catalog.render(
             s,
             pal,
             value(pal, move || status.get().render(s).to_owned())
                 .accessibility_live_region(|| nsh_core::LiveRegion::Polite),
-            text_models,
-        )
-    };
-
-    let make_privacy_view = move || {
-        use settings::*;
-        let (_, s) = ui.get();
-        let access = panel(pal)
-            .child(row(
-                label(pal, s.pick("麦克风权限", "Microphone Access")),
-                actions()
-                    .child(
-                        value(pal, move || check.get().permissions.mic.label(s)).text_color(
-                            move || {
-                                rgb(if check.get().permissions.mic == MicAccess::Granted {
-                                    pal.text_secondary
-                                } else {
-                                    pal.status_recovery
-                                })
-                            },
-                        ),
-                    )
-                    .child(action(
-                        pal,
-                        Secondary,
-                        s.pick("打开系统设置", "Open Settings"),
-                        || mac::settings(mac::Pane::Microphone),
-                    )),
-            ))
-            .child(divider(pal))
-            .child(row(
-                label(pal, s.pick("辅助功能权限", "Accessibility Access")),
-                actions()
-                    .child(
-                        value(pal, move || match check.get().permissions.ax {
-                            Some(true) => s.pick("已开启", "Granted"),
-                            Some(false) => s.pick("未开启", "Not granted"),
-                            None => s.pick("未知", "Unknown"),
-                        })
-                        .text_color(move || {
-                            rgb(if check.get().permissions.ax == Some(true) {
-                                pal.text_secondary
-                            } else {
-                                pal.status_recovery
-                            })
-                        }),
-                    )
-                    .child(action(
-                        pal,
-                        Secondary,
-                        s.pick("打开辅助功能", "Open Accessibility"),
-                        || mac::settings(mac::Pane::Accessibility),
-                    )),
-            ))
-            .child(when(
-                move || !check.get().notice(s).is_empty(),
-                move || {
-                    note(pal, move || check.get().notice(s))
-                        .accessibility_live_region(|| nsh_core::LiveRegion::Polite)
-                        .text_color(move || {
-                            rgb(if check.get().permissions.granted() {
-                                pal.text_secondary
-                            } else {
-                                pal.status_recovery
-                            })
-                        })
-                        .pb_2()
-                },
-            ));
-        let recheck = action(
-            pal,
-            Secondary,
-            s.pick("重新检查权限", "Recheck Permissions"),
-            || send(Message::RecheckPermissions),
-        );
-
-        let policy = s.pick(
-            "语音采集与识别始终在本机完成，音频永不上传；个人词典留在本机；云端文字处理默认全部关闭，仅按功能并绑定当前目标地址与模型后才发送本次听写文字。",
-            "Audio capture and speech recognition stay on this Mac. Your personal dictionary stays local. Cloud text processing is off by default and strictly bound per feature to the active provider, endpoint, and model.",
-        );
-        let processing = panel(pal).child(row(
-            detail(pal, s.audio_stays_local(), policy),
-            local(pal, s),
-        ));
-
-        let overview_title = move || match connections_sig.get().active() {
-            Some(c) if c.requires_cloud_consent() => format!("{} · {}", c.name, c.model),
-            Some(c) => format!(
-                "{} · {} · {}",
-                c.name,
-                c.model,
-                s.pick("本机回环", "Local loopback")
-            ),
-            None => s
-                .pick("未启用云端连接", "No cloud connection active")
-                .to_owned(),
-        };
-        let overview_detail = move || {
-            let conns_snap = connections_sig.get();
-            let consent_snap = consent_sig.get();
-            match conns_snap.active() {
-                Some(c) if c.requires_cloud_consent() => {
-                    let mut granted = Vec::new();
-                    if consent_snap.is_authorized(ConsentFeature::Organize, c) {
-                        granted.push(s.smart_org_label());
-                    }
-                    if consent_snap.is_authorized(ConsentFeature::ProofreadEn, c) {
-                        granted.push(s.proofread_en_label());
-                    }
-                    if consent_snap.is_authorized(ConsentFeature::Translate, c) {
-                        granted.push(s.explicit_translate_label());
-                    }
-                    let summary = if granted.is_empty() {
-                        s.pick(
-                            "已授权功能：无（全部关闭）",
-                            "Authorized features: None (all off)",
-                        )
-                        .to_owned()
-                    } else {
-                        format!(
-                            "{}{}",
-                            s.pick("已授权功能：", "Authorized features: "),
-                            granted.join(s.pick("、", ", "))
-                        )
-                    };
-                    format!("{summary}\n{}", c.base_url)
-                }
-                Some(c) => format!(
-                    "{}\n{}",
-                    s.pick(
-                        "本地回环连接不会发送数据到外部网络。",
-                        "Local loopback stays on this Mac and never sends data to external servers.",
-                    ),
-                    c.base_url
-                ),
-                None => s
-                    .pick(
-                        "当前没有文字离开这台 Mac。可在「模型」中添加连接并在「智能整理」中按功能授权。",
-                        "No text leaves this Mac. Add a connection in Models and authorize features in Smart Organization.",
-                    )
-                    .to_owned(),
-            }
-        };
-        let cloud_overview = panel(pal)
-            .child(row(
-                detail(pal, overview_title, overview_detail),
-                action(
-                    pal,
-                    Secondary,
-                    s.pick("前往智能整理", "Open Smart Organization"),
-                    move || select_tab(NavTab::Writing),
-                ),
-            ))
-            .child(divider(pal))
-            .child(row(
-                detail(
-                    pal,
-                    s.pick("一键撤销云端授权", "One-click cloud revocation"),
-                    s.pick(
-                        "立即关闭所有功能的云端文字授权并清除目标绑定，不影响本机识别与本地词典。",
-                        "Immediately turns off all cloud text authorizations and clears destination binding without affecting local dictation or your dictionary.",
-                    ),
-                ),
-                action(
-                    pal,
-                    Danger,
-                    s.pick("撤销全部云端授权", "Revoke All Cloud Authorizations"),
-                    || send(Message::RevokeAllCloudConsent),
-                ),
-            ));
-
-        scroll().flex_1().child(
-            page(pal, s.privacy_tab(), view())
-                .child(group_with_action(
-                    pal,
-                    s.pick("系统权限", "System permissions"),
-                    recheck,
-                    access,
-                ))
-                .child(group(
-                    pal,
-                    s.pick("本地优先边界", "Local-first boundary"),
-                    processing,
-                ))
-                .child(group(
-                    pal,
-                    s.pick("云端文字授权总览", "Cloud text authorization overview"),
-                    cloud_overview,
-                )),
         )
     };
 
@@ -3110,9 +4024,16 @@ fn surface() -> impl IntoElement {
                 .child(tab_page(NavTab::Writing, dynamic(make_writing_view)))
                 .child(tab_page(NavTab::Dictionary, dynamic(make_dictionary_view)))
                 .child(tab_page(NavTab::Models, dynamic(make_models_view)))
-                .child(tab_page(NavTab::Privacy, dynamic(make_privacy_view)))
                 .child(settings::note(pal, concat!("v", env!("CARGO_PKG_VERSION"))).self_end()),
         )
+}
+
+fn feature_display_name(s: Strings, feature: ConsentFeature) -> &'static str {
+    match feature {
+        ConsentFeature::Organize => s.smart_org_label(),
+        ConsentFeature::ProofreadEn => s.proofread_en_label(),
+        ConsentFeature::Translate => s.explicit_translate_label(),
+    }
 }
 
 fn mic_devices(mics: &[MicInfo]) -> Vec<microphone::MicDevice> {
@@ -3244,16 +4165,16 @@ fn connection_row(
 fn connection_saved_notice(s: Strings, had_consent: bool, has_consent: bool) -> &'static str {
     match (had_consent, has_consent) {
         (true, true) => s.pick(
-            "连接已保存（云端授权状态未改变，请前往「智能整理」按功能管理）",
-            "Connection saved (cloud consent unchanged; manage features in Smart Organization)",
+            "连接已保存 · 授权未变",
+            "Connection saved · Access unchanged",
         ),
         (true, false) => s.pick(
-            "连接已保存（目标已变更，原有云端授权已重置，请前往「智能整理」重新开启）",
-            "Connection saved (destination changed; prior cloud consent revoked — re-enable in Smart Organization)",
+            "目标已更改，原有云端授权已撤销。请逐项重新开启。",
+            "Destination changed. Prior cloud access was revoked — turn on each feature again.",
         ),
         (false, _) => s.pick(
-            "连接已保存（云端授权默认关闭，请前往「智能整理」按功能开启）",
-            "Connection saved (cloud consent remains off until enabled in Smart Organization)",
+            "连接已保存 · 未授权发送听写文字",
+            "Connection saved · No transcript sharing allowed",
         ),
     }
 }
@@ -3268,14 +4189,14 @@ mod settings_tests {
         let zh = Strings::new(Locale::ZhHans);
         let preserved_en = connection_saved_notice(en, true, true);
         assert!(preserved_en.contains("unchanged"));
-        assert!(!preserved_en.contains("remains off"));
-        assert!(connection_saved_notice(zh, true, true).contains("状态未改变"));
+        assert!(!preserved_en.contains("No transcript"));
+        assert!(connection_saved_notice(zh, true, true).contains("授权未变"));
 
         assert!(connection_saved_notice(en, true, false).contains("revoked"));
-        assert!(connection_saved_notice(zh, true, false).contains("已重置"));
+        assert!(connection_saved_notice(zh, true, false).contains("已撤销"));
 
-        assert!(connection_saved_notice(en, false, false).contains("remains off"));
-        assert!(connection_saved_notice(zh, false, false).contains("默认关闭"));
+        assert!(connection_saved_notice(en, false, false).contains("No transcript"));
+        assert!(connection_saved_notice(zh, false, false).contains("未授权"));
     }
 
     #[test]

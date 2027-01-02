@@ -277,66 +277,100 @@ pub fn text_engine_summary(s: Strings, conn: Option<&ConnectionProfile>) -> Engi
     match conn {
         Some(c) if c.requires_cloud_consent() => EngineSummary {
             title: format!("{} · {}", c.name, c.model),
-            subtitle: format!("{} · {}", s.pick("云端 BYOK", "Cloud BYOK"), c.base_url),
-            action_label: s.pick("切换模型 →", "Switch Model →"),
+            subtitle: format!(
+                "{} · {}",
+                c.kind.display_name(s.is_zh()),
+                c.normalized_base_url()
+            ),
+            action_label: s.add_connection_btn(),
         },
         Some(c) => EngineSummary {
             title: format!("{} · {}", c.name, c.model),
-            subtitle: s
-                .pick("本机回环 · 不联网", "Local loopback · Offline")
-                .to_owned(),
-            action_label: s.pick("切换模型 →", "Switch Model →"),
+            subtitle: format!(
+                "{} · {}",
+                s.pick("本机回环", "Local Loopback"),
+                c.normalized_base_url()
+            ),
+            action_label: s.add_connection_btn(),
         },
         None => EngineSummary {
-            title: s.pick("仅本机规则", "Local rules only").to_owned(),
+            title: s.pick("未连接文字服务", "No Text Service Selected").to_owned(),
             subtitle: s
                 .pick(
-                    "未配置云端文字模型，智能整理使用 ChimeIn 本机规则",
-                    "No cloud text model configured; Smart Organization uses ChimeIn local rules",
+                    "本机规则可整理口语。英文纠错和按口令翻译需要连接。",
+                    "Local rules can clean up speech. Proofread English and Translate on Request need a connection.",
                 )
                 .to_owned(),
-            action_label: s.pick("添加文字模型 →", "Add Text Model →"),
+            action_label: s.add_connection_btn(),
         },
     }
 }
 
-pub fn cloud_feature_hint(
-    s: Strings,
-    feature: ConsentFeature,
-    feature_enabled: bool,
-    conn: &ConnectionProfile,
-    consent: &PrivacyConsent,
-) -> (String, bool) {
-    let authorized = consent.is_authorized(feature, conn);
-    if !feature_enabled {
-        let msg = if authorized {
-            s.pick("功能已关闭，暂不发送文字", "Feature off · Not sending text")
-        } else {
-            s.pick("默认关闭，开启后生效", "Off by default")
-        };
-        return (msg.to_owned(), false);
-    }
-    if authorized {
-        let msg = if s.is_zh() {
-            format!("将发送本次文字至 {}", conn.name)
-        } else {
-            format!("Will send current text to {}", conn.name)
-        };
-        return (msg, false);
-    }
-    match feature {
-        ConsentFeature::Organize => (
-            s.pick("当前仅用本机规则", "Using local rules only")
+pub fn trial_hint(s: Strings, mic: MicAccess, active_cloud_service: Option<&str>) -> String {
+    match mic {
+        MicAccess::Granted => match active_cloud_service {
+            Some(service) => {
+                if s.is_zh() {
+                    format!("结果只显示在这里，使用当前文字处理设置（可能发往 {service}）。")
+                } else {
+                    format!("Results appear here using your text processing settings (may send text to {service}).")
+                }
+            }
+            None => s
+                .pick(
+                    "结果只显示在这里，使用当前文字处理设置。",
+                    "Results appear here using your text processing settings.",
+                )
                 .to_owned(),
-            false,
-        ),
-        ConsentFeature::ProofreadEn | ConsentFeature::Translate => (
-            s.pick(
-                "尚未授权云端发送，开启后生效",
-                "Cloud sending not authorized yet — turn on to activate",
+        },
+        MicAccess::NotAsked => s
+            .pick(
+                "点「开始」并允许使用麦克风，再点一次「开始」。",
+                "Click Start, allow microphone access, then click Start again.",
             )
             .to_owned(),
-            true,
+        MicAccess::Denied => s
+            .pick(
+                "请在系统设置中允许麦克风。",
+                "Allow the microphone in System Settings.",
+            )
+            .to_owned(),
+        MicAccess::Restricted => s
+            .pick(
+                "麦克风受限，请联系管理员。",
+                "Microphone restricted. Contact your administrator.",
+            )
+            .to_owned(),
+        MicAccess::Unknown => s
+            .pick(
+                "请在下方「系统权限与跨应用」重新检查麦克风。",
+                "Recheck the microphone under Permissions & Other Apps below.",
+            )
+            .to_owned(),
+    }
+}
+
+pub fn cross_app_hint(s: Strings, ax: Option<bool>, bound: bool) -> &'static str {
+    match (ax, bound) {
+        (Some(true), true) => s.pick(
+            "在其他应用中使用快捷键听写；非安全输入框直接写入失败时自动复制（⌘V 粘贴）并保留 5 分钟草稿。",
+            "Use your shortcut in other apps. Non-secure failed writes auto-copy to your clipboard (⌘V to paste) and stay as a 5-minute draft.",
+        ),
+        (Some(true), false) => s.pick(
+            "设置快捷键后即可在其他应用听写；非安全输入框写入失败时会自动复制以便 ⌘V 粘贴。",
+            "Set a shortcut to dictate in other apps. Non-secure failed writes auto-copy so you can paste with ⌘V.",
+        ),
+        (Some(false), true) => s.pick(
+            "跨应用输入还需开启辅助功能。",
+            "Allow Accessibility access to dictate in other apps.",
+        ),
+        (Some(false), false) => s.pick(
+            "跨应用输入需设置快捷键并开启辅助功能。",
+            "To dictate in other apps, set a shortcut and allow Accessibility access.",
+        ),
+        (None, _) => s.pick(
+            "请点击上方「重新检查」以确认辅助功能状态。",
+            "Click Recheck above to confirm Accessibility status.",
         ),
     }
 }
@@ -354,56 +388,6 @@ pub fn guide_pending(prefs: &mut Preferences, paths: [Option<&std::path::Path>; 
         prefs.onboarding_in_progress = true;
     }
     prefs.onboarding_in_progress
-}
-
-pub fn trial_hint(s: Strings, mic: MicAccess) -> &'static str {
-    match mic {
-        MicAccess::Granted => s.pick(
-            "用麦克风说一句，结果只显示在这里。",
-            "Speak into the mic. The result appears only here.",
-        ),
-        MicAccess::NotAsked => s.pick(
-            "点「开始」并允许使用麦克风，再点一次「开始」。",
-            "Click Start, allow microphone access, then click Start again.",
-        ),
-        MicAccess::Denied => s.pick(
-            "请在系统设置中允许麦克风。",
-            "Allow the microphone in System Settings.",
-        ),
-        MicAccess::Restricted => s.pick(
-            "麦克风受限，请联系管理员。",
-            "Microphone restricted. Contact your administrator.",
-        ),
-        MicAccess::Unknown => s.pick(
-            "请在「权限与隐私」重新检查麦克风。",
-            "Recheck the microphone in Permissions & Privacy.",
-        ),
-    }
-}
-
-pub fn cross_app_hint(s: Strings, ax: Option<bool>, bound: bool) -> &'static str {
-    match (ax, bound) {
-        (Some(true), true) => s.pick(
-            "在其他应用的光标处使用快捷键。",
-            "Use your shortcut at the cursor in another app.",
-        ),
-        (Some(true), false) => s.pick(
-            "设置快捷键后即可在其他应用输入。",
-            "Set a shortcut to type in other apps.",
-        ),
-        (Some(false), true) => s.pick(
-            "跨应用输入还需开启辅助功能。",
-            "Allow Accessibility for other apps.",
-        ),
-        (Some(false), false) => s.pick(
-            "跨应用输入需设置快捷键并开启辅助功能。",
-            "Other apps need a shortcut and Accessibility access.",
-        ),
-        (None, _) => s.pick(
-            "请在「权限与隐私」重新检查辅助功能。",
-            "Recheck Accessibility in Permissions & Privacy.",
-        ),
-    }
 }
 
 /// Returns `true` when this dictation session may invoke an authorized LLM
@@ -713,62 +697,26 @@ mod tests {
     }
 
     #[test]
-    fn text_engine_and_inline_consent_hints_reflect_destination_and_grants() {
+    fn text_engine_summary_reflects_cloud_loopback_and_unconfigured_states() {
         let en = Strings::new(Locale::En);
         let zh = Strings::new(Locale::ZhHans);
         let mut conn = destination();
-        let mut consent = PrivacyConsent::default();
 
         let none_en = text_engine_summary(en, None);
-        assert_eq!(none_en.title, "Local rules only");
-        assert_eq!(none_en.action_label, "Add Text Model →");
+        assert_eq!(none_en.title, "No Text Service Selected");
+        assert_eq!(none_en.action_label, "Add Connection…");
 
         let cloud_zh = text_engine_summary(zh, Some(&conn));
         assert_eq!(cloud_zh.title, "Example · editor");
-        assert!(cloud_zh.subtitle.contains("云端 BYOK"));
+        assert!(cloud_zh.subtitle.contains("OpenAI"));
         assert!(cloud_zh.subtitle.contains("https://example.invalid/v1"));
-        assert_eq!(cloud_zh.action_label, "切换模型 →");
-
-        let (org_off, warn_org) =
-            cloud_feature_hint(zh, ConsentFeature::Organize, true, &conn, &consent);
-        assert_eq!(org_off, "当前仅用本机规则");
-        assert!(!warn_org);
-
-        let (proof_warn, warn_proof) =
-            cloud_feature_hint(zh, ConsentFeature::ProofreadEn, true, &conn, &consent);
-        assert!(proof_warn.contains("尚未授权云端发送"));
-        assert!(warn_proof);
-
-        let (proof_idle, warn_idle) =
-            cloud_feature_hint(en, ConsentFeature::ProofreadEn, false, &conn, &consent);
-        assert_eq!(proof_idle, "Off by default");
-        assert!(!warn_idle);
-
-        consent.set_feature_consent(ConsentFeature::Organize, true, &conn);
-        let (org_on, warn_on) =
-            cloud_feature_hint(zh, ConsentFeature::Organize, true, &conn, &consent);
-        assert_eq!(org_on, "将发送本次文字至 Example");
-        assert!(!warn_on);
-
-        let (org_disabled_zh, warn_dis_zh) =
-            cloud_feature_hint(zh, ConsentFeature::Organize, false, &conn, &consent);
-        assert_eq!(org_disabled_zh, "功能已关闭，暂不发送文字");
-        assert!(!warn_dis_zh);
-        let (org_disabled_en, warn_dis_en) =
-            cloud_feature_hint(en, ConsentFeature::Organize, false, &conn, &consent);
-        assert_eq!(org_disabled_en, "Feature off · Not sending text");
-        assert!(!org_disabled_en.contains("Will send"));
-        assert!(!warn_dis_en);
-
-        conn.model = "changed".into();
-        let (revoked, _) = cloud_feature_hint(en, ConsentFeature::Organize, true, &conn, &consent);
-        assert_eq!(revoked, "Using local rules only");
+        assert_eq!(cloud_zh.action_label, "添加连接…");
 
         conn.kind = ProviderKind::LocalOllama;
         conn.base_url = "http://127.0.0.1:11434/v1".into();
         let local_zh = text_engine_summary(zh, Some(&conn));
-        assert_eq!(local_zh.subtitle, "本机回环 · 不联网");
-        assert_eq!(local_zh.action_label, "切换模型 →");
+        assert!(local_zh.subtitle.contains("本机回环"));
+        assert!(local_zh.subtitle.contains("http://127.0.0.1:11434/v1"));
     }
 
     #[test]
@@ -817,19 +765,18 @@ mod tests {
         let en = Strings::new(Locale::En);
         let zh = Strings::new(Locale::ZhHans);
         assert_eq!(
-            trial_hint(zh, MicAccess::Granted),
-            "用麦克风说一句，结果只显示在这里。"
+            trial_hint(zh, MicAccess::Granted, None),
+            "结果只显示在这里，使用当前文字处理设置。"
         );
-        assert!(trial_hint(en, MicAccess::NotAsked).contains("Start"));
-        assert!(trial_hint(zh, MicAccess::Denied).contains("系统设置"));
-        assert!(trial_hint(en, MicAccess::Restricted).contains("administrator"));
-        assert!(trial_hint(en, MicAccess::Unknown).contains("Permissions & Privacy"));
-        assert_eq!(
-            cross_app_hint(zh, Some(true), false),
-            "设置快捷键后即可在其他应用输入。"
-        );
-        assert!(cross_app_hint(en, Some(false), false).contains("shortcut and Accessibility"));
-        assert!(cross_app_hint(en, Some(true), true).contains("cursor"));
+        assert!(trial_hint(zh, MicAccess::Granted, Some("OpenRouter")).contains("OpenRouter"));
+        assert!(trial_hint(en, MicAccess::Granted, Some("OpenRouter")).contains("OpenRouter"));
+        assert!(trial_hint(en, MicAccess::NotAsked, None).contains("Start"));
+        assert!(trial_hint(zh, MicAccess::Denied, None).contains("系统设置"));
+        assert!(trial_hint(en, MicAccess::Restricted, None).contains("administrator"));
+        assert!(trial_hint(en, MicAccess::Unknown, None).contains("Permissions & Other Apps"));
+        assert!(cross_app_hint(zh, Some(true), false).contains("⌘V"));
+        assert!(cross_app_hint(en, Some(false), false).contains("shortcut and allow Accessibility"));
+        assert!(cross_app_hint(en, Some(true), true).contains("⌘V"));
     }
 
     #[test]

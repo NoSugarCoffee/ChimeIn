@@ -1,4 +1,4 @@
-//! Shared layout and controls for the five settings destinations.
+//! Shared layout and controls for the four settings destinations.
 use crate::{NavTab, Palette, Strings};
 use nsh_base::{button, select, switch, ButtonElement, SelectElement, SelectEntry, SelectValue};
 use nsh_core::prelude::*;
@@ -210,7 +210,7 @@ pub fn toggle(
     title: &'static str,
     checked: impl Fn() -> bool + 'static,
     disabled: impl Fn() -> bool + 'static,
-    press: impl Fn() + 'static,
+    on_change: impl Fn(bool) + 'static,
 ) -> impl IntoElement {
     let track = format!(
         "w-9 h-5 p-px rounded-full border bg-[#{:06x}] border-[#{:06x}] \
@@ -233,7 +233,7 @@ pub fn toggle(
         .checked(checked)
         .disabled(disabled)
         .accessibility_label(title)
-        .on_change(move |_: &bool| press())
+        .on_change(move |next: &bool| on_change(*next))
         .p(px(2.))
         .rounded_full()
         .border_1()
@@ -387,8 +387,7 @@ pub fn rail(
                 .child(destination(NavTab::Dictation, s.dictation_tab()))
                 .child(destination(NavTab::Writing, s.writing_tab()))
                 .child(destination(NavTab::Dictionary, s.dictionary_tab()))
-                .child(destination(NavTab::Models, s.models_tab()))
-                .child(destination(NavTab::Privacy, s.privacy_tab())),
+                .child(destination(NavTab::Models, s.models_tab())),
         )
 }
 
