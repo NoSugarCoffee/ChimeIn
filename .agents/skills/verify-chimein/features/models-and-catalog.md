@@ -12,7 +12,7 @@ Models unifies local speech models and cloud text-model connections on one page:
 ## How to get to it (user POV)
 
 - Choose `Models` in the left navigation rail. In `Voice Input`, use `Download Speech Model` before the first installation or `Compare and Download Models…` at the end of `Speech model`. In `Smart Organization`, click `Add Text Model →`, `Switch Model →`, or inline `Configure`. These open Models without starting a transfer.
-- Choose `Use Model` on a non-active model row under `Speech Models · On this Mac` to switch engines, `Download` under `Speech Models · Available to download` to acquire a model, or `Redownload` to refresh an installed copy. Only managed copies offer `Remove`.
+- Choose `Use Model` on a non-active model row under `Speech Models · On this Mac` to switch engines, `Download` under `Speech Models · Available to download` to acquire a model, or `Redownload` to refresh an installed copy. Only managed copies offer `Uninstall` (AX name `Uninstall <model>`), which opens an inline confirmation card showing freed disk space before `Confirm Uninstall` or `Cancel`.
 - Under `Text Models · Cloud BYOK`, click `Add Connection` or open `Manage…` on a saved row.
 - Run `ChimeIn --check-catalog` in a terminal to verify exact SHA-256 digests across all five curated models.
 
@@ -34,5 +34,6 @@ Preconditions:
 ## Gotchas
 
 - Reserve `Download` for the acquisition fixtures, as curated GGUF weights range from 253 MB (`SenseVoice Small`) to 2.19 GB (`Qwen3-ASR 1.7B`).
-- `Remove` only deletes copies under `$CHIMEIN_DATA_DIR/models`; it never deletes shared weights inside `~/.cache/huggingface/hub/`.
+- `Uninstall` only deletes canonicalized files and partial/temp artifacts strictly inside `$CHIMEIN_DATA_DIR/models/<id>/`; it rejects symlinks or path traversal and never deletes shared weights inside `~/.cache/huggingface/hub/`.
+- Uninstalling an active managed model unloads the transcribe worker before removing files, then switches to the preferred remaining installed model or cleanly transitions to an unselected/not-installed state.
 - A worker load log alone cannot prove selection. Verify `Active` and `preferences.json` together. On a failed load or preference save, confirm the former model and preview setting survive, then retry.

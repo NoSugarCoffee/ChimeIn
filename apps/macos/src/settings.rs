@@ -153,6 +153,7 @@ pub enum Kind {
     Secondary,
     Link,
     Danger,
+    DangerAction,
     Key,
 }
 pub use Kind::*;
@@ -168,6 +169,7 @@ pub fn action(
         Secondary | Key => (p.surface_card_elevated, p.border_card, p.text_primary),
         Link => (p.surface_card, p.surface_card, p.accent_primary),
         Danger => (p.surface_card, p.surface_card, p.status_error),
+        DangerAction => (p.surface_card, p.status_error, p.status_error),
     };
     let plain = matches!(kind, Link | Danger);
     button()
@@ -186,6 +188,8 @@ pub fn action(
         .focus_visible(|st| {
             st.border_color(rgb(if kind == Primary {
                 p.text_primary
+            } else if kind == DangerAction {
+                p.status_error
             } else {
                 p.accent_primary
             }))
@@ -194,7 +198,9 @@ pub fn action(
             text(caption)
                 .text_size(CONTROL)
                 .text_color(rgb(ink))
-                .when(kind == Primary, |t| t.font_weight(FontWeight::SEMIBOLD))
+                .when(matches!(kind, Primary | DangerAction), |t| {
+                    t.font_weight(FontWeight::SEMIBOLD)
+                })
                 .when(kind == Key, |t| t.font_family("Menlo")),
         )
 }
