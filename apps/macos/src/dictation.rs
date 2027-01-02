@@ -406,6 +406,29 @@ pub fn cross_app_hint(s: Strings, ax: Option<bool>, bound: bool) -> &'static str
     }
 }
 
+/// Returns `true` when this dictation session may invoke an authorized LLM
+/// text-processing request (8 s HTTP timeout), so the session write permit
+/// should use `LLM_WRITE_PERMIT_LIMIT` instead of the 5 s local-only limit.
+pub fn may_invoke_llm(
+    sample: bool,
+    writing: &WritingConfig,
+    connection: Option<&ConnectionProfile>,
+    consent: &PrivacyConsent,
+) -> bool {
+    if sample {
+        return false;
+    }
+    let Some(conn) = connection else {
+        return false;
+    };
+    let authorized = |feature: ConsentFeature| {
+        !conn.requires_cloud_consent() || consent.is_authorized(feature, conn)
+    };
+    (writing.explicit_translation && authorized(ConsentFeature::Translate))
+        || (writing.smart_organization && authorized(ConsentFeature::Organize))
+        || (writing.english_proofread && authorized(ConsentFeature::ProofreadEn))
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn process(
     sample: bool,
@@ -807,6 +830,23 @@ mod tests {
         );
         assert!(cross_app_hint(en, Some(false), false).contains("shortcut and Accessibility"));
         assert!(cross_app_hint(en, Some(true), true).contains("cursor"));
+    }
+
+    #[test]
+    fn may_invoke_llm_matches_active_authorized_writing_features() {
+        let conn = destination();
+        let mut writing = WritingConfig::default();
+        let mut consent = PrivacyConsent::default();
+        assert!(!may_invoke_llm(false, &writing, Some(&conn), &consent));
+        writing.smart_organization = true;
+        // Unauthorized cloud connection falls back to local rules -> 5 s local permit.
+        assert!(!may_invoke_llm(false, &writing, Some(&conn), &consent));
+        consent.set_feature_consent(ConsentFeature::Organize, true, &conn);
+        assert!(may_invoke_llm(false, &writing, Some(&conn), &consent));
+        // Samples never invoke an LLM.
+        assert!(!may_invoke_llm(true, &writing, Some(&conn), &consent));
+        // No connection -> local rules only.
+        assert!(!may_invoke_llm(false, &writing, None, &consent));
     }
 
     #[test]

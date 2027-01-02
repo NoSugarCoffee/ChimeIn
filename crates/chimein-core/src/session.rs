@@ -7,6 +7,9 @@
 use std::time::{Duration, Instant};
 
 pub const WRITE_PERMIT_LIMIT: Duration = Duration::from_secs(5);
+/// Extended write permit window when an authorized LLM post-processing call
+/// (8 s HTTP timeout) is active for the session.
+pub const LLM_WRITE_PERMIT_LIMIT: Duration = Duration::from_secs(12);
 pub const INITIAL_SILENCE_LIMIT: Duration = Duration::from_secs(5);
 pub const DURATION_WARNING_AT: Duration = Duration::from_secs(50);
 pub const MAX_RECORDING_DURATION: Duration = Duration::from_secs(60);
@@ -32,6 +35,7 @@ pub struct SessionEngine {
     id: u64,
     stage: Stage,
     stopped_at: Option<Instant>,
+    write_permit_limit: Duration,
 }
 
 impl Default for SessionEngine {
@@ -40,6 +44,7 @@ impl Default for SessionEngine {
             id: 0,
             stage: Stage::Idle,
             stopped_at: None,
+            write_permit_limit: WRITE_PERMIT_LIMIT,
         }
     }
 }
@@ -61,18 +66,34 @@ impl SessionEngine {
         matches!(self.stage, Stage::AwaitingReceipt { .. })
     }
 
+    pub fn awaiting_text(&self) -> Option<&str> {
+        match &self.stage {
+            Stage::AwaitingReceipt { text, .. } => Some(text.as_str()),
+            _ => None,
+        }
+    }
+
     pub fn accepts_audio(&self, id: u64) -> bool {
         self.id == id && self.active() && !self.awaiting_receipt()
     }
 
     pub fn begin(&mut self) -> Option<u64> {
+        self.begin_with_limit(WRITE_PERMIT_LIMIT)
+    }
+
+    pub fn begin_with_limit(&mut self, limit: Duration) -> Option<u64> {
         if self.active() {
             return None;
         }
         self.id += 1;
         self.stage = Stage::Recording;
         self.stopped_at = None;
+        self.write_permit_limit = limit;
         Some(self.id)
+    }
+
+    pub fn write_permit_limit(&self) -> Duration {
+        self.write_permit_limit
     }
 
     pub fn stop(&mut self, reason: StopReason, now: Instant) -> bool {
@@ -108,8 +129,9 @@ impl SessionEngine {
     }
 
     pub fn remaining(&self, now: Instant) -> Duration {
-        self.stopped_at.map_or(WRITE_PERMIT_LIMIT, |t| {
-            WRITE_PERMIT_LIMIT.saturating_sub(now.saturating_duration_since(t))
+        self.stopped_at.map_or(self.write_permit_limit, |t| {
+            self.write_permit_limit
+                .saturating_sub(now.saturating_duration_since(t))
         })
     }
 
@@ -248,5 +270,30 @@ mod tests {
         assert!(s.finishing(t0));
         assert_eq!(s.submit("long speech".into()), Some(("long speech", true)));
         assert_eq!(s.ack(id), Some(("long speech".into(), true)));
+    }
+
+    #[test]
+    fn llm_write_permit_limit_covers_eight_second_completion_without_expiring() {
+        let t0 = Instant::now();
+        let mut s = SessionEngine::default();
+        let id = s.begin_with_limit(LLM_WRITE_PERMIT_LIMIT).unwrap();
+        assert_eq!(s.write_permit_limit(), LLM_WRITE_PERMIT_LIMIT);
+        assert!(s.stop(StopReason::UserRelease, t0));
+        let t_8s = t0 + Duration::from_secs(8);
+        assert!(s.finishing(t_8s));
+        assert_eq!(s.remaining(t_8s), Duration::from_secs(4));
+        assert_eq!(
+            s.submit("整理后的文本".into()),
+            Some(("整理后的文本", false))
+        );
+        assert_eq!(s.ack(id), Some(("整理后的文本".into(), false)));
+
+        // Local-only session still uses the 5-second default limit.
+        let local = s.begin().unwrap();
+        assert_eq!(s.write_permit_limit(), WRITE_PERMIT_LIMIT);
+        assert!(s.stop(StopReason::UserRelease, t0));
+        assert!(s.remaining(t0 + WRITE_PERMIT_LIMIT).is_zero());
+        assert!(s.cancel());
+        assert_ne!(local, id);
     }
 }
