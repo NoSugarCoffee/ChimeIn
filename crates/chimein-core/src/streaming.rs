@@ -352,9 +352,14 @@ fn needs_ascii_space(left: &str, right: &str) -> bool {
     if last.is_whitespace() || first.is_whitespace() {
         return false;
     }
-    // Locked windows keep trailing marks, so a following ASCII word still needs a gap.
-    (last.is_ascii_alphanumeric() || is_preview_boundary_punct(last))
+    // Locked windows keep trailing marks. ASCII sentence punctuation still needs a
+    // gap before the next English word; CJK marks already separate the clauses.
+    (last.is_ascii_alphanumeric() || is_ascii_preview_boundary_punct(last))
         && first.is_ascii_alphanumeric()
+}
+
+fn is_ascii_preview_boundary_punct(ch: char) -> bool {
+    matches!(ch, '.' | ',' | '!' | '?' | ';' | ':')
 }
 
 fn append_segment(target: &mut String, segment: &str) {
@@ -635,6 +640,21 @@ mod tests {
         assert_eq!(marks.locked_prefix(), "Wait, Lisa!");
         marks.lock_segment("Really?");
         assert_eq!(marks.locked_prefix(), "Wait, Lisa! Really?");
+
+        // CJK punctuation already ends the clause, so a following ASCII word
+        // must not gain an ASCII space at the window boundary.
+        let mut mixed = IncrementalPreviewStabilizer::new();
+        mixed.lock_segment("你好。");
+        let mixed_next = mixed.push_partial("world").unwrap();
+        assert_eq!(mixed_next.full_text(), "你好。world");
+        assert_eq!(mixed.locked_prefix(), "你好。");
+        mixed.lock_segment("world");
+        assert_eq!(mixed.locked_prefix(), "你好。world");
+
+        let mut chinese = IncrementalPreviewStabilizer::new();
+        chinese.lock_segment("你好。");
+        let chinese_next = chinese.push_partial("世界").unwrap();
+        assert_eq!(chinese_next.full_text(), "你好。世界");
 
         // Empty or punctuation-only partials are ignored.
         assert_eq!(s.push_partial("   "), None);

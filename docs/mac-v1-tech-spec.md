@@ -24,7 +24,7 @@ ChimeIn/
 │           ├── registry.rs              # ModelRegistry (pinned catalog, SHA-256, HF cache reuse, atomic .part)
 │           ├── recognizer.rs            # SpeechRecognizer seam trait + AsrCapabilities + FakeRecognizer
 │           ├── processor.rs             # TextProcessor seam trait + PassthroughProcessor + Non-Agent checks
-│           ├── settings.rs              # Versioned Preferences v1 + ShortcutBinding validator
+│           ├── settings.rs              # Versioned Preferences v2 + ShortcutBinding validator
 │           └── i18n.rs                  # Bilingual zh-Hans & en string table (follows macOS locale)
 └── apps/
     └── macos/                           # Native macOS app (Rust + NSH + AppKit via objc2 + transcribe-cpp Metal)
@@ -131,7 +131,7 @@ Every subsystem owns a single concurrency domain; cross-thread state mutation is
   "onboarding_completed": false
 }
 ```
-- **Supported `ShortcutKind` values (`preferences.json` v1, backward-compatible):**
+- **Supported `ShortcutKind` values:** Shortcut JSON keeps the original `kind`, `key_code`, `modifier_mask`, `side`, and `label` shape. That binding format is independent of preferences schema v2 and stays backward-compatible with files written as schema 1.
   - `solo_modifier`: side-specific modifier (`Left`/`Right` Shift, Control, Option, Command) or `Fn`.
   - `modifier_combo`: multi-modifier combination (`key_code: 0`, `modifier_mask` with `≥ 2` bits across `Shift=1`, `Control=2`, `Option=4`, `Command=8`, `Fn=16`; formatted canonically with `Fn`, `⌃`, `⌥`, `⇧`, `⌘`, e.g. `⌃+⌥`, `⌥+⌘`, `⌃+⇧`, `Fn+⌥`).
   - `function_key`: unmodified OS-exposed function key (`F1`–`F20`).
