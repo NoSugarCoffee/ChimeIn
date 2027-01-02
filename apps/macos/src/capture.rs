@@ -77,16 +77,6 @@ pub fn resources_dir() -> PathBuf {
     }
 }
 
-pub fn menu_icon_path() -> PathBuf {
-    let res = resources_dir();
-    let bundled = res.join("menu-template@2x.png");
-    if bundled.is_file() {
-        bundled
-    } else {
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("out/menu-template@2x.png")
-    }
-}
-
 pub fn load_model(model_id: &str) -> Result<LoadedEngine> {
     let registry = ModelRegistry::default_macos()?;
     let default_language = registry

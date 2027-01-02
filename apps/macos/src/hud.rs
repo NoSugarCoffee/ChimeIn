@@ -974,13 +974,13 @@ mod tests {
         for (locale, copy, check, timeout) in [
             (
                 Locale::En,
-                "Copy draft from menu bar (5 min)",
+                "Copy draft in Settings (5 min)",
                 "Check original field before pasting",
                 "Timed out",
             ),
             (
                 Locale::ZhHans,
-                "5 分钟内从菜单栏复制草稿",
+                "5 分钟内可在设置中复制草稿",
                 "粘贴前请先核对原输入框",
                 "处理超时",
             ),

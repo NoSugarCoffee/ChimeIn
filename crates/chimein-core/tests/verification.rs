@@ -3,7 +3,7 @@ use chimein_core::{
         ConnectionProfile, ConnectionsStore, ConsentFeature, PrivacyConsent, ProviderKind,
     },
     dictionary::PersonalDictionary,
-    recovery::{DraftReason, RecoverySlotKind::*, RecoveryStore},
+    recovery::{DraftReason, RecoveryStore},
 };
 use std::{
     fs,
@@ -80,28 +80,21 @@ fn each_grant_is_independent_and_all_destination_changes_revoke() {
 }
 
 #[test]
-fn slot_actions_respect_generation_and_exact_deadlines() {
+fn failed_draft_actions_respect_generation_and_exact_deadline() {
     let at = Instant::now();
     let mut store = RecoveryStore::default();
     let old = store.record_failed(1, "A".into(), DraftReason::NotInserted, at);
-    let recent = store.record_succeeded(2, "B".into(), at);
     let new = store.record_failed(3, "C".into(), DraftReason::Uncertain, at);
-    assert!(!store.dismiss(FailedDraft, old));
-    assert_eq!(store.text_for_copy(FailedDraft, old, at), None);
-    assert_eq!(store.text_for_copy(RecentSuccess, new, at), None);
-    for (slot, generation, expected, seconds) in [
-        (RecentSuccess, recent, "B", 60),
-        (FailedDraft, new, "C", 300),
-    ] {
-        let end = at + Duration::from_secs(seconds);
-        assert_eq!(
-            store.text_for_copy(slot, generation, end - Duration::from_millis(1)),
-            Some(expected)
-        );
-        assert_eq!(store.text_for_copy(slot, generation, end), None);
-        assert!(store.dismiss(slot, generation));
-        assert!(!store.dismiss(slot, generation));
-    }
+    assert!(!store.dismiss(old));
+    assert_eq!(store.text_for_copy(old, at), None);
+    let end = at + Duration::from_secs(300);
+    assert_eq!(
+        store.text_for_copy(new, end - Duration::from_millis(1)),
+        Some("C")
+    );
+    assert_eq!(store.text_for_copy(new, end), None);
+    assert!(store.dismiss(new));
+    assert!(!store.dismiss(new));
 }
 
 #[test]

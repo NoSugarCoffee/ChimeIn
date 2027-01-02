@@ -10,7 +10,7 @@ use objc2_application_services::{
 };
 use objc2_core_foundation::{
     kCFRunLoopCommonModes, CFArray, CFBoolean, CFNumber, CFRange, CFRetained, CFRunLoop, CFString,
-    CFType, CFURL,
+    CFType,
 };
 use objc2_core_graphics::CGPreflightPostEventAccess;
 use std::{
@@ -27,7 +27,6 @@ unsafe extern "C" {
     fn TISGetInputSourceProperty(source: &CFType, key: &CFString) -> *const CFType;
     static kTISNotifySelectedKeyboardInputSourceChanged: &'static CFString;
     static kTISPropertyInputSourceID: &'static CFString;
-    fn TISRegisterInputSource(url: &CFURL) -> i32;
 }
 /// Run-loop mode that contains only AXObserver sources. Nested default-mode
 /// pumping would re-enter cancellation, preview, and completion while
@@ -40,9 +39,6 @@ fn ax_observer_drain_mode() -> CFRetained<CFString> {
 
 pub fn input_notification() -> String {
     unsafe { kTISNotifySelectedKeyboardInputSourceChanged }.to_string()
-}
-pub fn register(url: &CFURL) -> i32 {
-    unsafe { TISRegisterInputSource(url) }
 }
 fn source() -> Option<String> {
     // TIS owns the borrowed property for the lifetime of the copied source.

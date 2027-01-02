@@ -16,6 +16,7 @@ macro_rules! timing {
     };
 }
 
+// Upstream Handy modules synced verbatim; re-exports include Handy-only items.
 #[allow(dead_code, unused_imports)]
 mod audio_toolkit;
 mod capture;
@@ -28,7 +29,6 @@ mod engine_supervisor;
 mod hud;
 mod llm;
 mod mac;
-#[allow(dead_code)]
 mod memory;
 mod microphone;
 mod models;
@@ -44,7 +44,7 @@ use chimein_core::{
     dictionary::PersonalDictionary,
     edit_learning::EditLearningStore,
     i18n::{Locale, Strings},
-    recovery::{DraftReason, RecoverySlotKind, RecoveryStore},
+    recovery::{DraftReason, RecoveryStore},
     registry::{
         format_disk_bytes, ModelRegistry, ModelStatus, UninstallResult, NEMOTRON_MODEL_ID,
         QWEN_MODEL_ID, V1_CATALOG,
@@ -109,17 +109,85 @@ struct MicInfo {
     is_default: bool,
 }
 
-#[derive(Default)]
-struct MenuState {
-    strings: Strings,
-    choice: Option<Locale>,
-    status_line: String,
-    recording: bool,
-    failed_gen: Option<u64>,
-    failed_preview: Option<String>,
-    failed_uncertain: Option<bool>,
-    success_gen: Option<u64>,
-    success_preview: Option<String>,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CliProbe {
+    Version,
+    CheckCatalog,
+    Cycles,
+    Probe,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum InitialWindow {
+    Hidden,
+    Settings { activate: bool },
+    Permissions,
+}
+
+impl InitialWindow {
+    fn is_background(self) -> bool {
+        matches!(self, Self::Settings { activate: false })
+    }
+
+    fn duplicate_instance_notification(self) -> Option<&'static str> {
+        match self {
+            Self::Hidden => None,
+            Self::Settings { .. } => Some(chimein_macos::wire::SHOW_SETTINGS),
+            Self::Permissions => Some(chimein_macos::wire::SHOW_PERMISSIONS),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum LaunchMode {
+    Worker,
+    CliProbe(CliProbe),
+    Host { initial_window: InitialWindow },
+}
+
+impl LaunchMode {
+    fn parse<S: AsRef<str>>(args: &[S]) -> Self {
+        let first = args.get(1).map(AsRef::as_ref);
+        if first == Some(engine_supervisor::WORKER_FLAG) {
+            return Self::Worker;
+        }
+        if first == Some("--version") {
+            return Self::CliProbe(CliProbe::Version);
+        }
+        let rest = args.get(1..).unwrap_or(&[]);
+        let has = |flag: &str| rest.iter().any(|arg| arg.as_ref() == flag);
+        if has("--check-catalog") {
+            return Self::CliProbe(CliProbe::CheckCatalog);
+        }
+        if has("--cycles") {
+            return Self::CliProbe(CliProbe::Cycles);
+        }
+        if has("--probe") {
+            return Self::CliProbe(CliProbe::Probe);
+        }
+        let initial_window = if has("--show-permissions") {
+            InitialWindow::Permissions
+        } else if has("--show-settings") {
+            InitialWindow::Settings { activate: true }
+        } else if has("--ime-service") {
+            InitialWindow::Hidden
+        } else if has("--background") {
+            InitialWindow::Settings { activate: false }
+        } else {
+            InitialWindow::Settings { activate: true }
+        };
+        Self::Host { initial_window }
+    }
+}
+
+static INITIAL_WINDOW: OnceLock<InitialWindow> = OnceLock::new();
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct LocalTrialResult {
+    id: u64,
+    is_sample: bool,
+    text: String,
+    original: Option<String>,
 }
 
 enum PreviewRoute {
@@ -211,7 +279,7 @@ enum Message {
     HoldPress(u64),
     HandsFreeToggle(u64),
     Timeout(u64),
-    ExpireSlot(RecoverySlotKind, u64),
+    ExpireFailedDraft(u64),
     Loaded(u64, String, bool, Result<LoadedEngine, String>),
     Audio(u64, Event),
     TextProcessed {
@@ -232,10 +300,14 @@ enum Message {
     RefreshPermissionsQuiet,
     ShowPermissions,
     Shortcut(shortcut_ui::Action),
-    CopySlot(RecoverySlotKind, u64),
-    CopyOriginalRaw(u64),
-    DismissSlot(RecoverySlotKind, u64),
-    CopyResult(RecoverySlotKind, u64, bool),
+    CopyFailedDraft(u64),
+    CopyFailedOriginal(u64),
+    DismissFailedDraft(u64),
+    FailedCopyResult(u64, bool),
+    CopyLocalResult(u64),
+    CopyLocalOriginal(u64),
+    DismissLocalResult(u64),
+    LocalCopyResult(bool),
     Delivery(u64, Receipt),
     StartDownload(String),
     CancelDownload,
@@ -298,48 +370,12 @@ fn detect_locale() -> Locale {
     Locale::from_tag(&mac::language())
 }
 
-fn truncate_preview(s: &str, max_chars: usize) -> String {
-    let clean = s.replace(['\n', '\r'], " ");
-    let mut out = String::new();
-    for (i, ch) in clean.chars().enumerate() {
-        if i >= max_chars {
-            out.push('…');
-            break;
-        }
-        out.push(ch);
-    }
-    out
-}
-
-fn push_menu_state(
-    strings: Strings,
-    choice: Option<Locale>,
-    status_line: &str,
-    recording: bool,
-    recovery: &RecoveryStore,
-) {
-    let snap = recovery.snapshot(Instant::now());
-    let payload = MenuState {
-        strings,
-        choice,
-        status_line: status_line.to_owned(),
-        recording,
-        failed_gen: snap.latest_failed.as_ref().map(|e| e.generation),
-        failed_preview: snap
-            .latest_failed
-            .as_ref()
-            .map(|e| truncate_preview(&e.text, 22)),
-        failed_uncertain: snap
-            .latest_failed
-            .as_ref()
-            .map(|e| e.reason == Some(DraftReason::Uncertain)),
-        success_gen: snap.latest_succeeded.as_ref().map(|e| e.generation),
-        success_preview: snap
-            .latest_succeeded
-            .as_ref()
-            .map(|e| truncate_preview(&e.text, 22)),
-    };
-    mac::menu::update(payload);
+fn resolve_startup_strings() -> Strings {
+    let saved = Preferences::default_path()
+        .ok()
+        .and_then(|p| Preferences::load(&p).ok())
+        .and_then(|p| p.ui_language);
+    Strings::new(saved.unwrap_or_else(detect_locale))
 }
 
 fn schedule(after: Duration, msg: Message) {
@@ -407,70 +443,79 @@ fn spawn_model_download(model_id: String, cancel_flag: Arc<AtomicBool>) {
 }
 
 fn main() {
-    if engine_supervisor::is_worker_invocation() {
-        std::process::exit(engine_supervisor::run_worker());
-    }
-    if std::env::args().nth(1).as_deref() == Some("--version") {
-        println!("ChimeIn {}", env!("CARGO_PKG_VERSION"));
-        return;
-    }
-    if std::env::args().any(|s| s == "--check-catalog") {
-        capture::check_catalog().unwrap();
-        return;
-    }
-    if std::env::args().any(|s| s == "--cycles") {
-        capture::cycles().unwrap();
-        return;
-    }
-    if std::env::args().any(|s| s == "--probe") {
-        capture::probe().unwrap();
-        return;
-    }
+    let args: Vec<String> = std::env::args().collect();
+    match LaunchMode::parse(&args) {
+        LaunchMode::Worker => std::process::exit(engine_supervisor::run_worker()),
+        LaunchMode::CliProbe(CliProbe::Version) => {
+            println!("ChimeIn {}", env!("CARGO_PKG_VERSION"));
+        }
+        LaunchMode::CliProbe(CliProbe::CheckCatalog) => {
+            capture::check_catalog().unwrap();
+        }
+        LaunchMode::CliProbe(CliProbe::Cycles) => {
+            capture::cycles().unwrap();
+        }
+        LaunchMode::CliProbe(CliProbe::Probe) => {
+            capture::probe().unwrap();
+        }
+        LaunchMode::Host { initial_window } => {
+            let _instance_lock = match chimein_macos::wire::InstanceLock::default_path()
+                .and_then(|path| Ok(chimein_macos::wire::InstanceLock::try_acquire(&path)?))
+            {
+                Ok(Some(lock)) => Some(lock),
+                Ok(None) => {
+                    if let Some(notification) = initial_window.duplicate_instance_notification() {
+                        chimein_macos::wire::post_notification(notification);
+                    }
+                    std::process::exit(0);
+                }
+                Err(err) => {
+                    eprintln!("chimein: single-instance lock warning: {err}");
+                    None
+                }
+            };
 
-    use nsh_platform_macos::{run_app, ActivationPolicy, AppOptions, AppSource, Root};
-    let show_settings = std::env::args().any(|s| s == "--show-settings");
-    let show_permissions = std::env::args().any(|s| s == "--show-permissions");
-    let ime_service =
-        std::env::args().any(|s| s == "--ime-service") && !show_settings && !show_permissions;
-    let background =
-        std::env::args().any(|s| s == "--background") && !show_settings && !show_permissions;
-    let activation_policy = if ime_service || show_settings || show_permissions {
-        ActivationPolicy::Accessory
-    } else {
-        ActivationPolicy::Regular
-    };
-    let _ = run_app(
-        AppSource::Rust(
-            Root::of::<App>()
-                .capabilities_json(r#"{"application":true,"windows":{"overlay":true}}"#),
-        ),
-        AppOptions {
-            title: "ChimeIn".into(),
-            size: (700, 620),
-            keep_alive_on_close: true,
-            background,
-            activation_policy,
-            ..Default::default()
-        },
-    );
+            let _ = INITIAL_WINDOW.set(initial_window);
+            let startup_strings = resolve_startup_strings();
+
+            use nsh_platform_macos::{run_app, ActivationPolicy, AppOptions, AppSource, Root};
+            let _ = run_app(
+                AppSource::Rust(
+                    Root::of::<App>()
+                        .capabilities_json(r#"{"application":true,"windows":{"overlay":true}}"#),
+                ),
+                AppOptions {
+                    title: startup_strings.app_display_name().into(),
+                    size: (700, 620),
+                    keep_alive_on_close: true,
+                    background: initial_window.is_background(),
+                    activation_policy: ActivationPolicy::Accessory,
+                    ..Default::default()
+                },
+            );
+            chimein_macos::wire::clear_host_ready();
+        }
+    }
 }
 
 #[component]
 pub fn App() -> impl IntoElement {
+    let initial_window = *INITIAL_WINDOW
+        .get()
+        .unwrap_or(&InitialWindow::Settings { activate: true });
     let mut attrs = WindowAttributes::default();
     attrs.close_on_press = Some(false);
     attrs.min_size = Some(Some(size(px(480.), px(420.))));
-    let show_settings = std::env::args().any(|s| s == "--show-settings");
-    let show_permissions = std::env::args().any(|s| s == "--show-permissions");
-    if std::env::args().any(|s| s == "--ime-service") && !show_settings && !show_permissions {
+    if initial_window == InitialWindow::Hidden {
         attrs.activate = Some(false);
     }
+    let window_title = signal(resolve_startup_strings().app_display_name().to_owned());
     app_window()
         .id("main")
-        .title("ChimeIn")
+        .title(move || window_title.get())
         .default_size(size(px(700.0), px(620.0)))
         .attributes(attrs)
-        .content(surface)
+        .content(move || surface(window_title))
 }
 
 fn compute_keychain_set(conns: &ConnectionsStore) -> HashSet<String> {
@@ -534,12 +579,14 @@ fn resolved_dark() -> bool {
     }
 }
 
-fn surface() -> impl IntoElement {
+fn surface(window_title: Signal<String>) -> impl IntoElement {
     let settings = current_window();
     let window = settings.clone();
-    let show_settings = std::env::args().any(|s| s == "--show-settings");
-    let show_permissions = std::env::args().any(|s| s == "--show-permissions");
-    if std::env::args().any(|s| s == "--ime-service") && !show_settings && !show_permissions {
+    let initial_window = *INITIAL_WINDOW
+        .get()
+        .unwrap_or(&InitialWindow::Settings { activate: true });
+    let show_permissions = initial_window == InitialWindow::Permissions;
+    if initial_window == InitialWindow::Hidden {
         settings.hide();
     }
 
@@ -595,6 +642,7 @@ fn surface() -> impl IntoElement {
     let guide_save_failed = signal(false);
     let s = Strings::new(initial_prefs.ui_language.unwrap_or_else(detect_locale));
     let ui = signal((initial_prefs.ui_language, s));
+    window_title.set(s.app_display_name().to_owned());
     localize_app_menu(s);
 
     let initial_perms = Permissions::read();
@@ -675,10 +723,7 @@ fn surface() -> impl IntoElement {
 
     let writing = signal(initial_prefs.writing.clone());
     let model_loading = signal(true);
-    let sample_result = signal(false);
-    // Recovery generations are unique across both slots. An external draft can
-    // own the original transcript while an earlier microphone trial is still visible.
-    let trial_generation = signal(None::<u64>);
+    let local_result = signal(Option::<LocalTrialResult>::None);
     let trial_area = element_ref();
     let fallback = signal(false);
     let keychain_present_sig = signal(compute_keychain_set(&initial_conns));
@@ -710,14 +755,11 @@ fn surface() -> impl IntoElement {
     });
 
     let failed_text = signal(Option::<(u64, String, DraftReason)>::None);
-    let success_text = signal(Option::<(u64, String)>::None);
-    let original_raw_text = signal(Option::<(u64, String)>::None);
+    let failed_original = signal(Option::<(u64, String)>::None);
     effect(move || {
-        let trial = trial_generation.get();
-        let has_result = trial.is_some()
-            && success_text.with(|s| s.as_ref().is_some_and(|(id, _)| Some(*id) == trial));
-        let _ = original_raw_text.with(|o| o.as_ref().is_some_and(|(id, _)| Some(*id) == trial));
-        if active.get() || has_result {
+        let has_trial_result =
+            local_result.with(|r| r.as_ref().is_some_and(|item| !item.is_sample));
+        if active.get() || has_trial_result {
             trial_area.reveal(
                 RevealOptions::default()
                     .vertical(ScrollAlignment::Nearest)
@@ -732,7 +774,7 @@ fn surface() -> impl IntoElement {
     let (tx, mut rx) = unbounded_channel();
     UI.set(tx).ok();
 
-    mac::setup(capture::menu_icon_path(), s, initial_prefs.ui_language);
+    mac::setup(s);
     apply_shortcuts_to_shell(&initial_prefs);
 
     thread::spawn(|| {
@@ -758,8 +800,6 @@ fn surface() -> impl IntoElement {
         status.set(UiText::label(Strings::model_missing));
     }
 
-    let showcase_mode = std::env::args().any(|a| a == "--showcase");
-
     let _task = spawn(async move {
         let mut prefs = initial_prefs;
         let mut conns = initial_conns;
@@ -769,7 +809,6 @@ fn surface() -> impl IntoElement {
         let mut auth_version: u64 = 1;
         let mut current = None::<LoadedEngine>;
         let mut load_gen: u64 = 1;
-        let mut showcase_pending = showcase_mode;
         let mut session = SessionEngine::default();
         let mut recovery = RecoveryStore::default();
         let mut pending_original = None;
@@ -792,15 +831,10 @@ fn surface() -> impl IntoElement {
             writing.set(p.writing.clone());
         };
 
-        let update_menu = |line: &str, recording, recovery: &RecoveryStore| {
-            let (choice, s) = ui.get_untracked();
-            push_menu_state(s, choice, line, recording, recovery);
-        };
-
-        let sync_recovery_signals = |rec: &RecoveryStore, status_str: &str, is_active: bool| {
+        let sync_recovery_signals = |rec: &RecoveryStore, is_active: bool| {
             let now = Instant::now();
             let snap = rec.snapshot(now);
-            original_raw_text.set(rec.original(now).map(|(_, gen, raw)| (gen, raw.to_owned())));
+            failed_original.set(rec.original(now).map(|(gen, raw)| (gen, raw.to_owned())));
             failed_text.set(snap.latest_failed.map(|e| {
                 (
                     e.generation,
@@ -808,8 +842,7 @@ fn surface() -> impl IntoElement {
                     e.reason.unwrap_or(DraftReason::NotInserted),
                 )
             }));
-            success_text.set(snap.latest_succeeded.map(|e| (e.generation, e.text)));
-            update_menu(status_str, is_active, rec);
+            chimein_macos::wire::set_host_recording(is_active);
         };
 
         while let Some(msg) = rx.recv().await {
@@ -869,29 +902,23 @@ fn surface() -> impl IntoElement {
                 Message::SetLanguage(next) => {
                     language_save_failed.set(false);
                     if prefs.ui_language == next {
-                        update_menu(status.get_untracked().render(s), running, &recovery);
                         continue;
                     }
                     let saved = prefs_path
                         .as_ref()
                         .is_some_and(|path| prefs.save_ui_language(path, next).is_ok());
                     if !saved {
-                        update_menu(s.language_save_error(), running, &recovery);
                         language_save_failed.set(true);
                         continue;
                     }
                     let next_strings = Strings::new(next.unwrap_or_else(detect_locale));
                     ui.set((next, next_strings));
+                    window_title.set(next_strings.app_display_name().to_owned());
                     localize_app_menu(next_strings);
                     hud.set_locale(next_strings.locale);
                     chimein_macos::on_main(move |_| {
                         mac::practice::set_language(next_strings.is_zh())
                     });
-                    update_menu(
-                        status.get_untracked().render(next_strings),
-                        running,
-                        &recovery,
-                    );
                 }
                 Message::SelectTab(t) => {
                     if t == NavTab::Dictionary {
@@ -1715,34 +1742,6 @@ fn surface() -> impl IntoElement {
                             live_preview.set(active_preview);
                             ready.set(true);
                             status.set(UiText::label(Strings::ready));
-                            update_menu(s.ready(), false, &recovery);
-                            if showcase_pending {
-                                showcase_pending = false;
-                                spawn(async move {
-                                    eprintln!("chimein-showcase: starting tab & HUD walkthrough");
-                                    timer(Duration::from_millis(900)).await;
-                                    for t in [
-                                        NavTab::Writing,
-                                        NavTab::Dictionary,
-                                        NavTab::Models,
-                                        NavTab::Dictation,
-                                    ] {
-                                        eprintln!("chimein-showcase: tab={t:?}");
-                                        send(Message::SelectTab(t));
-                                        timer(Duration::from_millis(700)).await;
-                                    }
-                                    eprintln!("chimein-showcase: demo-1 (current mode)");
-                                    send(Message::Demo);
-                                    timer(Duration::from_secs(7)).await;
-                                    eprintln!("chimein-showcase: toggle-live-preview");
-                                    send(Message::SetLivePreview(!live_preview.get_untracked()));
-                                    timer(Duration::from_secs(3)).await;
-                                    eprintln!("chimein-showcase: demo-2 (alternate mode)");
-                                    send(Message::Demo);
-                                    timer(Duration::from_secs(7)).await;
-                                    eprintln!("chimein-showcase: done");
-                                });
-                            }
                         }
                         Err(failure) => {
                             if model_status_sig
@@ -1778,7 +1777,6 @@ fn surface() -> impl IntoElement {
                                 }
                                 .into()
                             }));
-                            update_menu(status.get_untracked().render(s), false, &recovery);
                         }
                     }
                 }
@@ -2036,7 +2034,6 @@ fn surface() -> impl IntoElement {
                         ready.set(false);
                         live_preview.set(false);
                         status.set(UiText::label(Strings::uninstalling_model));
-                        update_menu(s.uninstalling_model(), false, &recovery);
                     }
 
                     thread::spawn(move || {
@@ -2089,7 +2086,6 @@ fn surface() -> impl IntoElement {
                                 }
                             }
                             status.set(UiText::new(move |s| s.uninstall_failed(&model_label)));
-                            update_menu(status.get_untracked().render(s), false, &recovery);
                         }
                         Ok(outcome) => {
                             failures.update(|errors| {
@@ -2140,7 +2136,6 @@ fn surface() -> impl IntoElement {
                                     status.set(UiText::new(move |s| {
                                         s.uninstall_succeeded(&model_label, &freed_size)
                                     }));
-                                    update_menu(status.get_untracked().render(s), false, &recovery);
                                 }
                                 dictation::PostUninstallAction::ReloadSharedCache(reload_id) => {
                                     load_gen += 1;
@@ -2152,7 +2147,6 @@ fn surface() -> impl IntoElement {
                                     status.set(UiText::new(move |s| {
                                         s.uninstall_succeeded(&model_label, &freed_size)
                                     }));
-                                    update_menu(s.loading_model(), false, &recovery);
                                 }
                                 dictation::PostUninstallAction::SwitchToFallback(fallback_id) => {
                                     selected_model.set(fallback_id.clone());
@@ -2171,7 +2165,6 @@ fn surface() -> impl IntoElement {
                                             &fallback_label,
                                         )
                                     }));
-                                    update_menu(s.switching_model(), false, &recovery);
                                 }
                                 dictation::PostUninstallAction::EnterNoModelState => {
                                     selected_model.set(String::new());
@@ -2181,7 +2174,6 @@ fn surface() -> impl IntoElement {
                                     status.set(UiText::new(move |s| {
                                         s.uninstall_no_model_left(&model_label, &freed_size)
                                     }));
-                                    update_menu(s.model_missing(), false, &recovery);
                                 }
                             }
                         }
@@ -2206,8 +2198,9 @@ fn surface() -> impl IntoElement {
                         held = false;
                     }
                     recovery.purge_all();
+                    local_result.set(None);
                     pending_original = None;
-                    sync_recovery_signals(&recovery, s.ready(), false);
+                    sync_recovery_signals(&recovery, false);
                 }
                 Message::Key(Key::MicLost | Key::MicsChanged) => {
                     mic_list_gen = mic_list_gen.saturating_add(1);
@@ -2238,7 +2231,7 @@ fn surface() -> impl IntoElement {
                         recording_device = None;
                         hud.phase(Phase::Failed, dark_now);
                         status.set(UiText::new(move |_| note.clone()));
-                        update_menu(status.get_untracked().render(s), false, &recovery);
+                        chimein_macos::wire::set_host_recording(false);
                     }
                 }
                 Message::Key(Key::Protected) if !running => {
@@ -2264,26 +2257,25 @@ fn surface() -> impl IntoElement {
                     check.update(|state| state.set_mic(MicAccess::Denied));
                     status.set(UiText::label(Strings::mic_unavailable));
                 }
-                Message::ExpireSlot(kind, gen) => {
-                    if recovery.expire_generation(kind, gen) {
-                        sync_recovery_signals(&recovery, status.get_untracked().render(s), running);
+                Message::ExpireFailedDraft(gen) => {
+                    if recovery.expire_generation(gen) {
+                        sync_recovery_signals(&recovery, running);
                     }
                 }
-                Message::CopySlot(kind, gen) => {
-                    if let Some(text) = recovery.text_for_copy(kind, gen, now) {
-                        mac::copy(text.to_owned(), kind, gen);
+                Message::CopyFailedDraft(gen) => {
+                    if let Some(text) = recovery.text_for_copy(gen, now) {
+                        mac::copy_failed_draft(text.to_owned(), gen);
                     }
                 }
-                Message::CopyOriginalRaw(expected) => {
-                    if let Some((kind, gen, raw)) = recovery
-                        .original(now)
-                        .filter(|(_, gen, _)| *gen == expected)
+                Message::CopyFailedOriginal(expected) => {
+                    if let Some((gen, raw)) =
+                        recovery.original(now).filter(|(gen, _)| *gen == expected)
                     {
-                        mac::copy(raw.to_owned(), kind, gen);
+                        mac::copy_failed_draft(raw.to_owned(), gen);
                     }
                 }
-                Message::CopyResult(kind, gen, ok) => {
-                    if recovery.matches_generation(kind, gen, now) {
+                Message::FailedCopyResult(gen, ok) => {
+                    if recovery.matches_generation(gen, now) {
                         if ok {
                             status.set(UiText::label(Strings::copied));
                             hud.phase(Phase::Copied, dark_now);
@@ -2293,9 +2285,44 @@ fn surface() -> impl IntoElement {
                         }
                     }
                 }
-                Message::DismissSlot(kind, gen) => {
-                    if recovery.dismiss(kind, gen) {
-                        sync_recovery_signals(&recovery, status.get_untracked().render(s), running);
+                Message::DismissFailedDraft(gen) => {
+                    if recovery.dismiss(gen) {
+                        sync_recovery_signals(&recovery, running);
+                    }
+                }
+                Message::CopyLocalResult(expected) => {
+                    if let Some(text) = local_result
+                        .get_untracked()
+                        .filter(|r| r.id == expected)
+                        .map(|r| r.text)
+                    {
+                        mac::copy_local_text(text);
+                    }
+                }
+                Message::CopyLocalOriginal(expected) => {
+                    if let Some(raw) = local_result
+                        .get_untracked()
+                        .filter(|r| r.id == expected)
+                        .and_then(|r| r.original)
+                    {
+                        mac::copy_local_text(raw);
+                    }
+                }
+                Message::DismissLocalResult(expected) => {
+                    if local_result
+                        .get_untracked()
+                        .is_some_and(|r| r.id == expected)
+                    {
+                        local_result.set(None);
+                    }
+                }
+                Message::LocalCopyResult(ok) => {
+                    if ok {
+                        status.set(UiText::label(Strings::copied));
+                        hud.phase(Phase::Copied, dark_now);
+                    } else {
+                        status.set(UiText::label(Strings::copy_failed));
+                        hud.phase(Phase::CopyFailed, dark_now);
                     }
                 }
                 Message::Timeout(ticket) if ticket == id && running => {
@@ -2318,7 +2345,7 @@ fn surface() -> impl IntoElement {
                         active.set(false);
                         status.set(UiText::label(Strings::timeout_no_final));
                         hud.phase(Phase::TimedOut, dark_now);
-                        update_menu(s.timeout_no_final(), false, &recovery);
+                        chimein_macos::wire::set_host_recording(false);
                     }
                 }
                 Message::Delivery(ticket, result) if ticket == id && running => {
@@ -2354,7 +2381,7 @@ fn surface() -> impl IntoElement {
                             };
                             status.set(UiText::label(lbl));
                             hud.phase(ph, dark_now);
-                            update_menu(lbl(&s), false, &recovery);
+                            chimein_macos::wire::set_host_recording(false);
                         }
                         continue;
                     }
@@ -2365,25 +2392,27 @@ fn surface() -> impl IntoElement {
                     active.set(false);
                     held = false;
                     route = PreviewRoute::Off;
+                    let raw_original = pending_original.take();
 
                     let (lbl, ph): (fn(&Strings) -> &'static str, Phase) = match result {
                         Receipt::Denied => (Strings::protected_input, Phase::Protected),
                         Receipt::Cancelled => (Strings::cancelled, Phase::Cancelled),
-                        Receipt::Entered | Receipt::Local | Receipt::Copied if !draft_only => {
+                        Receipt::Local if !draft_only => {
+                            let _ = mac::delivery::take_entered_target();
+                            local_result.set(Some(LocalTrialResult {
+                                id,
+                                is_sample: demo,
+                                text,
+                                original: raw_original,
+                            }));
+                            (Strings::local_done, Phase::Done)
+                        }
+                        Receipt::Entered | Receipt::Copied if !draft_only => {
                             if result != Receipt::Entered {
                                 let _ = mac::delivery::take_entered_target();
                             }
-                            sample_result.set(demo);
-                            let gen = recovery.record_succeeded(id, text, now);
-                            trial_generation
-                                .set((result == Receipt::Local && !demo).then_some(gen));
-                            schedule(
-                                chimein_core::recovery::SUCCEEDED_RESULT_TTL,
-                                Message::ExpireSlot(RecoverySlotKind::RecentSuccess, gen),
-                            );
                             match result {
                                 Receipt::Copied => (Strings::ready_to_paste, Phase::ReadyToPaste),
-                                Receipt::Local => (Strings::local_done, Phase::Done),
                                 _ => (Strings::inserted, Phase::Done),
                             }
                         }
@@ -2394,17 +2423,23 @@ fn surface() -> impl IntoElement {
                                 DraftReason::NotInserted
                             };
                             let gen = recovery.record_failed(id, text, reason, now);
+                            if let Some(raw) = raw_original {
+                                recovery.attach_original(id, raw);
+                            }
                             schedule(
                                 chimein_core::recovery::FAILED_DRAFT_TTL,
-                                Message::ExpireSlot(RecoverySlotKind::FailedDraft, gen),
+                                Message::ExpireFailedDraft(gen),
                             );
                             (Strings::not_inserted_copied, Phase::CopiedFallback)
                         }
                         Receipt::UncertainCopied => {
                             let gen = recovery.record_failed(id, text, DraftReason::Uncertain, now);
+                            if let Some(raw) = raw_original {
+                                recovery.attach_original(id, raw);
+                            }
                             schedule(
                                 chimein_core::recovery::FAILED_DRAFT_TTL,
-                                Message::ExpireSlot(RecoverySlotKind::FailedDraft, gen),
+                                Message::ExpireFailedDraft(gen),
                             );
                             (Strings::unconfirmed_copied, Phase::UncertainCopied)
                         }
@@ -2415,9 +2450,12 @@ fn surface() -> impl IntoElement {
                                 DraftReason::NotInserted
                             };
                             let gen = recovery.record_failed(id, text, reason, now);
+                            if let Some(raw) = raw_original {
+                                recovery.attach_original(id, raw);
+                            }
                             schedule(
                                 chimein_core::recovery::FAILED_DRAFT_TTL,
-                                Message::ExpireSlot(RecoverySlotKind::FailedDraft, gen),
+                                Message::ExpireFailedDraft(gen),
                             );
                             if cause == Rejection::CopyFailed {
                                 (Strings::copy_draft_failed, Phase::CopyDraftFailed)
@@ -2429,19 +2467,19 @@ fn surface() -> impl IntoElement {
                         }
                         _ => {
                             let gen = recovery.record_failed(id, text, DraftReason::Uncertain, now);
+                            if let Some(raw) = raw_original {
+                                recovery.attach_original(id, raw);
+                            }
                             schedule(
                                 chimein_core::recovery::FAILED_DRAFT_TTL,
-                                Message::ExpireSlot(RecoverySlotKind::FailedDraft, gen),
+                                Message::ExpireFailedDraft(gen),
                             );
                             (Strings::check_original_field, Phase::CheckTarget)
                         }
                     };
-                    if let Some(raw) = pending_original.take() {
-                        recovery.attach_original(id, raw);
-                    }
                     status.set(UiText::label(lbl));
                     hud.phase(ph, dark_now);
-                    sync_recovery_signals(&recovery, lbl(&s), false);
+                    sync_recovery_signals(&recovery, false);
                 }
                 Message::Key(Key::Cancel) if session.awaiting_receipt() => {
                     delivery::cancel(id);
@@ -2465,7 +2503,7 @@ fn surface() -> impl IntoElement {
                     held = false;
                     status.set(UiText::label(Strings::cancelled));
                     hud.phase(Phase::Cancelled, dark_now);
-                    update_menu(s.cancelled(), false, &recovery);
+                    chimein_macos::wire::set_host_recording(false);
                 }
                 Message::Toggle | Message::Key(Key::Released) | Message::HandsFreeToggle(_)
                     if running =>
@@ -2501,7 +2539,6 @@ fn surface() -> impl IntoElement {
                         };
                         status.set(UiText::label(label));
                         hud.phase(phase, dark_now);
-                        update_menu(label(&s), false, &recovery);
                         continue;
                     };
                     let practice_sample = matches!(msg, Message::PracticeSample);
@@ -2557,7 +2594,7 @@ fn surface() -> impl IntoElement {
                     fallback.set(false);
                     active.set(true);
                     status.set(UiText::label(Strings::preparing));
-                    update_menu(s.preparing(), true, &recovery);
+                    chimein_macos::wire::set_host_recording(true);
 
                     mac::edit_learn::finish_async();
                     delivery::start(
@@ -2647,7 +2684,6 @@ fn surface() -> impl IntoElement {
                             Strings::listening
                         };
                         status.set(UiText::label(lbl));
-                        update_menu(lbl(&s), true, &recovery);
                         timing!("ready_ui session={ticket}");
                     }
                     Event::Ready => {}
@@ -2744,7 +2780,7 @@ fn surface() -> impl IntoElement {
                             };
                         status.set(UiText::label(label));
                         hud.phase(phase, dark_now);
-                        update_menu(label(&s), false, &recovery);
+                        chimein_macos::wire::set_host_recording(false);
                     }
                     Event::Failed(reason) => {
                         session.cancel();
@@ -2780,7 +2816,7 @@ fn surface() -> impl IntoElement {
                             UiText::label(Strings::mic_unavailable)
                         });
                         hud.phase(Phase::Failed, dark_now);
-                        update_menu(status.get_untracked().render(s), false, &recovery);
+                        chimein_macos::wire::set_host_recording(false);
                     }
                     Event::Cancelled => {
                         session.cancel();
@@ -2790,7 +2826,7 @@ fn surface() -> impl IntoElement {
                         active.set(false);
                         status.set(UiText::label(Strings::cancelled));
                         hud.phase(Phase::Cancelled, dark_now);
-                        update_menu(s.cancelled(), false, &recovery);
+                        chimein_macos::wire::set_host_recording(false);
                     }
                 },
                 _ => {}
@@ -2861,13 +2897,22 @@ fn surface() -> impl IntoElement {
             )
             .disabled(move || model_loading.get())
         };
-        let recovery = move |kind: RecoverySlotKind, generation: u64| {
+        let failed_actions = move |generation: u64| {
             actions()
                 .child(action(pal, Secondary, s.copy_btn(), move || {
-                    send(Message::CopySlot(kind, generation))
+                    send(Message::CopyFailedDraft(generation))
                 }))
                 .child(action(pal, Link, s.dismiss_btn(), move || {
-                    send(Message::DismissSlot(kind, generation))
+                    send(Message::DismissFailedDraft(generation))
+                }))
+        };
+        let local_actions = move |id: u64| {
+            actions()
+                .child(action(pal, Secondary, s.copy_btn(), move || {
+                    send(Message::CopyLocalResult(id))
+                }))
+                .child(action(pal, Link, s.dismiss_btn(), move || {
+                    send(Message::DismissLocalResult(id))
                 }))
         };
         let input = panel(pal)
@@ -2896,12 +2941,20 @@ fn surface() -> impl IntoElement {
                 .on_open(|| send(Message::RefreshMicrophones))
                 .disabled(move || active.get()),
             ));
-        let original = move |generation| {
+        let failed_original_btn = move |generation| {
             action(
                 pal,
                 Secondary,
                 s.pick("复制原文", "Copy Original"),
-                move || send(Message::CopyOriginalRaw(generation)),
+                move || send(Message::CopyFailedOriginal(generation)),
+            )
+        };
+        let local_original_btn = move |id| {
+            action(
+                pal,
+                Secondary,
+                s.pick("复制原文", "Copy Original"),
+                move || send(Message::CopyLocalOriginal(id)),
             )
         };
         let active_cloud_name = move || {
@@ -2948,26 +3001,24 @@ fn surface() -> impl IntoElement {
                 },
             ))
             .child(dynamic(move || {
-                let generation = trial_generation.get()?;
-                let (_, body) = success_text.get().filter(|(id, _)| *id == generation)?;
+                let res = local_result.get().filter(|r| !r.is_sample)?;
                 let mut rows = view().child(divider(pal)).child(row(
                     view()
                         .gap_1()
-                        .child(note(pal, s.latest_success_title()))
+                        .child(note(pal, s.pick("试说结果", "Trial Result")))
                         .child(
-                            label(pal, body)
+                            label(pal, res.text)
                                 .accessibility_live_region(|| nsh_core::LiveRegion::Polite),
                         ),
-                    recovery(RecoverySlotKind::RecentSuccess, generation),
+                    local_actions(res.id),
                 ));
-                if let Some((_, raw)) = original_raw_text.get().filter(|(id, _)| *id == generation)
-                {
+                if let Some(raw) = res.original {
                     rows = rows.child(divider(pal)).child(row(
                         view()
                             .gap_1()
                             .child(note(pal, s.original_transcript_label()))
                             .child(label(pal, raw)),
-                        original(generation),
+                        local_original_btn(res.id),
                     ));
                 }
                 Some(rows)
@@ -3291,42 +3342,43 @@ fn surface() -> impl IntoElement {
                         DraftReason::DurationLimit => s.duration_cap_draft(),
                         _ => s.latest_failed_title(),
                     };
-                    Some(
-                        panel(pal).child(row(
+                    let mut card = panel(pal).child(row(
+                        view()
+                            .gap_1()
+                            .child(note(pal, title).text_color(rgb(pal.status_recovery)))
+                            .child(label(pal, body)),
+                        failed_actions(generation),
+                    ));
+                    if let Some((_, raw)) =
+                        failed_original.get().filter(|(id, _)| *id == generation)
+                    {
+                        card = card.child(divider(pal)).child(row(
                             view()
                                 .gap_1()
-                                .child(note(pal, title).text_color(rgb(pal.status_recovery)))
-                                .child(label(pal, body)),
-                            recovery(RecoverySlotKind::FailedDraft, generation),
-                        )),
-                    )
+                                .child(note(pal, s.original_transcript_label()))
+                                .child(label(pal, raw)),
+                            failed_original_btn(generation),
+                        ));
+                    }
+                    Some(card)
                 }))
                 .child(dynamic(move || {
-                    let (generation, body) = success_text
-                        .get()
-                        .filter(|(id, _)| Some(*id) != trial_generation.get())?;
-                    let title = if sample_result.get() {
-                        s.pick("样音识别结果（保留 60 秒）", "Sample transcript (60 s)")
-                    } else {
-                        s.latest_success_title()
-                    };
+                    let res = local_result.get().filter(|r| r.is_sample)?;
+                    let mut card =
+                        panel(pal).child(row(label(pal, res.text), local_actions(res.id)));
+                    if let Some(raw) = res.original {
+                        card = card.child(divider(pal)).child(row(
+                            view()
+                                .gap_1()
+                                .child(note(pal, s.original_transcript_label()))
+                                .child(label(pal, raw)),
+                            local_original_btn(res.id),
+                        ));
+                    }
                     Some(group(
                         pal,
-                        title,
-                        panel(pal).child(row(
-                            label(pal, body),
-                            recovery(RecoverySlotKind::RecentSuccess, generation),
-                        )),
-                    ))
-                }))
-                .child(dynamic(move || {
-                    let (generation, body) = original_raw_text
-                        .get()
-                        .filter(|(id, _)| Some(*id) != trial_generation.get())?;
-                    Some(group(
-                        pal,
-                        s.original_transcript_label(),
-                        panel(pal).child(row(label(pal, body), original(generation))),
+                        s.pick("样音识别结果", "Sample Transcript"),
+                        card,
                     ))
                 }))
                 .child(group(
@@ -4182,6 +4234,128 @@ fn connection_saved_notice(s: Strings, had_consent: bool, has_consent: bool) -> 
 #[cfg(test)]
 mod settings_tests {
     use super::*;
+
+    #[test]
+    fn launch_mode_parses_worker_probes_and_host_intents() {
+        assert_eq!(
+            LaunchMode::parse(&["chimein", "--transcribe-worker"]),
+            LaunchMode::Worker
+        );
+        assert_eq!(
+            LaunchMode::parse(&["chimein", "--version"]),
+            LaunchMode::CliProbe(CliProbe::Version)
+        );
+        assert_eq!(
+            LaunchMode::parse(&["chimein", "--check-catalog"]),
+            LaunchMode::CliProbe(CliProbe::CheckCatalog)
+        );
+        assert_eq!(
+            LaunchMode::parse(&["chimein", "--cycles", "--model", "qwen3-asr-0.6b"]),
+            LaunchMode::CliProbe(CliProbe::Cycles)
+        );
+        assert_eq!(
+            LaunchMode::parse(&["chimein", "--probe", "--batch"]),
+            LaunchMode::CliProbe(CliProbe::Probe)
+        );
+        assert_eq!(
+            LaunchMode::parse(&["chimein", "--ime-service"]),
+            LaunchMode::Host {
+                initial_window: InitialWindow::Hidden
+            }
+        );
+        assert_eq!(
+            LaunchMode::parse(&["chimein", "--background"]),
+            LaunchMode::Host {
+                initial_window: InitialWindow::Settings { activate: false }
+            }
+        );
+        assert_eq!(
+            LaunchMode::parse(&["chimein", "--show-settings"]),
+            LaunchMode::Host {
+                initial_window: InitialWindow::Settings { activate: true }
+            }
+        );
+        assert_eq!(
+            LaunchMode::parse(&["chimein", "--show-permissions"]),
+            LaunchMode::Host {
+                initial_window: InitialWindow::Permissions
+            }
+        );
+        assert_eq!(
+            LaunchMode::parse(&["chimein"]),
+            LaunchMode::Host {
+                initial_window: InitialWindow::Settings { activate: true }
+            }
+        );
+        // Explicit UI flags override background/hidden service flags.
+        assert_eq!(
+            LaunchMode::parse(&["chimein", "--ime-service", "--show-settings"]),
+            LaunchMode::Host {
+                initial_window: InitialWindow::Settings { activate: true }
+            }
+        );
+        assert_eq!(
+            LaunchMode::parse(&["chimein", "--background", "--show-permissions"]),
+            LaunchMode::Host {
+                initial_window: InitialWindow::Permissions
+            }
+        );
+
+        assert!(!InitialWindow::Hidden.is_background());
+        assert!(InitialWindow::Settings { activate: false }.is_background());
+        assert!(!InitialWindow::Settings { activate: true }.is_background());
+        assert!(!InitialWindow::Permissions.is_background());
+
+        assert_eq!(
+            InitialWindow::Hidden.duplicate_instance_notification(),
+            None
+        );
+        assert_eq!(
+            InitialWindow::Settings { activate: false }.duplicate_instance_notification(),
+            Some(chimein_macos::wire::SHOW_SETTINGS)
+        );
+        assert_eq!(
+            InitialWindow::Settings { activate: true }.duplicate_instance_notification(),
+            Some(chimein_macos::wire::SHOW_SETTINGS)
+        );
+        assert_eq!(
+            InitialWindow::Permissions.duplicate_instance_notification(),
+            Some(chimein_macos::wire::SHOW_PERMISSIONS)
+        );
+    }
+
+    #[test]
+    fn pr97_autocopy_feedback_preserved_without_last_successful_result_slot() {
+        let now = Instant::now();
+        let mut recovery = RecoveryStore::default();
+        // Successful cross-app dictation leaves RecoveryStore completely empty.
+        assert!(recovery.snapshot(now).latest_failed.is_none());
+
+        // Non-secure delivery failure auto-copies (PR #97) and retains 5-min backup draft.
+        let gen = recovery.record_failed(
+            1,
+            "自动复制的失败文本".into(),
+            DraftReason::NotInserted,
+            now,
+        );
+        assert_eq!(recovery.text_for_copy(gen, now), Some("自动复制的失败文本"));
+        assert!(Phase::CopiedFallback
+            .notice(Locale::ZhHans)
+            .unwrap()
+            .contains("⌘V"));
+        assert!(Phase::CopiedFallback
+            .notice(Locale::En)
+            .unwrap()
+            .contains("⌘V"));
+        assert!(Phase::UncertainCopied
+            .notice(Locale::ZhHans)
+            .unwrap()
+            .contains("已复制"));
+        assert!(Phase::ReadyToPaste
+            .notice(Locale::ZhHans)
+            .unwrap()
+            .contains("已复制"));
+    }
 
     #[test]
     fn connection_saved_notice_matches_consent_state_transitions() {

@@ -5,13 +5,13 @@ pub mod diag;
 pub mod dialogs;
 pub mod edit_learn;
 pub mod keychain;
-pub mod menu;
 pub mod practice;
 pub mod shortcuts;
 mod target;
 
-use crate::{permissions::MicAccess, send, Message, MicInfo, RecoverySlotKind};
+use crate::{permissions::MicAccess, send, Message, MicInfo};
 use block2::RcBlock;
+use chimein_core::i18n::Locale;
 use chimein_macos::{boundary, menu::Action, on_main};
 use objc2::{
     rc::Retained,
@@ -26,7 +26,6 @@ use std::{
     cell::RefCell,
     path::PathBuf,
     ptr::NonNull,
-    rc::Rc,
     sync::atomic::{AtomicBool, AtomicU8, Ordering},
 };
 
@@ -163,7 +162,7 @@ fn refresh(m: MainThreadMarker) {
     )
 }
 
-pub fn setup(icon: PathBuf, strings: crate::Strings, choice: Option<crate::Locale>) {
+pub fn setup(strings: crate::Strings) {
     thread_local! {
         static OBSERVERS:RefCell<Vec<Observer>>=const{RefCell::new(Vec::new())};
         static DISTRIBUTED:RefCell<Vec<Distributed>>=const{RefCell::new(Vec::new())};
@@ -171,7 +170,6 @@ pub fn setup(icon: PathBuf, strings: crate::Strings, choice: Option<crate::Local
     }
     on_main(move |m| {
         refresh(m);
-        menu::install(m, icon, strings, choice);
         shortcuts::install(m);
         practice::set_language(strings.is_zh());
         let esc_block = RcBlock::new(|event: NonNull<NSEvent>| -> *mut NSEvent {
@@ -216,6 +214,7 @@ pub fn setup(icon: PathBuf, strings: crate::Strings, choice: Option<crate::Local
                     NSApplicationWillTerminateNotification,
                     |_| {
                         edit_learn::finish_on_main();
+                        chimein_macos::wire::clear_host_ready();
                         emit(Key::Purge);
                     },
                 ),
@@ -248,12 +247,28 @@ pub fn setup(icon: PathBuf, strings: crate::Strings, choice: Option<crate::Local
                 send(Message::EditLearningUpdated)
             }),
             Distributed::new(m, chimein_macos::wire::SHOW_SETTINGS, |m| {
-                NSApplication::sharedApplication(m).activate();
+                // Cooperative `activate()` can be ignored on macOS 14+ for Accessory apps
+                // woken from the IMK input source menu or a second launch.
+                #[allow(deprecated)]
+                NSApplication::sharedApplication(m).activateIgnoringOtherApps(true);
                 send(Message::ShowMainWindow)
             }),
             Distributed::new(m, chimein_macos::wire::SHOW_PERMISSIONS, |m| {
-                NSApplication::sharedApplication(m).activate();
+                #[allow(deprecated)]
+                NSApplication::sharedApplication(m).activateIgnoringOtherApps(true);
                 send(Message::ShowPermissions);
+            }),
+            Distributed::new(m, chimein_macos::wire::TOGGLE_DICTATION, |_| {
+                send(Message::Toggle);
+            }),
+            Distributed::new(m, chimein_macos::wire::SET_LANGUAGE_SYSTEM, |_| {
+                send(Message::SetLanguage(None));
+            }),
+            Distributed::new(m, chimein_macos::wire::SET_LANGUAGE_ZH, |_| {
+                send(Message::SetLanguage(Some(Locale::ZhHans)));
+            }),
+            Distributed::new(m, chimein_macos::wire::SET_LANGUAGE_EN, |_| {
+                send(Message::SetLanguage(Some(Locale::En)));
             }),
             Distributed::new(m, "com.apple.screenIsLocked", |_| emit(Key::Purge)),
             Distributed::new(m, "AppleInterfaceThemeChangedNotification", |_| {
@@ -457,11 +472,18 @@ pub fn new_uuid() -> String {
     NSUUID::UUID().UUIDString().to_string().to_lowercase()
 }
 
-pub fn copy(text: String, kind: RecoverySlotKind, generation: u64) {
+pub fn copy_failed_draft(text: String, generation: u64) {
     on_main(move |m| {
-        send(Message::CopyResult(
-            kind,
+        send(Message::FailedCopyResult(
             generation,
+            chimein_macos::text::write_clipboard(m, &NSPasteboard::generalPasteboard(), &text),
+        ))
+    })
+}
+
+pub fn copy_local_text(text: String) {
+    on_main(move |m| {
+        send(Message::LocalCopyResult(
             chimein_macos::text::write_clipboard(m, &NSPasteboard::generalPasteboard(), &text),
         ))
     })
