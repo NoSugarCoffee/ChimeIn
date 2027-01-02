@@ -680,6 +680,7 @@ fn spinner(p: Painter, x: f32, t: f32, reduced: bool, color: Hsla) -> Painter {
 pub struct Hud {
     scene: Rc<RefCell<Option<Band>>>,
     locale: Rc<RefCell<Locale>>,
+    frame: Rc<RefCell<Option<Signal<u64>>>>,
 }
 
 impl Hud {
@@ -687,6 +688,15 @@ impl Hud {
         Self {
             scene: Rc::new(RefCell::new(None)),
             locale: Rc::new(RefCell::new(locale)),
+            frame: Rc::new(RefCell::new(None)),
+        }
+    }
+
+    /// Triggers an immediate canvas redraw on the next UI frame instead of
+    /// waiting for the 16 ms (or 100 ms Reduce Motion) animation timer tick.
+    fn bump(&self) {
+        if let Some(frame) = *self.frame.borrow() {
+            frame.set(frame.get_untracked().wrapping_add(1));
         }
     }
 
@@ -707,11 +717,13 @@ impl Hud {
             .replace(Some(Band::new(reduce_motion(), dark, locale, layout)))
             .is_some();
         if already_open {
+            self.bump();
             return;
         }
         let mut attrs = WindowAttributes::default();
         attrs.level = Some(WindowLevel::AboveDock);
         let frame = signal(0u64);
+        self.frame.replace(Some(frame));
         let paint = self.scene.clone();
         let pos = position();
         let overlay = window()
@@ -734,11 +746,12 @@ impl Hud {
         let Some(handle) = open_window(overlay) else {
             eprintln!("chimein: open_window(chimein-hud) returned None (overlay unavailable)");
             self.scene.replace(None);
+            self.frame.replace(None);
             return;
         };
         let scene = self.scene.clone();
+        let frame_slot = self.frame.clone();
         spawn(async move {
-            let mut count = 0;
             loop {
                 let reduced = {
                     let current = scene.borrow();
@@ -749,10 +762,10 @@ impl Hud {
                     band.reduced
                 };
                 timer(Duration::from_millis(if reduced { 100 } else { 16 })).await;
-                count += 1;
-                frame.set(count);
+                frame.set(frame.get_untracked().wrapping_add(1));
             }
             scene.replace(None);
+            frame_slot.replace(None);
             handle.close();
         });
     }
@@ -763,12 +776,14 @@ impl Hud {
                 b.layout = layout;
             }
         }
+        self.bump();
     }
 
     pub fn ready(&self) {
         if let Some(b) = self.scene.borrow_mut().as_mut() {
             b.ready = true;
         }
+        self.bump();
     }
 
     pub fn meter(&self, v: f32) {

@@ -335,6 +335,7 @@ dependencies = [
  "objc2-foundation",
  "objc2-input-method-kit",
  "objc2-security",
+ "rtrb",
  "rustfft",
  "serde",
  "serde_json",

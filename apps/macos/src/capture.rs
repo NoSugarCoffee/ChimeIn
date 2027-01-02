@@ -9,6 +9,7 @@ use crate::audio_toolkit::{sink::*, vad::*};
 use crate::engine_supervisor::{
     CancelMark, DeviceSelector, EngineError, EngineSupervisor, LoadSpec, StreamHandle,
 };
+use crate::mac::audio_hal::{HalOpenError, HalRecorder, HalStartError, PreparedHal};
 use crate::qwen_stream::QwenLiveStream;
 use anyhow::{bail, ensure, Context, Result};
 use chimein_core::{
@@ -181,6 +182,167 @@ const STARTUP_LIMIT: Duration = Duration::from_secs(4);
 #[cfg(test)]
 mod tests;
 
+enum ActiveRecorder {
+    Hal(HalRecorder),
+    Handy(Box<Recorder<CaptureSink>>),
+}
+
+struct StoppedCapture {
+    sink: CaptureSink,
+    dropped_frames: u64,
+    complete: bool,
+    device_lost: bool,
+}
+
+impl ActiveRecorder {
+    fn is_device_lost(&self) -> bool {
+        match self {
+            Self::Hal(hal) => hal.is_device_lost(),
+            Self::Handy(_) => false,
+        }
+    }
+
+    fn stop(self) -> Result<StoppedCapture> {
+        match self {
+            Self::Hal(hal) => {
+                let stopped = hal.stop();
+                Ok(StoppedCapture {
+                    sink: stopped.sink,
+                    dropped_frames: stopped.dropped_frames,
+                    complete: !stopped.device_lost,
+                    device_lost: stopped.device_lost,
+                })
+            }
+            Self::Handy(recorder) => {
+                let stopped = recorder.stop()?;
+                let device_lost = matches!(
+                    &stopped.end_reason,
+                    EndReason::RecorderFailed(error)
+                        if matches!(error.kind(), ErrorKind::DeviceLost | ErrorKind::StreamInvalidated)
+                );
+                let complete = stopped.is_complete();
+                Ok(StoppedCapture {
+                    sink: stopped.sink,
+                    dropped_frames: stopped.dropped_frames,
+                    complete,
+                    device_lost,
+                })
+            }
+        }
+    }
+
+    fn cancel(self, vad_pool: Option<&Mutex<Option<CaptureVad>>>) {
+        match self {
+            Self::Hal(hal) => {
+                if let Some(sink) = hal.cancel() {
+                    if let Some(pool) = vad_pool {
+                        release_vad(pool, sink.into_vad());
+                    }
+                }
+            }
+            Self::Handy(recorder) => drop(recorder),
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn start_microphone_with_hal<P>(
+    n: usize,
+    mut sink: CaptureSink,
+    actions: &mpsc::Receiver<Action>,
+    notify: &Notify,
+    device: Option<String>,
+    vad_pool: Option<&Mutex<Option<CaptureVad>>>,
+    mut open_hal: impl FnMut(Option<&str>) -> Result<P, HalOpenError>,
+    mut start_hal: impl FnMut(P, usize, CaptureSink) -> Result<HalRecorder, Box<HalStartError>>,
+    resolve_handy_device: impl FnOnce(Option<&str>) -> Option<String>,
+    open_handy: impl FnMut(RecorderConfig) -> Result<Recorder<CaptureSink>, handy_recorder::Error>,
+) -> Result<Option<ActiveRecorder>> {
+    let reclaim = |sink: CaptureSink| {
+        if let Some(pool) = vad_pool {
+            release_vad(pool, sink.into_vad());
+        }
+    };
+    let interrupted = || match actions.try_recv() {
+        Err(mpsc::TryRecvError::Empty) => false,
+        result => {
+            notify(if matches!(result, Ok(Action::Stop)) {
+                Event::NotReady
+            } else {
+                Event::Cancelled
+            });
+            true
+        }
+    };
+    if interrupted() {
+        reclaim(sink);
+        return Ok(None);
+    }
+
+    timing!("device_open backend=hal");
+    let mut fallback_device = device.clone();
+    let hal_prepared = match open_hal(device.as_deref()) {
+        Ok(prepared) => Some(prepared),
+        Err(HalOpenError::PermissionDenied) => {
+            reclaim(sink);
+            return Err(anyhow::anyhow!("Microphone permission denied"));
+        }
+        Err(HalOpenError::DeviceUnavailable) if device.is_some() => {
+            eprintln!(
+                "chimein: selected microphone unavailable on CoreAudio HAL; opening system default"
+            );
+            fallback_device = None;
+            match open_hal(None) {
+                Ok(prepared) => Some(prepared),
+                Err(HalOpenError::PermissionDenied) => {
+                    reclaim(sink);
+                    return Err(anyhow::anyhow!("Microphone permission denied"));
+                }
+                Err(HalOpenError::DeviceUnavailable) => None,
+                Err(HalOpenError::Fallback(reason)) => {
+                    eprintln!("chimein: CoreAudio HAL fallback to handy-recorder ({reason})");
+                    None
+                }
+            }
+        }
+        Err(HalOpenError::DeviceUnavailable) => {
+            eprintln!(
+                "chimein: CoreAudio HAL default device unavailable; falling back to handy-recorder"
+            );
+            None
+        }
+        Err(HalOpenError::Fallback(reason)) => {
+            eprintln!("chimein: CoreAudio HAL fallback to handy-recorder ({reason})");
+            None
+        }
+    };
+
+    if let Some(prepared) = hal_prepared {
+        if interrupted() {
+            reclaim(sink);
+            return Ok(None);
+        }
+        match start_hal(prepared, n, sink) {
+            Ok(hal) => {
+                notify(Event::Opened(hal.opened_id().to_owned()));
+                timing!("capture_start_queued backend=hal");
+                return Ok(Some(ActiveRecorder::Hal(hal)));
+            }
+            Err(err) => {
+                eprintln!(
+                    "chimein: CoreAudio HAL start failed ({}); falling back to handy-recorder",
+                    err.reason
+                );
+                sink = err.sink;
+            }
+        }
+    }
+
+    let handy_device = resolve_handy_device(fallback_device.as_deref());
+    start_microphone(n, sink, actions, notify, handy_device, vad_pool, open_handy)
+        .map(|opt| opt.map(|recorder| ActiveRecorder::Handy(Box::new(recorder))))
+}
+
 fn start_microphone(
     n: usize,
     sink: CaptureSink,
@@ -328,16 +490,60 @@ impl Capture {
         actions: mpsc::Receiver<Action>,
         device: Option<String>,
     ) -> Result<()> {
-        run_with(self, source, actions, device, Recorder::open)
+        run_with_backend(
+            self,
+            source,
+            actions,
+            device,
+            PreparedHal::open,
+            |prepared, frame_samples, sink| {
+                timing!(
+                    "device_opened backend=hal rate={}",
+                    prepared.format().rate.hz()
+                );
+                prepared.start(frame_samples, sink)
+            },
+            crate::capture_recorder_id_for_target,
+            Recorder::open,
+        )
     }
 }
 
+#[cfg(test)]
 fn run_with(
     job: Capture,
     source: Input,
     actions: mpsc::Receiver<Action>,
     device: Option<String>,
     open: impl FnMut(RecorderConfig) -> Result<Recorder<CaptureSink>, handy_recorder::Error>,
+) -> Result<()> {
+    run_with_backend(
+        job,
+        source,
+        actions,
+        device,
+        |_| Err::<PreparedHal, _>(HalOpenError::Fallback("test-backend".into())),
+        |_, _, sink| {
+            Err(Box::new(HalStartError {
+                sink,
+                reason: "test-backend".into(),
+            }))
+        },
+        |d| d.map(str::to_owned),
+        open,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_with_backend<P>(
+    job: Capture,
+    source: Input,
+    actions: mpsc::Receiver<Action>,
+    device: Option<String>,
+    open_hal: impl FnMut(Option<&str>) -> Result<P, HalOpenError>,
+    start_hal: impl FnMut(P, usize, CaptureSink) -> Result<HalRecorder, Box<HalStartError>>,
+    resolve_handy_device: impl FnOnce(Option<&str>) -> Option<String>,
+    open_handy: impl FnMut(RecorderConfig) -> Result<Recorder<CaptureSink>, handy_recorder::Error>,
 ) -> Result<()> {
     let Capture {
         engine,
@@ -449,8 +655,18 @@ fn run_with(
             });
         }
     } else {
-        let Some(recorder) =
-            start_microphone(n, sink, &actions, &notify, device, Some(&vad_pool), open)?
+        let Some(recorder) = start_microphone_with_hal(
+            n,
+            sink,
+            &actions,
+            &notify,
+            device,
+            Some(&vad_pool),
+            open_hal,
+            start_hal,
+            resolve_handy_device,
+            open_handy,
+        )?
         else {
             return Ok(());
         };
@@ -470,10 +686,13 @@ fn run_with(
             if ready_at.is_none() {
                 ready_at = rx.try_recv().ok();
             }
+            if recorder.is_device_lost() {
+                break;
+            }
             if ready_at.is_none() && start.elapsed() >= STARTUP_LIMIT {
                 // stop() requests another block. A timed-out input must never
                 // advertise readiness or feed a late boundary block.
-                drop(recorder);
+                recorder.cancel(Some(&vad_pool));
                 bail!("Microphone not ready within 4 seconds");
             }
             if let Some(t_ready) = ready_at {
@@ -506,9 +725,10 @@ fn run_with(
         // Recheck the signal in case it raced the last control wait.
         // stop() requests another device block. If nothing had arrived by
         // release, close instead of accepting the first block after release.
-        if cancelled || (ready_at.is_none() && rx.try_recv().is_err()) {
+        if cancelled || (!recorder.is_device_lost() && ready_at.is_none() && rx.try_recv().is_err())
+        {
             cancel_incremental_preview(&mut incremental);
-            drop(recorder);
+            recorder.cancel(Some(&vad_pool));
             notify(if cancelled {
                 Event::Cancelled
             } else {
@@ -518,15 +738,14 @@ fn run_with(
         }
         let stopped = recorder.stop()?;
         timing!("capture_stop dropped_frames={}", stopped.dropped_frames);
-        if let EndReason::RecorderFailed(error) = &stopped.end_reason {
-            if matches!(
-                error.kind(),
-                ErrorKind::DeviceLost | ErrorKind::StreamInvalidated
-            ) {
-                bail!("Microphone disconnected");
-            }
+        if stopped.device_lost {
+            release_vad(&vad_pool, stopped.sink.into_vad());
+            bail!("Microphone disconnected");
         }
-        ensure!(stopped.is_complete(), "Incomplete audio capture");
+        if !stopped.complete {
+            release_vad(&vad_pool, stopped.sink.into_vad());
+            bail!("Incomplete audio capture");
+        }
         sink = stopped.sink;
     }
 
