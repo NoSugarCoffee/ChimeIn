@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.19.0
+
 - feat(core): drop a trailing statement period for mid-sentence insertion, single-line fields, and the optional Omit trailing period switch
 - fix(macos): replace blocking BYOK alert modal with native NSH cloud connection editor, add OpenRouter first-class preset and recommended models, and remove Ollama UI entry points
 
