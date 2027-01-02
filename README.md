@@ -63,7 +63,7 @@ Install the `.pkg`, or copy `apps/macos/out/ChimeIn.app` to `~/Library/Input Met
 
 1. In **Models**, download **Qwen3-ASR 0.6B** if needed and make it active (you can also compare speech models from **Voice Input**). On a clean profile, Live Preview starts on and can be turned off.
 2. In **Voice Input**, choose **Play Sample** to transcribe the sentence above without microphone access or an API key.
-3. Set **Hold to speak** in **Voice Input**. Open **Practice** (or **Try dictation** under **Test & Cross-App**), hold the shortcut, and allow microphone access when prompted. After **Finish Setup**, find Practice and Play Sample in **Dictation Help**.
+3. Set **Push to talk** in **Voice Input**. Open **Practice** (or **Try dictation** under **Test & Cross-App**), hold the shortcut, and allow microphone access when prompted. After **Finish Setup**, find Practice and Play Sample in **Dictation Help**.
 4. To dictate in other apps, use **Cross-App Setup** to enable Accessibility. Select **ChimeIn** when you want Pinyin typing and caret live preview in the same input method. Open settings from the input method menu.
 
 ## Repository Map

@@ -35,8 +35,8 @@ U033,dictation-record,M88,Playing,"Attempt Practice during playback, repeat in M
 U034,dictation-record,M88,Playing,Press Speech model while playing,"Disabled, unchanged model and no new load"
 U035,dictation-record,M88,Playing,Press Live Preview while playing,"Disabled, flag and routing unchanged"
 U036,dictation-record,M88,Playing,Press Microphone while playing,"Disabled, device ID unchanged"
-U037,dictation-record,M88,Playing,Press Hold while playing,"Disabled, no recorder appears"
-U038,dictation-record,M88,Playing,Press Toggle while playing,"Disabled, no recorder appears"
+U037,dictation-record,M88,Playing,Press Push to talk while playing,"Disabled, no recorder appears"
+U038,dictation-record,M88,Playing,Press Hands-free dictation while playing,"Disabled, no recorder appears"
 U039,dictation-recovery-slot,M67,Recent,"Click Copy in Sample transcript, paste into the disposable scratch field","Exact displayed result, one paste, Copied, slot still present"
 U040,dictation-recovery-slot,M67,Recent,Click Dismiss under Sample transcript,"Result disappears, shortcut rows stay visible, recent menu items vanish, clipboard unchanged"
 U041,dictation-recovery-slot,M83,Ready,Look for recent Copy before first result,"No actionable Copy, no result card or clipboard change"
@@ -47,38 +47,38 @@ U045,dictation-recovery-slot,M111,Dual,Click recent slot Dismiss,Failure and ori
 U046,dictation-recovery-slot,M117,Changed,Click Copy Original then paste in scratch,"Exact original with Lisa, no replacement term"
 U047,dictation-recovery-slot,M83,Fault,With Changed fixture force pasteboard write failure then click Copy Original,"Failure shown without false Copied, original remains retrievable"
 U048,dictation-recovery-slot,M111,Dual,"Create a long changed success alongside draft, scroll recovery panel top to bottom","All three texts and corresponding actions reachable, correct slot labels"
-U049,dictation-bindings,M93,Ready,Activate Hold to speak before and after setting it,"The same keycap shows Press keys… without a new window, Esc restores its previous label"
-U050,dictation-bindings,M93,Ready,Activate Toggle dictation before and after setting it,"Only the toggle keycap enters capture, Esc restores its previous label"
+U049,dictation-bindings,M93,Ready,Activate Push to talk before and after setting it,"The same keycap shows Press keys… without a new window, Esc restores its previous label"
+U050,dictation-bindings,M93,Ready,Activate Hands-free dictation before and after setting it,"Only the Hands-free dictation keycap enters capture, Esc restores its previous label"
 U051,dictation-bindings,M94,Recorder,Select a saved binding and press that key again,Pressed label appears in place and release confirms without audio or HUD
 U052,dictation-bindings,M94,Recorder,"Tab to a shortcut, activate with Space and press Tab again",Focus moves and editing ends with both values unchanged
 U053,dictation-bindings,M94,Recorder,"Record and release left Option, repeat with right Option","Correct side on each label, no microphone activation"
 U054,dictation-bindings,M94,Recorder,Record an OS-exposed F6 and release,Function key accepted with matching label
 U055,dictation-bindings,M95,Recorder,Record Option+D then change it to Option+F,Only the last chord persists and the old one is inactive
 U056,dictation-bindings,M97,Recorder,"Try plain D, Shift+D and Return separately","Each rejected inline, previous binding unchanged"
-U057,dictation-bindings,M97,Recorder,Set Toggle to Option+D then try that chord and Command+Q in Hold,"Both refused with feedback, old Hold remains and app stays alive"
+U057,dictation-bindings,M97,Recorder,Set Hands-free dictation to Option+D then try that chord and Command+Q in Push to talk,"Both refused with feedback, old Push to talk remains and app stays alive"
 U058,dictation-bindings,M98,Recorder,Press Esc while holding a new modifier then release it,"Recording cancelled, original keycap and disk bindings intact"
 U059,dictation-bindings,M98,Recorder,Press a key while editing and navigate to another tab before release,No change when returning to Dictation or on a late release
 U060,dictation-bindings,M94,Recorder,Record Left Shift and compare the preview with Right Shift,"Preview distinguishes the two sides, Esc restores Left Shift"
 U061,dictation-bindings,M94,Recorder,Record Right Shift and compare the preview with Left Shift,"Preview distinguishes the two sides, Esc restores Right Shift"
 U062,dictation-bindings,M99,Recorder,Record Fn on a keyboard that emits it and on one that does not,"Only emitted events change the label, fallback guidance available and Shift selectable"
-U063,dictation-bindings,M97,Recorder,Save Left Shift for Hold then try Left Shift for Toggle,"Inline conflict, original toggle unchanged"
+U063,dictation-bindings,M97,Recorder,Save Left Shift for Push to talk then try Left Shift for Hands-free dictation,"Inline conflict, original Hands-free dictation unchanged"
 U064,dictation-bindings,M94,Recorder,Hold Left Shift during inline editing then release,"Side shown while held, saved only after release with no audio or HUD"
 U065,dictation-bindings,M95,Recorder,"Record F6 and Option+D on keydown and Control+Option by releasing modifiers in either order",One commit per gesture with canonical keycap labels and no audio or HUD
-U066,dictation-bindings,M95,Recorder,Save Hold as Left Shift then relaunch,"Only hold_shortcut changes, restored label and binding"
-U067,dictation-bindings,M96,Recorder,Save Toggle as Option+D then relaunch,"Only hands_free_shortcut changes, Hold still works"
-U068,dictation-bindings,M101,Recorder,With both bound click Clear hold shortcut then relaunch,"Null hold_shortcut, Toggle intact and Hold shows setup"
-U069,dictation-bindings,M101,Recorder,With both bound click Clear toggle shortcut then relaunch,"Null hands_free_shortcut, Hold intact and Toggle shows setup"
+U066,dictation-bindings,M95,Recorder,Save Push to talk as Left Shift then relaunch,"Only hold_shortcut changes, restored label and binding"
+U067,dictation-bindings,M96,Recorder,Save Hands-free dictation as Option+D then relaunch,"Only hands_free_shortcut changes, Push to talk still works"
+U068,dictation-bindings,M101,Recorder,With both bound click Clear push-to-talk shortcut then relaunch,"Null hold_shortcut, Hands-free dictation intact and Push to talk shows setup"
+U069,dictation-bindings,M101,Recorder,With both bound click Clear hands-free dictation shortcut then relaunch,"Null hands_free_shortcut, Push to talk intact and Hands-free dictation shows setup"
 U070,dictation-bindings,M98,Recorder,Close settings during capture and reopen,No saved change and prior shortcut responds again
 U071,dictation-bindings,M98,Recorder,"Start recording a shortcut, switch to scratch, return",Editing automatically ends with no binding change or inadvertent capture
 U072,dictation-record,M87,Voice,Hold the left modifier for 400 ms then speak,"No listening before 250 ms, then one capture for initial target"
 U073,dictation-record,M87,Voice,"Tap under 200 ms, type a shifted letter and try a chord during arming separately","Text case intact, no recording or writes"
-U074,dictation-record,M87,Voice,"Clear Toggle first. Set Hold to F6 then Option+D in separate runs. Speak through key repeat. Release the trigger first, then try releasing the modifier first without further input","One start per hold. Matching repeats during the unchanged hold preserve single delivery. Any subsequent input invalidates the target"
-U075,dictation-record,M87,Voice,Release Hold after speaking at scratch caret,One final at original caret with surrounding text unchanged
-U076,dictation-record,M87,Voice,Disconnect the test keyboard before releasing Hold,Polling ends capture and next hold works without stale stop
-U077,dictation-record,M62,Voice,Close Settings then dictate by Hold into scratch,"One insertion while Settings stays hidden, recovery still accessible"
-U078,dictation-record,M96,Voice,Tap Toggle once and speak after release,Listening persists hands-free until next gesture
-U079,dictation-record,M96,Voice,Tap Toggle again after speaking,One stop and one final in original editor
-U080,dictation-record,M96,Voice,Hold Toggle chord through key repeats,"One start only, no stop until a fresh press"
+U074,dictation-record,M87,Voice,"Clear Hands-free dictation first. Set Push to talk to F6 then Option+D in separate runs. Speak through key repeat. Release the trigger first, then try releasing the modifier first without further input","One start per hold. Matching repeats during the unchanged hold preserve single delivery. Any subsequent input invalidates the target"
+U075,dictation-record,M87,Voice,Release Push to talk after speaking at scratch caret,One final at original caret with surrounding text unchanged
+U076,dictation-record,M87,Voice,Disconnect the test keyboard before releasing Push to talk,Polling ends capture and next hold works without stale stop
+U077,dictation-record,M62,Voice,Close Settings then dictate by Push to talk into scratch,"One insertion while Settings stays hidden, recovery still accessible"
+U078,dictation-record,M96,Voice,Tap Hands-free dictation once and speak after release,Listening persists hands-free until next gesture
+U079,dictation-record,M96,Voice,Tap Hands-free dictation again after speaking,One stop and one final in original editor
+U080,dictation-record,M96,Voice,Hold Hands-free dictation chord through key repeats,"One start only, no stop until a fresh press"
 U081,dictation-record,M110,Voice,Press physical Esc during external recording,"No write or new draft, existing draft unaffected"
 U082,dictation-record,M110,Voice,Press Esc during a local sample then during transcription before dispatch,"Both cancel, delayed results ignored"
 U083,dictation-record,M110,Delayed,Press Esc globally after dispatch before receipt,"Wait for receipt, no second write or rollback claim"
@@ -92,14 +92,14 @@ U090,window-practice,M114,Pad,Click Finish midway through practice playback,"One
 U091,window-practice,M114,Pad,Click Finish while idle,No session or text change
 U092,window-practice,M114,Pad,Click Cancel after an underlined partial appears,"Marked range removed, original text and caret restored"
 U093,window-practice,M114,Pad,Click Cancel with no session,No text or status change
-U094,window-practice,M114,Voice,Open Practice and dictate by Hold then Toggle in separate runs,Only practice field receives one insertion each
+U094,window-practice,M114,Voice,Open Practice and dictate by Push to talk then Hands-free dictation in separate runs,Only practice field receives one insertion each
 U095,window-practice,M114,Pad,During marked preview type X then repeat with Esc,"X reaches restored field, Esc consumed, no late final in either run"
 U096,window-practice,M114,Pad,Click another caret in marked preview with left then right mouse in separate runs,Preview cancelled and no late replacement
 U097,window-practice,M114,Pad,Press Command+A during marked preview,"Preview ends, original text selected without late insertion"
 U098,window-practice,M114,Pad,Close Practice during marked preview then reopen,"Original text intact, no late insertion"
 U099,window-practice,M114,Pad,Switch from active Practice to Settings,Practice preview ends and no write follows focus
 U100,window-practice,M114,Pad,Resize to 580 by 300 then expand,"Editor, all three controls and status remain usable"
-U101,window-cross-app-and-inline,M112,Ready,Click Cross-App Setup,"Dialog shows current Hold label, AX status and five-minute recovery guidance"
+U101,window-cross-app-and-inline,M112,Ready,Click Cross-App Setup,"Dialog shows current Push to talk label, AX status and five-minute recovery guidance"
 U102,window-cross-app-and-inline,M112,Ready,Open Cross-App Setup and choose Done,Dialog closes without Settings launch or input source change
 U103,window-cross-app-and-inline,M112,Ready,Open Cross-App Setup and choose Cancel,"No installation, grant or setting change"
 U104,window-cross-app-and-inline,M112,Guest,Click Open Accessibility in Cross-App Setup,"Correct Accessibility pane opens, no grant made"
@@ -215,7 +215,7 @@ U213,privacy-audio-local-banner,M88,Ready,"Narrow Settings, scroll Permissions &
 U214,window-practice,M114,Pad,Paste 30 numbered scratch lines and scroll to last,"Line 30 editable, first line intact"
 U215,privacy-permissions-recheck,M112,Grants,On first Start grant microphone then wait before starting again,"No automatic capture, second attempt listens"
 U216,privacy-permissions-recheck,M112,Grants,On first Start deny microphone then play sample,"Denied shown, no recording, bundled transcript still available"
-U217,privacy-permissions-recheck,M112,Grants,Deny Accessibility then attempt external Hold and Toggle in turn,"No host write, local Practice remains usable"
+U217,privacy-permissions-recheck,M112,Grants,Deny Accessibility then attempt external Push to talk and Hands-free dictation in turn,"No host write, local Practice remains usable"
 U218,privacy-permissions-recheck,M112,Grants,"Grant Accessibility in guest, Recheck Permissions then dictate at scratch caret",Trusted and single verified insertion after fresh trigger
 U219,dictation-device,M88,Devices,Disconnect the selected named microphone while Voice Input is idle,"Row shows Fell back to system default with the current device, preferred microphone_id stays saved, capture stays closed"
 U220,dictation-record,M64,Ready,Open Voice Input and leave Try dictation idle,"No level meter, no microphone capture, Start remains available"
@@ -236,7 +236,7 @@ N014,privacy-permissions-recheck,M112,Grants,Press Recheck Permissions with rest
 N015,privacy-permissions-recheck,M112,Grants,"Repeat Recheck Permissions for denied mic only, denied AX only and both denied",System Settings guidance names precisely the missing grants
 N016,privacy-permissions-recheck,M112,Fault,"Simulate unknown access in permissions tests, repeat with guest reader unavailable if possible","Check incomplete and retry guidance, no success, keep simulation separate"
 N017,writing-add-connection,M118,Fault,"Save keyed A, force failure of the next key update, Edit and replace key, acknowledge Save Failed with OK","Dialog closes, previous account and profile still usable"
-N018,dictation-cross-app,M77,Voice,"Hold in empty scratch chat A, release and immediately switch to empty B then back to A, repeat by keyboard","Both buffers empty, no send or clipboard change, failure retained and next hold works"
+N018,dictation-cross-app,M77,Voice,"Hold the Push to talk shortcut in empty scratch chat A, release and immediately switch to empty B then back to A, repeat by keyboard","Both buffers empty, no send or clipboard change, failure retained and next hold works"
 N019,dictation-cross-app,M76,Voice,Dictate into a disposable custom canvas unable to supply readback,"At most one Unicode pair, Check original field and one uncertain draft"
 N020,dictation-bindings,M108,Voice,Click a different scratch field while modifier is arming,"No capture or write to either field, next fresh hold works"
 N021,dictation-bindings,M102,Guest,With a conflicting guest shortcut installed try the same chord in recorder then test it,"No claim that external registration was verified, conflict disclosed, alternate binding usable"
@@ -377,12 +377,12 @@ D027,dict-edit-learn-accept,M117,Dictionary,Show a pending wrong-to-right sugges
 D028,dict-edit-learn-dismiss,M117,Voice,"Create two verified cross-app insertion and edit pairs in a disposable editor so Dictionary shows both pending suggestions. Dismiss one pair and repeat that verified edit. Clear the remaining queue and repeat the other verified edit. Then store 201 distinct dismissed pairs, relaunch, and repeat the oldest dismissed pair as a verified edit.","Dismissed pairs stay out of dictionary.json and edit_suggestions.json while retained. After 201 dismissals only the newest 200 pairs remain suppressed, so the oldest pair can be suggested again"
 D029,dict-typing-habit-threshold,M117,Inline,"Open Dictionary first. With Learn from post-dictation edits on, commit the same non-default ChimeIn candidate once in a readable non-secure field and confirm Suggested from edits stays unchanged. Commit that same pair twice more without leaving the page.","After the third commit Suggested from edits shows the displaced candidate and the chosen spelling. The first commit leaves the suggestion list unchanged. The already open Dictionary page shows the new pair without leaving the tab"
 D030,dict-voice-alias-pinyin,M117,Inline,"Accept a voice correction whose wrong form is an ordinary pinyin candidate, then type that candidate's pinyin","The ordinary candidate remains available. Dictation of the wrong form still becomes the preferred spelling"
-S001,dictation-bindings,M102,Recorder,"Block preferences.json.tmp as in Faults and try replacing and clearing Hold","Inline failure, saved file and both active bindings unchanged, retry succeeds after removing fault"
+S001,dictation-bindings,M102,Recorder,"Block preferences.json.tmp as in Faults and try replacing and clearing Push to talk","Inline failure, saved file and both active bindings unchanged, retry succeeds after removing fault"
 S002,dictation-bindings,M95,Recorder,Hold F6 and Option+Space after immediate keydown commit while editing each row,"Committed once on keydown with canonical label, trailing repeat and keyup swallowed without dictation"
 S003,dictation-bindings,M94,Recorder,Set a multi-modifier combo and modifier+key chord by keyboard in both languages at 480 pt width,"Visible focus and accessible labels for both modes and clear actions, no clipping"
-S004,dictation-bindings,M94,Recorder,Bind Toggle to Left Shift then type Shift+D outside the recorder in a guest scratch field,"Uppercase D intact, no toggle or permission prompt on modifier release"
+S004,dictation-bindings,M94,Recorder,Bind Hands-free dictation to Left Shift then type Shift+D outside the recorder in a guest scratch field,"Uppercase D intact, no Hands-free dictation or permission prompt on modifier release"
 S005,dictation-bindings,M95,Recorder,"Record Control+Option and Fn+Option by releasing modifiers in either order, then attempt bare Space and Backspace","Peak modifier set commits cleanly on release while bare typing keys are rejected inline without mutating saved bindings"
-S006,dictation-record,M87,Voice,"Bind Hold to Option+Space and Toggle to Command+Shift+D in a guest scratch editor with Accessibility granted, speak through repeats and cancel one hold with Esc","Trigger key and repeats are swallowed so zero stray spaces or letters leak into the editor, releasing either key or modifier ends Hold, and Esc leaves no stuck state"
+S006,dictation-record,M87,Voice,"Bind Push to talk to Option+Space and Hands-free dictation to Command+Shift+D in a guest scratch editor with Accessibility granted, speak through repeats and cancel one hold with Esc","Trigger key and repeats are swallowed so zero stray spaces or letters leak into the editor, releasing either key or modifier ends Push to talk, and Esc leaves no stuck state"
 N036,window-practice,M114,Ready,Close Settings with Dictation Help expanded after Finish Setup and reopen then relaunch,Neither restart nor reopening reveals Practice until Show Help is selected and the menu never lists it
 N037,window-practice,M114,Guest,Launch using legacy preferences with onboarding_completed false and no pending marker then press Show Help,Daily home appears with no migration or automatic guide and opening Help leaves saved preferences unchanged
 N038,window-practice,M114,Ready,Make preferences.json.tmp a directory and press Finish Setup then remove the obstruction and retry,Failed save preserves the pending guide and reports a retryable error until the successful save
