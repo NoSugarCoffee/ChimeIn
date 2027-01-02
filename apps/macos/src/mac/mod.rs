@@ -375,6 +375,10 @@ pub fn pointer() -> Option<(f32, f32)> {
     let p = CGEvent::location(Some(&event));
     Some((p.x as f32, p.y as f32))
 }
+pub fn new_uuid() -> String {
+    NSUUID::UUID().UUIDString().to_string().to_lowercase()
+}
+
 pub fn copy(text: String, kind: RecoverySlotKind, generation: u64) {
     on_main(move |m| {
         send(Message::CopyResult(
