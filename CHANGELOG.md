@@ -3,6 +3,7 @@
 ## Unreleased
 
 - fix(macos): replace blocking BYOK alert modal with native NSH cloud connection editor, add OpenRouter first-class preset and recommended models, and remove Ollama UI entry points
+- fix(macos): rename dictation shortcut labels to Push to talk and Hands-free dictation
 
 ## 0.17.0
 
