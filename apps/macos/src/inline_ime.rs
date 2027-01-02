@@ -119,6 +119,18 @@ impl<E: TypingEngine> InlineSession<E> {
         self.engine.mode()
     }
 
+    /// Commits any active pre-edit, then switches Chinese and English typing.
+    pub fn toggle_mode(&mut self) -> ImeActions {
+        if self.voice_active {
+            return ImeActions::default();
+        }
+        let mut actions = self.on_commit_composition();
+        let next = self.engine.mode().toggle();
+        self.engine.set_mode(next);
+        actions.mode_changed = Some(next);
+        actions
+    }
+
     #[must_use]
     pub fn is_composing(&self) -> bool {
         self.composing.is_some()

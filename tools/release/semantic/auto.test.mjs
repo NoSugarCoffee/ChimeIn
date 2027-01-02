@@ -52,13 +52,11 @@ through = "${git("rev-parse", "HEAD")}"
 `);
   writeFileSync(join(cwd, "apps/macos/Cargo.lock"), `[[package]]\n${pkg}\n`);
   writeFileSync(join(cwd, "CHANGELOG.md"), "# Test\n\n## Unreleased\n\n## 0.2.0\n\n- Initial\n");
-  for (const [file, id] of [["Info", "com.chimein.macos"], ["InlineInfo", "com.chimein.inputmethod.Inline"]]) {
-    writeFileSync(join(cwd, "apps/macos", file + ".plist"), `<plist version="1.0"><dict>
-<key>CFBundleIdentifier</key><string>${id}</string>
+  writeFileSync(join(cwd, "apps/macos/Info.plist"), `<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>com.chimein.inputmethod.chimein</string>
 <key>CFBundleShortVersionString</key><string>0.2.0</string>
 <key>CFBundleVersion</key><string>2</string>
 </dict></plist>`);
-  }
   git("add", ".");
   commit("build(release): establish baseline");
   writeFileSync(join(tmp, "gh"), `#!/bin/sh

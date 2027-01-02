@@ -1,15 +1,46 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-<key>CFBundleExecutable</key><string>chimein</string>
-<key>CFBundleIdentifier</key><string>com.chimein.macos</string>
+<key>CFBundleExecutable</key><string>ChimeInIME</string>
+<key>CFBundleIdentifier</key><string>com.chimein.inputmethod.chimein</string>
 <key>CFBundleDisplayName</key><string>ChimeIn</string>
 <key>CFBundleName</key><string>ChimeIn</string>
 <key>CFBundleIconFile</key><string>ChimeIn</string>
+<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
 <key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleSignature</key><string>????</string>
+<key>CFBundleSupportedPlatforms</key><array><string>MacOSX</string></array>
 <key>CFBundleVersion</key><string>21</string>
 <key>CFBundleShortVersionString</key><string>0.17.1</string>
+<key>CFBundleDevelopmentRegion</key><string>en</string>
+<key>LSHasLocalizedDisplayName</key><true/>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
+<key>LSBackgroundOnly</key><false/>
+<key>LSUIElement</key><true/>
 <key>NSHighResolutionCapable</key><true/>
+<key>NSPrincipalClass</key><string>NSApplication</string>
 <key>NSMicrophoneUsageDescription</key><string>ChimeIn captures audio only when you actively dictate, strictly for local on-device transcription. Audio stays on this Mac.</string>
+<key>InputMethodConnectionName</key><string>ChimeIn_Connection</string>
+<key>InputMethodServerControllerClass</key><string>ChimeInInputController</string>
+<key>InputMethodServerDelegateClass</key><string>ChimeInInputController</string>
+<key>tsInputMethodIconFileKey</key><string>menu-template@2x.png</string>
+<key>tsInputMethodCharacterRepertoireKey</key><array><string>Latn</string><string>Hans</string></array>
+<key>TICapsLockLanguageSwitchCapable</key><true/>
+<key>ComponentInputModeDict</key>
+<dict>
+<key>tsInputModeListKey</key><dict>
+<key>com.chimein.inputmethod.chimein.pinyin</key><dict>
+<key>TISInputSourceID</key><string>com.chimein.inputmethod.chimein.pinyin</string>
+<key>TISIntendedLanguage</key><string>zh-Hans</string>
+<key>tsInputModeDefaultStateKey</key><true/>
+<key>tsInputModeIsVisibleKey</key><true/>
+<key>tsInputModeKeyEquivalentKey</key><string></string>
+<key>tsInputModeKeyEquivalentModifiersKey</key><integer>4608</integer>
+<key>tsInputModePrimaryInScriptKey</key><true/>
+<key>tsInputModeScriptKey</key><string>smSimpChinese</string>
+<key>tsInputModeMenuIconFileKey</key><string>menu-template@2x.png</string>
+<key>tsInputModePaletteIconFileKey</key><string>menu-template@2x.png</string>
+</dict></dict>
+<key>tsVisibleInputModeOrderedArrayKey</key><array><string>com.chimein.inputmethod.chimein.pinyin</string></array>
+</dict>
 </dict></plist>

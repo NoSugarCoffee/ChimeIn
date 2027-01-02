@@ -61,7 +61,7 @@ On macOS (`apps/macos`):
 # macOS Rust tests (HUD, VAD, supervisor protocol, loopback mock-HTTP BYOK/consent)
 (cd apps/macos && cargo test --locked --release)
 
-# Build and sign the release app bundle (apps/macos/out/ChimeIn.app + ChimeIn Inline.app)
+# Build and sign the input method bundle (apps/macos/out/ChimeIn.app)
 (cd apps/macos && ./package.sh)
 ```
 

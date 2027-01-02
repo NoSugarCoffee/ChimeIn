@@ -1,5 +1,5 @@
 use super::target::{Capabilities, Host, Packet};
-use chimein_macos::{boundary, secure_input, wire::INLINE};
+use chimein_macos::{boundary, secure_input};
 use objc2::{rc::Retained, MainThreadMarker};
 use objc2_app_kit::{NSRunningApplication, NSWorkspace};
 use objc2_application_services::{
@@ -435,12 +435,8 @@ impl Host for Editor {
                 "AXTextArea" | "AXTextField" | "AXComboBox"
             ),
             web: self.web,
-            inline: self
-                .id
-                .source
-                .strip_suffix(".voice")
-                .unwrap_or(&self.id.source)
-                == INLINE,
+            inline: self.id.source == chimein_macos::wire::IME_MODE
+                || self.id.source == chimein_macos::wire::BUNDLE,
             writable: writable_text,
             value_writable: !writable_text && writable(f, "AXValue").ok()?,
             editable: flag(f, "AXEditable").ok()?,

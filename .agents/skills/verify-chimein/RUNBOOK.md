@@ -29,7 +29,7 @@ Start from the repository root. Set `VERIFY=.agents/skills/verify-chimein` and `
 | Devices | human | Voice with two distinguishable test inputs, then guest device simulator supporting removal or stalled frames | Stop input and revert guest devices |
 | Grants | human | Fresh guest snapshot per state. Record OS microphone and Accessibility grants independently. Only tester grants or denies the specified access | Close System Settings and revert guest |
 | Guest | human | Ready on disposable test machine with dedicated OS settings, disposable Keychain and synthetic profiles only | Remove fixture rows, close dialogs, roll back snapshot |
-| Inline | human | Voice, install nested helper through Cross-App Setup in guest and select it in Keyboard Settings. Use marked-text capable scratch editor | Cancel composition and revert guest including helper |
+| Inline | human | Voice, install the packaged `ChimeIn.app` into `~/Library/Input Methods/ChimeIn.app` in guest, register via `ChimeInIME --register-input-source` or Cross-App Setup, and select `ChimeIn` (`茶米输入法`) in Keyboard Settings. Use marked-text capable scratch editor | Cancel composition, restore input source, and remove test copy from `~/Library/Input Methods/ChimeIn.app` |
 | Batch | human | Guest with only verified Qwen and no streaming cache before launch | Discard isolated guest cache |
 | BatchOnly | human | Guest with only one verified batch-only model such as Qwen3-ASR 1.7B, SenseVoice Small, or Parakeet, and neither Qwen3-ASR 0.6B nor Nemotron installed | Discard isolated guest cache |
 | Missing | human | Empty guest model directories, use window-only startup below | Cancel transfers and discard guest volume |

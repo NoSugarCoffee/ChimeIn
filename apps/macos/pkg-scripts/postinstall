@@ -1,0 +1,68 @@
+#!/bin/bash
+set -euo pipefail
+
+APP="/Library/Input Methods/ChimeIn.app"
+if [[ ! -d "$APP" ]]; then
+  echo "ChimeIn.app was not installed at $APP" >&2
+  exit 1
+fi
+
+# Input Methods bundles are owned by root and readable by every user.
+chown -R root:wheel "$APP"
+chmod -R a+rX "$APP"
+chmod 755 "$APP/Contents/MacOS/chimein" "$APP/Contents/MacOS/ChimeInIME"
+chmod 755 "$APP/Contents/Frameworks/librime.1.19.2.dylib"
+
+LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+
+console_user="$(stat -f %Su /dev/console || true)"
+if [[ -n "$console_user" && "$console_user" != "root" ]]; then
+  user_home="$(dscl . -read "/Users/$console_user" NFSHomeDirectory | awk '{print $2}')"
+  uid="$(id -u "$console_user")"
+
+  # Stop previous Input Method and companion host processes from both system and
+  # user Input Methods locations (and any legacy helper) so the newly installed
+  # ChimeInIME never reuses a stale host process sharing the same bundle ID.
+  # Never touch Application Support, Keychain, or /Applications/ChimeIn.app.
+  pkill -u "$uid" -f "^/Library/Input Methods/ChimeIn\\.app/Contents/MacOS/" >/dev/null 2>&1 || true
+  pkill -u "$uid" -f "^${user_home}/Library/Input Methods/ChimeIn\\.app/Contents/MacOS/" >/dev/null 2>&1 || true
+  pkill -u "$uid" -f "ChimeIn Inline\\.app/Contents/MacOS/ChimeInInline" >/dev/null 2>&1 || true
+
+  # Remove leftover helper copies. Never touch Application Support or Keychain.
+  for leftover in \
+    "$user_home/Library/Input Methods/ChimeIn Inline.app" \
+    "/Library/Input Methods/ChimeIn Inline.app"; do
+    if [[ -d "$leftover" ]]; then
+      rm -rf "$leftover"
+    fi
+  done
+
+  # Refresh LaunchServices and register the input source in the console user's session.
+  if [[ -x "$LSREGISTER" ]]; then
+    launchctl asuser "$uid" "$LSREGISTER" -f "$APP" >/dev/null 2>&1 || true
+  fi
+  registered=0
+  for attempt in 1 2 3; do
+    if launchctl asuser "$uid" "$APP/Contents/MacOS/ChimeInIME" --register-input-source >/dev/null; then
+      registered=1
+      break
+    fi
+    sleep 1
+  done
+  if [[ "$registered" -ne 1 ]]; then
+    echo "Failed to register ChimeIn input source for user $console_user (uid $uid)" >&2
+    exit 1
+  fi
+
+  # Restart imklaunchagent in the user's GUI session so cold-start IMK activation
+  # recognizes the newly installed bundle without LaunchInputMethod status=-50.
+  # launchd respawns com.apple.imklaunchagent on demand (launchctl kickstart -k is
+  # blocked by SIP on Apple system agents, whereas SIGTERM via killall works).
+  killall -u "$console_user" imklaunchagent >/dev/null 2>&1 || true
+fi
+
+if [[ -d "/Applications/ChimeIn.app" ]]; then
+  echo "An older ChimeIn.app remains in /Applications. Quit it, then add 茶米输入法 in System Settings → Keyboard → Input Sources."
+fi
+
+exit 0
