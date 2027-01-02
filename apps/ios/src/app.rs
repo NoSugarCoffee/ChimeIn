@@ -658,7 +658,7 @@ fn Dictation() -> impl IntoElement {
         .pt_safe_area_plus(px(16.0))
         .pb(|| px(safe_area().bottom.0.max(keyboard_height().0) + 12.0))
         .px_5()
-        .gap_4()
+        .gap_3()
         .child(
             view()
                 .flex_row()
@@ -685,98 +685,102 @@ fn Dictation() -> impl IntoElement {
                         ),
                 ),
         )
-        .child(when(
-            || keyboard_height().0 == 0.,
-            || {
-                view()
-                    .gap_2()
-                    .pt_3()
-                    .child(
-                        text(|| tr("语音听写", "Dictation"))
-                            .text_size(px(32.))
-                            .font_weight(FontWeight::BOLD)
-                            .text_color(ink),
-                    )
-                    .child(
-                        text(|| {
-                            tr(
-                                "中文和中英混说 · 无需切换系统拼音",
-                                "Mandarin with English · Keep your keyboard",
-                            )
-                        })
-                        .text_color(muted),
-                    )
-            },
-        ))
         .child(
-            view()
-                .flex_1()
-                .rounded(px(26.))
-                .p_4()
-                .gap_2()
-                .bg(|| tone(0xffffff, 0x151d2b))
-                .child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .child(
-                            text(|| tr("听写结果", "Transcript"))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(ink),
-                        )
-                        .child(
-                            button()
-                                .px_4()
-                                .h(px(44.))
-                                .rounded_full()
-                                .justify_center()
-                                .disabled(move || disabled() || is_empty())
-                                .disabled_style(|s| s.opacity(0.5))
-                                .on_press(move || {
-                                    dismiss_keyboard();
-                                    let text = draft.get_untracked();
-                                    copy_local(&text);
-                                    copied.set(true);
-                                })
-                                .bg(|| tone(0xd3e3fd, 0x12386b))
+            scroll().flex_1().child(
+                view()
+                    .gap_4()
+                    .pb(px(12.0))
+                    .child(when(
+                        || keyboard_height().0 == 0.,
+                        || {
+                            view()
+                                .gap_1()
+                                .pt_1()
                                 .child(
-                                    text(move || {
-                                        if copied.get() {
-                                            tr("已复制", "Copied")
-                                        } else {
-                                            tr("复制", "Copy")
-                                        }
+                                    text(|| tr("语音听写", "Dictation"))
+                                        .text_size(px(30.))
+                                        .font_weight(FontWeight::BOLD)
+                                        .text_color(ink),
+                                )
+                                .child(
+                                    text(|| {
+                                        tr(
+                                            "中文和中英混说 · 无需切换系统拼音",
+                                            "Mandarin with English · Keep your keyboard",
+                                        )
                                     })
-                                    .text_color(|| tone(0x0842a0, 0xc2e0ff))
-                                    .font_weight(FontWeight::SEMIBOLD),
-                                ),
-                        ),
-                )
-                .child(
-                    input()
-                        .multiline(true)
-                        .flex_1()
-                        .text_size(px(19.))
-                        .text_color(ink)
-                        .placeholder(|| {
-                            tr(
-                                "说完后，在这里修改文字…",
-                                "Edit your words here after dictation…",
+                                    .text_color(muted),
+                                )
+                        },
+                    ))
+                    .child(
+                        view()
+                            .rounded(px(22.))
+                            .p_4()
+                            .gap_3()
+                            .bg(|| tone(0xffffff, 0x151d2b))
+                            .child(
+                                view()
+                                    .flex_row()
+                                    .items_center()
+                                    .justify_between()
+                                    .child(
+                                        text(|| tr("听写结果", "Transcript"))
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(ink),
+                                    )
+                                    .child(
+                                        button()
+                                            .px_4()
+                                            .h(px(40.))
+                                            .rounded_full()
+                                            .justify_center()
+                                            .disabled(move || disabled() || is_empty())
+                                            .disabled_style(|s| s.opacity(0.5))
+                                            .on_press(move || {
+                                                dismiss_keyboard();
+                                                let text = draft.get_untracked();
+                                                copy_local(&text);
+                                                copied.set(true);
+                                            })
+                                            .bg(|| tone(0xd3e3fd, 0x12386b))
+                                            .child(
+                                                text(move || {
+                                                    if copied.get() {
+                                                        tr("已复制", "Copied")
+                                                    } else {
+                                                        tr("复制", "Copy")
+                                                    }
+                                                })
+                                                .text_color(|| tone(0x0842a0, 0xc2e0ff))
+                                                .font_weight(FontWeight::SEMIBOLD),
+                                            ),
+                                    ),
                             )
-                        })
-                        .placeholder_color(muted)
-                        .value(move || draft.get())
-                        .disabled(disabled)
-                        .on_change(move |value: &str| {
-                            if shared.get_untracked() != 0 {
-                                revoke();
-                            }
-                            draft.set(value.to_owned());
-                            copied.set(false);
-                            publish_ready_voice_edit(value);
-                        }),
-                )
+                            .child(
+                                input()
+                                    .multiline(true)
+                                    .h(px(96.))
+                                    .text_size(px(18.))
+                                    .text_color(ink)
+                                    .placeholder(|| {
+                                        tr(
+                                            "说完后，在这里修改文字…",
+                                            "Edit your words here after dictation…",
+                                        )
+                                    })
+                                    .placeholder_color(muted)
+                                    .value(move || draft.get())
+                                    .disabled(disabled)
+                                    .on_change(move |value: &str| {
+                                        if shared.get_untracked() != 0 {
+                                            revoke();
+                                        }
+                                        draft.set(value.to_owned());
+                                        copied.set(false);
+                                        publish_ready_voice_edit(value);
+                                    }),
+                            )
                 .child(
                     text(move || {
                         if shared.get() > 0 {
@@ -1000,57 +1004,73 @@ fn Dictation() -> impl IntoElement {
             })
             .text_color(muted)
             .text_size(px(13.)),
+        ),
+            ),
         )
-        .child(text(move || {
-            let _ = deploy_epoch.get();
-            if let Some(error) = model_error() {
-                return error;
-            }
-            if let Some(error) = deploy_error() {
-                format!(
-                    "{} {error}",
-                    tr(
-                        "打字词典部署失败，点按重试。",
-                        "Typing dictionary deployment failed. Tap to retry.",
-                    )
-                )
-            } else {
-                status(phase.get()).to_owned()
-            }
-        }).text_color(move || {
-            if matches!(
-                phase.get(),
-                Phase::Ready | Phase::Loading | Phase::Processing | Phase::Starting | Phase::Downloading
-            ) {
-                muted()
-            } else if listening() {
-                tone(0x08695e, 0x2dd4bf)
-            } else {
-                tone(0xb91c1c, 0xf87171)
-            }
-        }))
         .child(
-            button()
-                .h(px(64.))
-                .rounded_full()
-                .justify_center()
-                .items_center()
-                .disabled(move || phase.get().action() == Action::Wait && deploy_error().is_none())
-                .disabled_style(|s| s.opacity(0.65))
-                .active(|s| s.opacity(0.8))
-                .on_press(|| send(Event::Tap))
-                .bg(move || {
-                    if listening() {
-                        tone(0xb91c1c, 0xf87171)
-                    } else {
-                        blue()
-                    }
-                })
+            view()
+                .gap_2()
                 .child(
-                    text(move || label(phase.get(), !is_empty()))
-                        .font_weight(FontWeight::BOLD)
-                        .text_size(px(20.))
-                        .text_color(|| tone(0xffffff, 0x0b254a)),
+                    text(move || {
+                        let _ = deploy_epoch.get();
+                        if let Some(error) = model_error() {
+                            return error;
+                        }
+                        if let Some(error) = deploy_error() {
+                            format!(
+                                "{} {error}",
+                                tr(
+                                    "打字词典部署失败，点按重试。",
+                                    "Typing dictionary deployment failed. Tap to retry.",
+                                )
+                            )
+                        } else {
+                            status(phase.get()).to_owned()
+                        }
+                    })
+                    .text_size(px(13.))
+                    .text_color(move || {
+                        if matches!(
+                            phase.get(),
+                            Phase::Ready
+                                | Phase::Loading
+                                | Phase::Processing
+                                | Phase::Starting
+                                | Phase::Downloading
+                        ) {
+                            muted()
+                        } else if listening() {
+                            tone(0x08695e, 0x2dd4bf)
+                        } else {
+                            tone(0xb91c1c, 0xf87171)
+                        }
+                    }),
+                )
+                .child(
+                    button()
+                        .h(px(58.))
+                        .rounded_full()
+                        .justify_center()
+                        .items_center()
+                        .disabled(move || {
+                            phase.get().action() == Action::Wait && deploy_error().is_none()
+                        })
+                        .disabled_style(|s| s.opacity(0.65))
+                        .active(|s| s.opacity(0.8))
+                        .on_press(|| send(Event::Tap))
+                        .bg(move || {
+                            if listening() {
+                                tone(0xb91c1c, 0xf87171)
+                            } else {
+                                blue()
+                            }
+                        })
+                        .child(
+                            text(move || label(phase.get(), !is_empty()))
+                                .font_weight(FontWeight::BOLD)
+                                .text_size(px(19.))
+                                .text_color(|| tone(0xffffff, 0x0b254a)),
+                        ),
                 ),
         )
 }

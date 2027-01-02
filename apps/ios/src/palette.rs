@@ -1,64 +1,26 @@
-//! Semantic keyboard colors from `DESIGN.md` §3 Light and Dark tokens.
+//! iOS keyboard palette adapter backed by `chimein_core::theme`.
 
-/// Keyboard surface, key, and candidate colors for one appearance.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct KeyboardPalette {
-    pub canvas: u32,
-    pub key: u32,
-    pub function_key: u32,
-    pub candidate: u32,
-    pub candidate_highlight: u32,
-    pub candidate_highlight_text: u32,
-    pub text: u32,
-    pub text_secondary: u32,
-    pub accent: u32,
-    pub voice: u32,
-    pub voice_text: u32,
+use chimein_core::theme::{
+    AppearanceMode, AppearanceTheme, IosKeyboardMetrics, IosKeyboardPalette,
+};
+
+/// Active iOS keyboard color tokens (defaults to `AppearanceTheme::SystemNative`).
+pub type KeyboardPalette = IosKeyboardPalette;
+
+/// Active iOS keyboard layout metrics.
+pub type KeyboardMetrics = IosKeyboardMetrics;
+
+/// Resolves the iOS keyboard palette for the given appearance and theme.
+#[must_use]
+pub const fn palette_for(theme: AppearanceTheme, dark: bool) -> KeyboardPalette {
+    IosKeyboardPalette::resolve(theme, AppearanceMode::from_dark(dark))
 }
 
-impl KeyboardPalette {
-    #[must_use]
-    pub const fn light() -> Self {
-        Self {
-            canvas: 0xeef3fa,
-            key: 0xffffff,
-            function_key: 0xf8fafd,
-            candidate: 0xffffff,
-            candidate_highlight: 0xd3e3fd,
-            candidate_highlight_text: 0x0842a0,
-            text: 0x182436,
-            text_secondary: 0x4b5b73,
-            accent: 0x0b57d0,
-            voice: 0x0d9488,
-            voice_text: 0xffffff,
-        }
-    }
-
-    #[must_use]
-    pub const fn dark() -> Self {
-        Self {
-            canvas: 0x0b0f18,
-            key: 0x151d2b,
-            function_key: 0x1b2436,
-            candidate: 0x151d2b,
-            candidate_highlight: 0x12386b,
-            candidate_highlight_text: 0xc2e0ff,
-            text: 0xf1f5fb,
-            text_secondary: 0x9fb0c9,
-            accent: 0x8ab4f8,
-            voice: 0x2dd4bf,
-            voice_text: 0x0b254a,
-        }
-    }
-
-    #[must_use]
-    pub const fn for_dark(dark: bool) -> Self {
-        if dark {
-            Self::dark()
-        } else {
-            Self::light()
-        }
-    }
+/// Resolves the default `SystemNative` keyboard palette for Light or Dark mode.
+#[cfg(test)]
+#[must_use]
+pub const fn system_palette(dark: bool) -> KeyboardPalette {
+    palette_for(AppearanceTheme::SystemNative, dark)
 }
 
 #[cfg(test)]
@@ -66,19 +28,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn light_and_dark_palettes_follow_design_tokens() {
-        let light = KeyboardPalette::light();
-        let dark = KeyboardPalette::dark();
-        assert_eq!(light.canvas, 0xeef3fa);
+    fn system_native_light_and_dark_palettes_match_iphone_hierarchy() {
+        let light = system_palette(false);
+        let dark = system_palette(true);
+        assert_eq!(light.canvas, 0xd8dbe0);
         assert_eq!(light.key, 0xffffff);
-        assert_eq!(light.candidate_highlight, 0xd3e3fd);
+        assert_eq!(light.function_key, 0xadb3bc);
+        assert_eq!(light.space_key, light.key);
         assert_eq!(light.voice, 0x0d9488);
-        assert_eq!(dark.canvas, 0x0b0f18);
-        assert_eq!(dark.key, 0x151d2b);
-        assert_eq!(dark.candidate_highlight, 0x12386b);
+
+        assert_eq!(dark.canvas, 0x1c1c1e);
+        assert_eq!(dark.key, 0x5c5c60);
+        assert_eq!(dark.function_key, 0x363638);
+        assert_eq!(dark.space_key, dark.key);
         assert_eq!(dark.voice, 0x2dd4bf);
         assert_ne!(light.text, dark.text);
-        assert_eq!(KeyboardPalette::for_dark(false), light);
-        assert_eq!(KeyboardPalette::for_dark(true), dark);
+        assert_ne!(
+            palette_for(AppearanceTheme::SystemNative, false).canvas,
+            palette_for(AppearanceTheme::ChamiWarmPaper, false).canvas
+        );
     }
 }

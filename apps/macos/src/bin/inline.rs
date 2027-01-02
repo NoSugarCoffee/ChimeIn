@@ -2,6 +2,7 @@ use chimein_core::{
     dictionary::PersonalDictionary,
     input::{Composition, Edit, TextTarget},
     punctuation::{apply_trailing_punctuation, clip_after_caret, CaretContext, AFTER_CARET_LIMIT},
+    theme::{AppearanceTheme, MacPanelMaterial, Rgba},
     typing::{
         CompositionState, PersonalDictionaryTypingEngine, TypingEngine, UserDictionaryConfig,
     },
@@ -32,13 +33,14 @@ use objc2_app_kit::{
     NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua,
     NSApplication, NSBackingStoreType, NSBezierPath, NSColor, NSEvent, NSEventMask,
     NSEventModifierFlags, NSEventType, NSFont, NSFontAttributeName, NSFontWeightMedium,
-    NSFontWeightRegular, NSForegroundColorAttributeName, NSMenu, NSMenuItem, NSPanel,
-    NSRunningApplication, NSScreen, NSStringDrawing, NSView, NSWindowCollectionBehavior,
-    NSWindowStyleMask, NSWorkspace,
+    NSFontWeightRegular, NSForegroundColorAttributeName, NSImage, NSImageResizingMode, NSMenu,
+    NSMenuItem, NSPanel, NSRunningApplication, NSScreen, NSStringDrawing, NSView,
+    NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView,
+    NSWindowCollectionBehavior, NSWindowStyleMask, NSWorkspace,
 };
 use objc2_foundation::{
-    NSArray, NSAttributedString, NSBundle, NSDictionary, NSLocale, NSNotFound, NSPoint, NSRange,
-    NSRect, NSSize, NSString,
+    NSArray, NSAttributedString, NSBundle, NSDictionary, NSEdgeInsets, NSLocale, NSNotFound,
+    NSPoint, NSRange, NSRect, NSSize, NSString,
 };
 use objc2_input_method_kit::{IMKInputController, IMKServer};
 use std::{
@@ -160,6 +162,7 @@ fn imk_after_caret(proxy: &AnyObject) -> Option<String> {
 
 struct NativePanel {
     window: Retained<CandidatePanel>,
+    backdrop: Retained<NSVisualEffectView>,
     view: Retained<CandidatePanelView>,
 }
 
@@ -242,6 +245,7 @@ thread_local! {
     static PANEL_STATE: RefCell<CandidatePanelState> = const { RefCell::new(CandidatePanelState {
         visible: false,
         dark_mode: false,
+        theme: AppearanceTheme::SystemNative,
         layout: None,
     }) };
     static PANEL_UI: RefCell<Option<NativePanel>> = const { RefCell::new(None) };
@@ -291,6 +295,19 @@ fn color_hex(hex: u32, alpha: f64) -> Retained<NSColor> {
     NSColor::colorWithSRGBRed_green_blue_alpha(r, g, b, alpha)
 }
 
+fn color_rgba(rgba: Rgba) -> Retained<NSColor> {
+    let (r, g, b, a) = rgba.channels();
+    NSColor::colorWithSRGBRed_green_blue_alpha(r, g, b, a)
+}
+
+fn ns_material(material: MacPanelMaterial) -> NSVisualEffectMaterial {
+    match material {
+        MacPanelMaterial::Popover => NSVisualEffectMaterial::Popover,
+        MacPanelMaterial::Menu => NSVisualEffectMaterial::Menu,
+        MacPanelMaterial::HudWindow => NSVisualEffectMaterial::HUDWindow,
+    }
+}
+
 fn text_attributes(font: &NSFont, color: &NSColor) -> Retained<NSDictionary<NSString, AnyObject>> {
     unsafe {
         let keys: [&NSString; 2] = [NSFontAttributeName, NSForegroundColorAttributeName];
@@ -320,26 +337,66 @@ fn draw_text(text: &str, x: f64, y: f64, font: &NSFont, color: &NSColor) {
     }
 }
 
-fn draw_panel_layout(layout: &PanelLayout, palette: PanelPalette) {
-    let bounds = NSRect::new(
+fn rounded_mask_image(radius: f64) -> Retained<NSImage> {
+    let edge = (radius * 2.0 + 2.0).ceil();
+    let size = NSSize::new(edge, edge);
+    let block = block2::RcBlock::new(move |rect: NSRect| {
+        let path = NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(rect, radius, radius);
+        NSColor::blackColor().setFill();
+        path.fill();
+        Bool::YES
+    });
+    let img = NSImage::imageWithSize_flipped_drawingHandler(size, false, &block);
+    img.setCapInsets(NSEdgeInsets {
+        top: radius,
+        left: radius,
+        bottom: radius,
+        right: radius,
+    });
+    // NSImageResizingModeStretch == 1
+    img.setResizingMode(NSImageResizingMode(1));
+    img
+}
+
+fn draw_panel_layout(layout: &PanelLayout, palette: PanelPalette, dark: bool) {
+    // Subtle translucent polish over the native NSVisualEffectView frosted-glass backdrop.
+    let fill_rect = NSRect::new(
+        NSPoint::new(0.0, 0.0),
+        NSSize::new(layout.width.max(1.0), layout.height.max(1.0)),
+    );
+    let fill_path = NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(
+        fill_rect,
+        PANEL_CORNER_RADIUS,
+        PANEL_CORNER_RADIUS,
+    );
+    color_rgba(palette.surface_tint).setFill();
+    fill_path.fill();
+
+    // Crisp 1pt hairline border (plus subtle luminous inner rim in dark mode).
+    let border_rect = NSRect::new(
         NSPoint::new(0.5, 0.5),
         NSSize::new(
             (layout.width - 1.0).max(1.0),
             (layout.height - 1.0).max(1.0),
         ),
     );
-    let bg_path = NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(
-        bounds,
-        PANEL_CORNER_RADIUS,
-        PANEL_CORNER_RADIUS,
+    let border_path = NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(
+        border_rect,
+        (PANEL_CORNER_RADIUS - 0.5).max(1.0),
+        (PANEL_CORNER_RADIUS - 0.5).max(1.0),
     );
-    color_hex(palette.surface_card, 0.98).setFill();
-    bg_path.fill();
-    color_hex(palette.border_card, 1.0).setStroke();
-    bg_path.setLineWidth(1.0);
-    bg_path.stroke();
+    if dark {
+        color_rgba(palette.border_inner_highlight).setStroke();
+        border_path.setLineWidth(1.0);
+        border_path.stroke();
+    } else {
+        color_rgba(palette.border_outer).setStroke();
+        border_path.setLineWidth(1.0);
+        border_path.stroke();
+    }
 
-    let preedit_font = NSFont::systemFontOfSize(PREEDIT_FONT_SIZE);
+    let preedit_font =
+        unsafe { NSFont::systemFontOfSize_weight(PREEDIT_FONT_SIZE, NSFontWeightMedium) };
     let index_font = unsafe {
         NSFont::monospacedDigitSystemFontOfSize_weight(INDEX_FONT_SIZE, NSFontWeightRegular)
     };
@@ -349,9 +406,11 @@ fn draw_panel_layout(layout: &PanelLayout, palette: PanelPalette) {
 
     let text_primary = color_hex(palette.text_primary, 1.0);
     let text_secondary = color_hex(palette.text_secondary, 1.0);
-    let accent_tonal = color_hex(palette.accent_tonal, 1.0);
-    let accent_on_tonal = color_hex(palette.accent_on_tonal, 1.0);
+    let highlight_fill = color_rgba(palette.highlight_fill);
+    let highlight_text = color_hex(palette.highlight_text, 1.0);
+    let highlight_index = color_rgba(palette.highlight_index);
     let status_local = color_hex(palette.status_local, 1.0);
+    let status_local_on_highlight = color_hex(palette.status_local_on_highlight, 1.0);
 
     if !layout.preedit.is_empty() {
         draw_text(
@@ -398,7 +457,7 @@ fn draw_panel_layout(layout: &PanelLayout, palette: PanelPalette) {
     }
 
     if let Some(div_y) = layout.divider_y {
-        color_hex(palette.border_subtle, 1.0).setStroke();
+        color_rgba(palette.divider).setStroke();
         NSBezierPath::strokeLineFromPoint_toPoint(
             NSPoint::new(10.0, div_y),
             NSPoint::new((layout.width - 10.0).max(10.0), div_y),
@@ -416,17 +475,17 @@ fn draw_panel_layout(layout: &PanelLayout, palette: PanelPalette) {
                 PILL_CORNER_RADIUS,
                 PILL_CORNER_RADIUS,
             );
-            accent_tonal.setFill();
+            highlight_fill.setFill();
             pill_path.fill();
         }
 
         let num_color = if cell.highlighted {
-            &accent_on_tonal
+            &highlight_index
         } else {
             &text_secondary
         };
         let label_color = if cell.highlighted {
-            &accent_on_tonal
+            &highlight_text
         } else {
             &text_primary
         };
@@ -439,7 +498,7 @@ fn draw_panel_layout(layout: &PanelLayout, palette: PanelPalette) {
         draw_text(
             &cell.key_label,
             cell.key_x,
-            cell.pill_rect.y + 6.0,
+            cell.pill_rect.y + 6.5,
             &index_font,
             num_color,
         );
@@ -454,7 +513,11 @@ fn draw_panel_layout(layout: &PanelLayout, palette: PanelPalette) {
         if let Some((cx, cy)) = cell.dot_center {
             let dot = NSRect::new(NSPoint::new(cx - 2.0, cy - 2.0), NSSize::new(4.0, 4.0));
             let dot_path = NSBezierPath::bezierPathWithOvalInRect(dot);
-            status_local.setFill();
+            if cell.highlighted {
+                status_local_on_highlight.setFill();
+            } else {
+                status_local.setFill();
+            }
             dot_path.fill();
         }
     }
@@ -501,7 +564,7 @@ define_class!(
             boundary((), || {
                 PANEL_STATE.with_borrow(|state| {
                     if let Some(layout) = &state.layout {
-                        draw_panel_layout(layout, state.palette());
+                        draw_panel_layout(layout, state.palette(), state.dark_mode);
                     }
                 });
             });
@@ -554,10 +617,26 @@ fn ensure_panel(mtm: MainThreadMarker) {
                 | NSWindowCollectionBehavior::IgnoresCycle,
         );
 
+        let backdrop = NSVisualEffectView::initWithFrame(NSVisualEffectView::alloc(mtm), frame);
+        backdrop.setMaterial(NSVisualEffectMaterial::Popover);
+        backdrop.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
+        backdrop.setState(NSVisualEffectState::Active);
+        backdrop.setMaskImage(Some(&rounded_mask_image(PANEL_CORNER_RADIUS)));
+        backdrop.setWantsLayer(true);
+        if let Some(layer) = backdrop.layer() {
+            layer.setCornerRadius(PANEL_CORNER_RADIUS);
+            layer.setMasksToBounds(true);
+        }
+
         let view: Retained<CandidatePanelView> =
             unsafe { msg_send![CandidatePanelView::alloc(mtm), initWithFrame: frame] };
-        window.setContentView(Some(&view));
-        *slot = Some(NativePanel { window, view });
+        backdrop.addSubview(&view);
+        window.setContentView(Some(&backdrop));
+        *slot = Some(NativePanel {
+            window,
+            backdrop,
+            view,
+        });
     });
 }
 
@@ -691,6 +770,7 @@ fn show_panel(mtm: MainThreadMarker, client: &AnyObject, state: &CompositionStat
         NSSize::new(placed.width, placed.height),
     );
 
+    let palette = PANEL_STATE.with_borrow(|panel_state| panel_state.palette());
     PANEL_UI.with_borrow(|slot| {
         if let Some(panel) = slot.as_ref() {
             let appearance_name = if dark {
@@ -698,12 +778,19 @@ fn show_panel(mtm: MainThreadMarker, client: &AnyObject, state: &CompositionStat
             } else {
                 unsafe { NSAppearanceNameAqua }
             };
-            panel
-                .window
-                .setAppearance(NSAppearance::appearanceNamed(appearance_name).as_deref());
+            let appearance = NSAppearance::appearanceNamed(appearance_name);
+            panel.window.setAppearance(appearance.as_deref());
+            panel.backdrop.setAppearance(appearance.as_deref());
+            panel.backdrop.setMaterial(ns_material(palette.material));
             panel.window.setFrame_display(frame, true);
+            panel.backdrop.setFrame(view_bounds);
+            if let Some(layer) = panel.backdrop.layer() {
+                layer.setCornerRadius(PANEL_CORNER_RADIUS);
+                layer.setMasksToBounds(true);
+            }
             panel.view.setFrame(view_bounds);
             panel.view.setNeedsDisplay(true);
+            panel.window.invalidateShadow();
             panel.window.orderFrontRegardless();
         }
     });
@@ -1423,15 +1510,124 @@ unsafe extern "C" {
     fn TISRegisterInputSource(url: &objc2_core_foundation::CFURL) -> i32;
 }
 
+fn run_panel_preview(mtm: MainThreadMarker, args: &[String]) -> anyhow::Result<()> {
+    let pos = args
+        .iter()
+        .position(|a| a == "--preview-panel")
+        .unwrap_or(0);
+    let mode = args.get(pos + 1).map(String::as_str).unwrap_or("light");
+    let dark = mode == "dark";
+    let theme = args
+        .windows(2)
+        .find_map(|w| (w[0] == "--theme").then_some(w[1].as_str()))
+        .map(|value| match value {
+            "chami_warm_paper" => AppearanceTheme::ChamiWarmPaper,
+            _ => AppearanceTheme::SystemNative,
+        })
+        .unwrap_or_default();
+    let seconds: u64 = args
+        .windows(2)
+        .find_map(|w| (w[0] == "--seconds").then_some(w[1].as_str()))
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(4);
+
+    let state = CompositionState {
+        preedit: "ni hao".into(),
+        caret_utf16: 6,
+        raw_input: "nihao".into(),
+        candidates: vec![
+            chimein_core::typing::Candidate::engine("你好", None),
+            chimein_core::typing::Candidate::personal("ChimeIn", None),
+            chimein_core::typing::Candidate::engine("拟好", None),
+            chimein_core::typing::Candidate::engine("尼豪", None),
+            chimein_core::typing::Candidate::engine("泥嚎", None),
+        ],
+        highlighted_index: 0,
+        page_no: 0,
+        has_more: true,
+    };
+
+    ensure_panel(mtm);
+    let layout = PANEL_STATE
+        .with_borrow_mut(|panel_state| {
+            panel_state.set_theme(theme);
+            panel_state.set_dark_mode(dark);
+            panel_state
+                .show(&state, measure_text_appkit)
+                .then(|| panel_state.layout.clone())
+                .flatten()
+        })
+        .ok_or_else(|| anyhow::anyhow!("preview panel produced empty layout"))?;
+
+    let screen = visible_screen_for_caret(mtm, Rect::default());
+    let placed = Rect::new(
+        (screen.x + (screen.width - layout.width) * 0.5).round(),
+        (screen.y + (screen.height - layout.height) * 0.55).round(),
+        layout.width,
+        layout.height,
+    );
+    let frame = NSRect::new(
+        NSPoint::new(placed.x, placed.y),
+        NSSize::new(placed.width, placed.height),
+    );
+    let view_bounds = NSRect::new(
+        NSPoint::new(0.0, 0.0),
+        NSSize::new(placed.width, placed.height),
+    );
+    let palette = PANEL_STATE.with_borrow(|panel_state| panel_state.palette());
+
+    let mut win_id: isize = 0;
+    PANEL_UI.with_borrow(|slot| {
+        if let Some(panel) = slot.as_ref() {
+            let appearance_name = if dark {
+                unsafe { NSAppearanceNameDarkAqua }
+            } else {
+                unsafe { NSAppearanceNameAqua }
+            };
+            let appearance = NSAppearance::appearanceNamed(appearance_name);
+            panel.window.setAppearance(appearance.as_deref());
+            panel.backdrop.setAppearance(appearance.as_deref());
+            panel.backdrop.setMaterial(ns_material(palette.material));
+            panel.window.setFrame_display(frame, true);
+            panel.backdrop.setFrame(view_bounds);
+            if let Some(layer) = panel.backdrop.layer() {
+                layer.setCornerRadius(PANEL_CORNER_RADIUS);
+                layer.setMasksToBounds(true);
+            }
+            panel.view.setFrame(view_bounds);
+            panel.view.setNeedsDisplay(true);
+            panel.window.invalidateShadow();
+            panel.window.orderFrontRegardless();
+            win_id = panel.window.windowNumber();
+        }
+    });
+    println!("PREVIEW_WINDOW_ID={win_id}");
+    println!(
+        "PREVIEW_RECT={},{},{},{}",
+        placed.x, placed.y, placed.width, placed.height
+    );
+    let app = NSApplication::sharedApplication(mtm);
+    later(Duration::from_secs(seconds), |_| {
+        hide_panel();
+        std::process::exit(0);
+    });
+    app.run();
+    Ok(())
+}
+
 fn main() -> anyhow::Result<()> {
     let mtm = MainThreadMarker::new().unwrap();
-    if std::env::args().any(|a| a == "--register-input-source") {
+    let args: Vec<String> = std::env::args().collect();
+    if args.iter().any(|a| a == "--register-input-source") {
         return register_input_source();
     }
     let app = NSApplication::sharedApplication(mtm);
     let _ = Controller::class();
     let _ = CandidatePanel::class();
     let _ = CandidatePanelView::class();
+    if args.iter().any(|a| a == "--preview-panel") {
+        return run_panel_preview(mtm, &args);
+    }
     let bundle = NSBundle::mainBundle();
     let name = bundle
         .objectForInfoDictionaryKey(&NSString::from_str("InputMethodConnectionName"))
