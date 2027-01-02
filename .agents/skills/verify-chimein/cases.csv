@@ -150,17 +150,17 @@ U148,writing-add-connection,M118,Writing,In Add replace Base URL with fixture lo
 U149,writing-add-connection,M118,Writing,In Add set Model to cedar-2 then Save,"Matching model on row, in JSON and Edit"
 U150,writing-add-connection,M118,Writing,Select OpenAI-Compatible and save fixture A,open_ai_compatible persisted with no requests
 U151,writing-add-connection,M118,Writing,Select Anthropic Claude and save fixture A,anthropic persisted with no requests
-U152,writing-add-connection,M118,Writing,Switch presets between OpenRouter OpenAI DeepSeek Gemini and Custom then click recommended OpenRouter model chips,"Name, Base URL, Model ID and Key placeholder update immediately with no Ollama option"
+U152,writing-add-connection,M118,Writing,"Switch presets between OpenRouter OpenAI DeepSeek Gemini and Custom, then reselect OpenRouter and click its recommended model chips","Name, Base URL, Model ID and Key placeholder update immediately with no Ollama option"
 U153,writing-add-connection,M118,Guest,Fill A with synthetic key in secure field and Save,"Masked, account exists in guest Keychain, no key field or value in JSON or logs"
 U154,writing-add-connection,M118,Guest,"Test keyed A, edit it leaving Key blank, Save and Test again",Stub reports key_present and no key change for the single A account
 U155,writing-add-connection,M118,Guest,"Test keyed A, change to second synthetic key via Edit then Save and Test again","Stub reports key_present and key_changed, one account for A"
 U156,writing-add-connection,M118,Writing,Start the local stub then save the first local fixture connection,"One selected profile, five public fields, no consent or key, zero requests"
 U157,writing-add-connection,M118,Writing,"Type, Cmd+A, Cmd+V, Backspace, and Tab across Connection name, Base URL, Model ID, and masked API Key in the inline editor","All four inputs accept live keyboard typing, clipboard paste, select-all, deletion, and focus traversal without overwrite"
 U158,writing-add-connection,M118,Writing,"Try blank name, blank model and malformed URL separately on Save","Validation error each time, no new row or orphan account"
-U159,writing-add-connection,M118,Writing,Load legacy connections.json containing local_ollama and inspect Models and Edit,"App loads cleanly without crash, legacy row is manageable, and editor exposes only cloud protocols"
+U159,writing-add-connection,M118,Writing,Load legacy connections.json containing local_ollama and inspect Models and Edit,"App loads cleanly without crash, legacy row remains visible and manageable, editor exposes only cloud protocols, and saving unchanged keeps kind local_ollama"
 U160,writing-add-connection,M118,Fault,"Reject guest Keychain writes and submit a valid keyed profile","Inline Keychain error shown without closing editor or adding profile"
-U161,privacy-consent-grant-revoke,M118,Remote,Enable organizer then change authorized A provider to Anthropic via Edit and Save,"All three grants and binding gone, next dictation sends nothing"
-U162,privacy-consent-grant-revoke,M118,Remote,Enable organizer then change only base URL path from /v1 to /v2 on authorized A and Save,"All grants and binding gone, no inference until reauthorized"
+U161,privacy-consent-grant-revoke,M118,Remote,"Enable organizer then change authorized A provider to Anthropic via Edit, enter a replacement key and Save","All three grants and binding gone, next dictation sends nothing"
+U162,privacy-consent-grant-revoke,M118,Remote,"Enable organizer then change only base URL path from /v1 to /v2 on authorized A, enter a replacement key and Save","All grants and binding gone, no inference until reauthorized"
 U163,privacy-consent-grant-revoke,M118,Remote,Enable organizer then change only model to cedar-2 via Edit and Save,No inherited grants or request after restart
 U164,privacy-consent-grant-revoke,M118,Remote,"Rename authorized A without changing endpoint, provider or model","Same ID and fingerprint, prior authorization unchanged"
 U165,writing-add-connection,M118,Writing,Fill Add with local fixture values then Cancel,"No card, account or file change"

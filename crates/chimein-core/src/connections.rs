@@ -149,18 +149,33 @@ impl ProviderPreset {
 
     /// Infers the closest preset when editing an existing connection profile.
     pub fn detect(profile: &ConnectionProfile) -> Self {
-        let url = profile.normalized_base_url().to_ascii_lowercase();
-        if url.contains("openrouter.ai") {
-            Self::OpenRouter
-        } else if url.contains("api.openai.com") {
-            Self::OpenAi
-        } else if url.contains("api.deepseek.com") {
-            Self::DeepSeek
-        } else if url.contains("generativelanguage.googleapis.com") {
-            Self::Gemini
-        } else {
-            Self::CustomOpenAiCompatible
+        match url_hostname(&profile.normalized_base_url()).as_deref() {
+            Some("openrouter.ai") => Self::OpenRouter,
+            Some("api.openai.com") => Self::OpenAi,
+            Some("api.deepseek.com") => Self::DeepSeek,
+            Some("generativelanguage.googleapis.com") => Self::Gemini,
+            _ => Self::CustomOpenAiCompatible,
         }
+    }
+}
+
+/// Returns the lowercase hostname of an `http`/`https` URL, ignoring userinfo and port.
+fn url_hostname(url: &str) -> Option<String> {
+    let rest = url.split_once("://")?.1;
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let hostport = authority
+        .rsplit_once('@')
+        .map(|(_, host)| host)
+        .unwrap_or(authority);
+    let host = if let Some(inner) = hostport.strip_prefix('[') {
+        inner.split(']').next().unwrap_or_default()
+    } else {
+        hostport.split(':').next().unwrap_or_default()
+    };
+    if host.is_empty() {
+        None
+    } else {
+        Some(host.to_ascii_lowercase())
     }
 }
 
@@ -511,6 +526,43 @@ mod tests {
             ProviderPreset::detect(&custom),
             ProviderPreset::CustomOpenAiCompatible
         );
+
+        for (base_url, expected) in [
+            ("https://OpenRouter.ai/api/v1", ProviderPreset::OpenRouter),
+            (
+                "https://proxy.example/v1/openrouter.ai",
+                ProviderPreset::CustomOpenAiCompatible,
+            ),
+            (
+                "https://openrouter.ai.attacker.test/api/v1",
+                ProviderPreset::CustomOpenAiCompatible,
+            ),
+            (
+                "https://llm.example.com/v1?host=api.openai.com",
+                ProviderPreset::CustomOpenAiCompatible,
+            ),
+            (
+                "https://OpenRouter.ai:443/api/v1",
+                ProviderPreset::OpenRouter,
+            ),
+            (
+                "https://my-deepseek-proxy.example.com/v1",
+                ProviderPreset::CustomOpenAiCompatible,
+            ),
+            (
+                "https://user:pass@api.deepseek.com/v1",
+                ProviderPreset::DeepSeek,
+            ),
+        ] {
+            let profile = ConnectionProfile {
+                id: "detect-host".into(),
+                name: "Detect".into(),
+                kind: ProviderKind::OpenAiCompatible,
+                base_url: base_url.into(),
+                model: "model".into(),
+            };
+            assert_eq!(ProviderPreset::detect(&profile), expected, "{base_url}");
+        }
     }
 
     #[test]

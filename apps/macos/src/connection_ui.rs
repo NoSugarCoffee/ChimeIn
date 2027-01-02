@@ -55,10 +55,41 @@ fn parse_kind(id: &str) -> ProviderKind {
     }
 }
 
+fn saved_kind(preserve_legacy: bool, selected: ProviderKind) -> ProviderKind {
+    if preserve_legacy {
+        ProviderKind::LocalOllama
+    } else {
+        selected.editable_cloud_kind()
+    }
+}
+
+fn destination_changed(
+    original_kind: Option<ProviderKind>,
+    original_base_url: &str,
+    next: &ConnectionProfile,
+) -> bool {
+    let Some(original_kind) = original_kind else {
+        return false;
+    };
+    original_kind != next.kind
+        || original_base_url.trim().trim_end_matches('/') != next.normalized_base_url()
+}
+
+fn needs_replacement_key(
+    destination_changed: bool,
+    secret_empty: bool,
+    has_saved_key: bool,
+) -> bool {
+    destination_changed && secret_empty && has_saved_key
+}
+
 #[derive(Clone, Copy)]
 pub struct Panel {
     open: Signal<bool>,
     editing_id: Signal<Option<String>>,
+    original_kind: Signal<Option<ProviderKind>>,
+    original_base_url: Signal<String>,
+    preserve_legacy_kind: Signal<bool>,
     preset: Signal<ProviderPreset>,
     kind: Signal<ProviderKind>,
     name: Signal<String>,
@@ -74,6 +105,9 @@ impl Panel {
         let this = Self {
             open: signal(false),
             editing_id: signal(None),
+            original_kind: signal(None),
+            original_base_url: signal(String::new()),
+            preserve_legacy_kind: signal(false),
             preset: signal(ProviderPreset::OpenRouter),
             kind: signal(ProviderKind::OpenAiCompatible),
             name: signal(String::new()),
@@ -101,6 +135,9 @@ impl Panel {
 
     pub fn open_new(self) {
         self.editing_id.set(None);
+        self.original_kind.set(None);
+        self.original_base_url.set(String::new());
+        self.preserve_legacy_kind.set(false);
         self.apply_preset(ProviderPreset::OpenRouter);
         self.api_key.set(String::new());
         self.error.set(None);
@@ -110,9 +147,14 @@ impl Panel {
 
     pub fn open_edit(self, existing: ConnectionProfile) {
         let detected = ProviderPreset::detect(&existing);
+        let original_base_url = existing.normalized_base_url();
         self.editing_id.set(Some(existing.id));
+        self.original_kind.set(Some(existing.kind));
+        self.original_base_url.set(original_base_url);
+        self.preserve_legacy_kind
+            .set(existing.kind == ProviderKind::LocalOllama);
         self.preset.set(detected);
-        self.kind.set(existing.kind.editable_cloud_kind());
+        self.kind.set(existing.kind);
         self.name.set(existing.name);
         self.base_url.set(existing.base_url);
         self.model.set(existing.model);
@@ -123,6 +165,10 @@ impl Panel {
     }
 
     pub fn apply_preset(self, preset: ProviderPreset) {
+        if self.preset.get_untracked() != preset {
+            self.api_key.set(String::new());
+        }
+        self.preserve_legacy_kind.set(false);
         self.preset.set(preset);
         self.kind.set(preset.default_kind());
         self.name.set(preset.default_name().to_owned());
@@ -135,6 +181,9 @@ impl Panel {
         self.api_key.set(String::new());
         self.error.set(None);
         self.editing_id.set(None);
+        self.original_kind.set(None);
+        self.original_base_url.set(String::new());
+        self.preserve_legacy_kind.set(false);
         self.open.set(false);
     }
 
@@ -160,7 +209,10 @@ impl Panel {
         let profile = ConnectionProfile {
             id,
             name: self.name.get_untracked().trim().to_owned(),
-            kind: self.kind.get_untracked().editable_cloud_kind(),
+            kind: saved_kind(
+                self.preserve_legacy_kind.get_untracked(),
+                self.kind.get_untracked(),
+            ),
             base_url: self.base_url.get_untracked().trim().to_owned(),
             model: self.model.get_untracked().trim().to_owned(),
         };
@@ -174,6 +226,25 @@ impl Panel {
             return;
         }
         let secret = self.api_key.get_untracked().trim().to_owned();
+        let changed = destination_changed(
+            self.original_kind.get_untracked(),
+            &self.original_base_url.get_untracked(),
+            &profile,
+        );
+        if needs_replacement_key(
+            changed,
+            secret.is_empty(),
+            mac::keychain::get(&profile.id).is_some(),
+        ) {
+            self.error.set(Some(UiText::new(|s| {
+                s.pick(
+                    "更换服务商或接口地址后，请重新输入 API Key。",
+                    "Enter a replacement API key after changing the provider or endpoint.",
+                )
+                .into()
+            })));
+            return;
+        }
         if !secret.is_empty() && !mac::keychain::set(&profile.id, &secret) {
             self.error.set(Some(UiText::new(|s| {
                 s.pick(
@@ -222,6 +293,10 @@ impl Panel {
             move || Some(kind_id(self.kind.get()).into()),
             move |id| {
                 let next = parse_kind(id);
+                if self.kind.get_untracked().editable_cloud_kind() != next {
+                    self.api_key.set(String::new());
+                    self.preserve_legacy_kind.set(false);
+                }
                 self.kind.set(next);
                 self.error.set(None);
             },
@@ -314,11 +389,30 @@ impl Panel {
             move || self.api_key.get(),
             move || {
                 if self.editing_id.get().is_some() {
-                    s.pick(
-                        "留空保持钥匙串中已有 Key",
-                        "Leave blank to keep Keychain key",
-                    )
-                    .to_owned()
+                    let draft = ConnectionProfile {
+                        id: String::new(),
+                        name: String::new(),
+                        kind: saved_kind(self.preserve_legacy_kind.get(), self.kind.get()),
+                        base_url: self.base_url.get(),
+                        model: String::new(),
+                    };
+                    if destination_changed(
+                        self.original_kind.get(),
+                        &self.original_base_url.get(),
+                        &draft,
+                    ) {
+                        s.pick(
+                            "更换目标后请重新输入 API Key",
+                            "Enter a replacement API key for the new destination",
+                        )
+                        .to_owned()
+                    } else {
+                        s.pick(
+                            "留空保持钥匙串中已有 Key",
+                            "Leave blank to keep Keychain key",
+                        )
+                        .to_owned()
+                    }
                 } else {
                     self.preset
                         .get()
@@ -536,5 +630,51 @@ mod tests {
             parse_kind("openai_compatible"),
             ProviderKind::OpenAiCompatible
         );
+    }
+
+    #[test]
+    fn unchanged_legacy_ollama_save_keeps_local_ollama_kind() {
+        assert_eq!(
+            saved_kind(true, ProviderKind::LocalOllama),
+            ProviderKind::LocalOllama
+        );
+        assert_eq!(
+            saved_kind(false, ProviderKind::OpenAiCompatible),
+            ProviderKind::OpenAiCompatible
+        );
+        assert_eq!(
+            saved_kind(false, ProviderKind::Anthropic),
+            ProviderKind::Anthropic
+        );
+    }
+
+    #[test]
+    fn destination_change_requires_a_replacement_key_when_one_is_saved() {
+        let next = ConnectionProfile {
+            id: "1".into(),
+            name: "OpenAI".into(),
+            kind: ProviderKind::OpenAiCompatible,
+            base_url: "https://api.openai.com/v1".into(),
+            model: "gpt-4.1-mini".into(),
+        };
+        assert!(!destination_changed(
+            Some(ProviderKind::OpenAiCompatible),
+            "https://api.openai.com/v1/",
+            &next
+        ));
+        assert!(destination_changed(
+            Some(ProviderKind::OpenAiCompatible),
+            "https://openrouter.ai/api/v1",
+            &next
+        ));
+        assert!(destination_changed(
+            Some(ProviderKind::Anthropic),
+            "https://api.openai.com/v1",
+            &next
+        ));
+        assert!(needs_replacement_key(true, true, true));
+        assert!(!needs_replacement_key(true, false, true));
+        assert!(!needs_replacement_key(false, true, true));
+        assert!(!needs_replacement_key(true, true, false));
     }
 }

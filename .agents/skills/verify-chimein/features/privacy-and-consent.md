@@ -34,5 +34,5 @@ Preconditions:
 ## Gotchas
 
 - `Open Settings` and `Open Accessibility` launch macOS System Settings; avoid clicking them during unattended verification unless you intend to close System Settings afterward.
-- Loopback test/legacy connections (`127.0.0.1` / `localhost`) show `Local loopback · Offline` in `Smart Organization` without redundant cloud consent switches because loopback traffic never leaves the device.
+- Any HTTP loopback connection (`127.0.0.1` / `localhost` / `[::1]`), regardless of provider kind, shows `Local loopback · Offline` in `Smart Organization` without redundant cloud consent switches because loopback traffic never leaves the device.
 - Re-signing `ChimeIn.app` with an ad-hoc identity (`-`) may invalidate a prior macOS Accessibility TCC grant until re-toggled in System Settings; `Accessibility Access` honestly reflects `AXIsProcessTrusted()`.

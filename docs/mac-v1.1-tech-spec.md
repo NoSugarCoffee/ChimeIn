@@ -33,10 +33,10 @@ Match case-insensitively at ASCII letter, digit and underscore boundaries, inclu
 - **Provider kinds:**
   - `OpenAiCompatible` (OpenRouter first-class preset, OpenAI, DeepSeek, Gemini, custom OpenAI-compatible HTTPS endpoints)
   - `Anthropic` (`x-api-key`, `anthropic-version: 2023-06-01`, `/v1/messages`)
-  - `LocalOllama` (legacy deserialization-only variant so older `connections.json` files load without crashing; not exposed for creation in the UI)
+  - `LocalOllama` (legacy variant retained so older `connections.json` files load and existing loopback profiles continue to work; not exposed for creation in the UI)
 - **Destination fingerprint:** `format!("{:?}|{}|{}", kind, normalized_base_url, model)`.
 - **Consent check (`PrivacyConsent::is_authorized_for(task, connection)`):**
-  - Loopback test/legacy endpoint (`127.0.0.1` / `localhost` / `[::1]`): treated as local loopback without external network egress.
+  - Any HTTP loopback endpoint (`127.0.0.1` / `localhost` / `[::1]`): treated as local loopback without external network egress, regardless of provider kind.
   - Remote cloud BYOK connection: returns `true` **only** if the specific task flag (`allow_organize` / `allow_proofread_en` / `allow_translate`) is `true` **AND** `authorized_connection_id == Some(conn.id)` **AND** `authorized_destination_fingerprint == Some(conn.fingerprint())`.
 - **Mutation side effects:**
   - Updating a connection's `provider_kind`, `base_url`, or `model` invalidates any consent bound to the old fingerprint.
