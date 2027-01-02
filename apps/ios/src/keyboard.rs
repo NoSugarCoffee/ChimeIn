@@ -21,10 +21,12 @@ use dispatch2::DispatchQueue;
 use objc2::{
     define_class, msg_send,
     rc::{Allocated, Retained, Weak},
-    runtime::AnyObject,
+    runtime::{AnyClass, AnyObject, Bool},
     sel, ClassType, DefinedClass, MainThreadMarker, MainThreadOnly,
 };
-use objc2_foundation::{NSBundle, NSLocale, NSRange, NSString, NSTimer, NSURL, NSUUID};
+use objc2_foundation::{
+    NSBundle, NSDictionary, NSLocale, NSRange, NSString, NSTimer, NSURL, NSUUID,
+};
 use objc2_ui_kit::{UITraitEnvironment, *};
 use std::{
     cell::RefCell,
@@ -46,6 +48,32 @@ fn on_warm_state() {
             controller.refresh();
         }
     });
+}
+
+fn open_failed_banner(chinese: bool) -> &'static str {
+    if chinese {
+        "无法打开茶米输入法，请从主屏幕打开后再试"
+    } else {
+        "Could not open ChimeIn. Open it from the Home Screen and try again."
+    }
+}
+
+fn show_open_failure() {
+    let controller = KEYBOARD.with_borrow(|slot| slot.as_ref().and_then(Weak::load));
+    let Some(controller) = controller else {
+        return;
+    };
+    let chinese = controller.ivars().layout.borrow().chinese;
+    *controller.ivars().space_banner.borrow_mut() = Some(open_failed_banner(chinese).into());
+    controller.refresh();
+}
+
+fn voice_session_nsurl(request_id: uuid::Uuid) -> Option<Retained<NSURL>> {
+    NSURL::URLWithString(&NSString::from_str(&warm::voice_session_url(request_id)))
+}
+
+fn retained_responder(controller: &Controller) -> Option<Retained<AnyObject>> {
+    unsafe { Retained::retain(controller as *const Controller as *mut AnyObject) }
 }
 
 #[no_mangle]
@@ -166,6 +194,7 @@ define_class!(
             self.stop_space_timer();
             self.cancel_space_session();
             self.clear();
+            self.ivars().session.borrow_mut().close_rime();
             unsafe {
                 let _: () = msg_send![super(self),viewWillDisappear:animated];
             }
@@ -833,9 +862,10 @@ impl Controller {
                 }
                 if !self.ivars().voice_loop.borrow().has_ready_result() {
                     *self.ivars().space_banner.borrow_mut() = Some(if chinese {
-                        "请允许完全访问，仅用于本机通信".into()
+                        "请在系统设置中开启完全访问：设置 → 通用 → 键盘 → 键盘 → 茶米输入法".into()
                     } else {
-                        "Allow Full Access for on-device IPC".into()
+                        "Turn on Full Access in Settings → General → Keyboard → Keyboards → ChimeIn"
+                            .into()
                     });
                 }
             }
@@ -844,10 +874,15 @@ impl Controller {
                     self.cancel_voice_request(id);
                 }
                 if !self.ivars().voice_loop.borrow().has_ready_result() {
-                    *self.ivars().space_banner.borrow_mut() = Some(if chinese {
-                        "请打开 ChimeIn 下载本机模型 · 离线打字仍可用".into()
+                    let opened = self.open_host_for_model();
+                    *self.ivars().space_banner.borrow_mut() = Some(if opened {
+                        if chinese {
+                            "请打开茶米输入法下载本机模型 · 离线打字仍可用".into()
+                        } else {
+                            "Open ChimeIn to download a local model · Typing still works".into()
+                        }
                     } else {
-                        "Open ChimeIn to download a local model · Typing still works".into()
+                        open_failed_banner(chinese).into()
                     });
                 }
             }
@@ -938,11 +973,16 @@ impl Controller {
                         let _ = bus.publish_launch_ticket(&ticket);
                     }
                 }
-                self.open_voice_session(request_id);
-                *self.ivars().space_banner.borrow_mut() = Some(if chinese {
-                    "正在打开 ChimeIn 以开启免跳转语音，完成后请切回原 App".into()
+                let opened = self.open_voice_session(request_id);
+                *self.ivars().space_banner.borrow_mut() = Some(if opened {
+                    if chinese {
+                        "正在打开茶米输入法以开启免跳转语音，完成后请切回原 App".into()
+                    } else {
+                        "Opening ChimeIn to start jump-free dictation. Return here afterwards."
+                            .into()
+                    }
                 } else {
-                    "Opening ChimeIn to start jump-free dictation. Return here afterwards.".into()
+                    open_failed_banner(chinese).into()
                 });
             }
         }
@@ -956,21 +996,103 @@ impl Controller {
         }
     }
 
-    fn open_voice_session(&self, request_id: uuid::Uuid) {
-        let Some(context) = self.extensionContext() else {
-            return;
+    fn open_voice_session(&self, request_id: uuid::Uuid) -> bool {
+        let Some(url) = voice_session_nsurl(request_id) else {
+            return false;
         };
-        let Some(url) =
-            NSURL::URLWithString(&NSString::from_str(&warm::voice_session_url(request_id)))
-        else {
-            return;
+        self.open_host_url(&url)
+    }
+
+    fn open_host_for_model(&self) -> bool {
+        // A fresh id opens the host without a launch ticket, so standby stays
+        // off until a local model is installed.
+        let Some(url) = voice_session_nsurl(uuid::Uuid::new_v4()) else {
+            return false;
         };
-        unsafe {
-            context.openURL_completionHandler(&url, None);
+        self.open_host_url(&url)
+    }
+
+    fn open_host_url(&self, url: &NSURL) -> bool {
+        // Keyboard extensions cannot call UIApplication.sharedApplication or
+        // NSExtensionContext openURL. Walk the responder chain and match the
+        // receiver class: UIApplication and UIScene share the selector
+        // `openURL:options:completionHandler:` with incompatible `options` types
+        // (`NSDictionary` vs `nullable UISceneOpenExternalURLOptions`).
+        let selector = sel!(openURL:options:completionHandler:);
+        let app_class = AnyClass::get(c"UIApplication");
+        let scene_class = AnyClass::get(c"UIScene");
+        let mut scene_fallback: Option<Retained<AnyObject>> = None;
+        let mut current = match retained_responder(self) {
+            Some(current) => current,
+            None => return false,
+        };
+        loop {
+            let responds: bool = unsafe { msg_send![&*current, respondsToSelector: selector] };
+            if responds {
+                let is_app: bool = app_class
+                    .map(|cls| unsafe { msg_send![&*current, isKindOfClass: cls] })
+                    .unwrap_or(false);
+                if is_app {
+                    let options = NSDictionary::<AnyObject, AnyObject>::new();
+                    let completion = RcBlock::new(|success: Bool| {
+                        if success.as_bool() {
+                            return;
+                        }
+                        DispatchQueue::main().exec_async(show_open_failure);
+                    });
+                    unsafe {
+                        let _: () = msg_send![
+                            &*current,
+                            openURL: url,
+                            options: &*options,
+                            completionHandler: &*completion
+                        ];
+                    }
+                    return true;
+                }
+                if scene_fallback.is_none() {
+                    let is_scene: bool = scene_class
+                        .map(|cls| unsafe { msg_send![&*current, isKindOfClass: cls] })
+                        .unwrap_or(false);
+                    if is_scene {
+                        scene_fallback = Some(current.clone());
+                    }
+                }
+            }
+            let next: Option<Retained<AnyObject>> = unsafe { msg_send![&*current, nextResponder] };
+            let Some(next) = next else {
+                break;
+            };
+            current = next;
         }
+        if let Some(scene) = scene_fallback {
+            let options: Option<Retained<AnyObject>> =
+                AnyClass::get(c"UISceneOpenExternalURLOptions")
+                    .and_then(|cls| unsafe { msg_send![cls, new] });
+            let completion = RcBlock::new(|success: Bool| {
+                if success.as_bool() {
+                    return;
+                }
+                DispatchQueue::main().exec_async(show_open_failure);
+            });
+            unsafe {
+                let _: () = msg_send![
+                    &*scene,
+                    openURL: url,
+                    options: options.as_deref(),
+                    completionHandler: &*completion
+                ];
+            }
+            return true;
+        }
+        false
     }
 
     fn refresh(&self) {
+        // Host deploy now finishes after launch; retry until published artifacts exist.
+        if !self.ivars().session.borrow().ready() {
+            self.open_shared_ime();
+        }
         if self.ivars().marked.borrow().composing() {
             if let Some(state) = self.ivars().composition.borrow().clone() {
                 self.render_candidates(&state);
@@ -1114,14 +1236,14 @@ impl Controller {
         let title = match self.ivars().voice_loop.borrow().phase() {
             VoicePhase::NeedsAccess => {
                 if chinese {
-                    "请允许完全访问，仅用于本机通信"
+                    "请在系统设置中开启完全访问：设置 → 通用 → 键盘 → 键盘 → 茶米输入法"
                 } else {
-                    "Allow Full Access for on-device IPC"
+                    "Turn on Full Access in Settings → General → Keyboard → Keyboards → ChimeIn"
                 }
             }
             VoicePhase::NeedsModel => {
                 if chinese {
-                    "请打开 ChimeIn 下载本机模型 · 离线打字仍可用"
+                    "请打开茶米输入法下载本机模型 · 离线打字仍可用"
                 } else {
                     "Open ChimeIn to download a local model · Typing still works"
                 }

@@ -34,12 +34,23 @@ fn model_error() -> Option<String> {
         .clone()
 }
 
+static DEPLOY_EPOCH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 fn prepare_host() {
+    // Launch and Retry can overlap; serialize so two compiles cannot share one user dir.
+    static DEPLOY_LOCK: Mutex<()> = Mutex::new(());
+    let _guard = DEPLOY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let result = crate::models::live_root().and_then(|root| {
         let bundle = crate::deploy::bundle_rime_dir()?;
-        crate::deploy::prepare_group(&root, &bundle)
+        let user = crate::group::private_rime_user_dir()?;
+        crate::deploy::prepare_group(&root, &bundle, &user)
     });
     set_deploy_error(result.err().map(|err| err.to_string()));
+    DEPLOY_EPOCH.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+
+fn start_host_deploy() {
+    thread::spawn(prepare_host);
 }
 
 use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
@@ -327,7 +338,7 @@ fn worker(rx: mpsc::Receiver<Work>) {
 
 #[no_mangle]
 extern "C" fn launch_chimein() {
-    prepare_host();
+    start_host_deploy();
     crate::warm_host::start_runtime();
     on_application_event(|event| {
         if let ApplicationEvent::Launched {
@@ -389,7 +400,7 @@ fn status(phase: Phase) -> &'static str {
         ),
         Phase::Processing => tr("正在本机转写…", "Transcribing on this iPhone…"),
         Phase::Denied => tr(
-            "麦克风未获授权。请在「设置 → App → ChimeIn」中允许使用麦克风后重试。",
+            "麦克风未获授权。请在「设置 → App → 茶米输入法」中允许使用麦克风后重试。",
             "Allow microphone access in Settings → Apps → ChimeIn, then retry.",
         ),
         Phase::LostFocus => tr(
@@ -539,17 +550,30 @@ fn Dictation() -> impl IntoElement {
     let shared = signal(recording::remaining());
     let voice_request = signal(keyboard_voice_pending());
     let warm = signal(crate::warm_host::user_enabled() || crate::warm_host::active());
+    let deploy_epoch = signal(DEPLOY_EPOCH.load(std::sync::atomic::Ordering::Relaxed));
     // A control may have published since the last countdown refresh.
     let revoke = move || shared.set(recording::offer(None));
     spawn(async move {
         loop {
             timer(std::time::Duration::from_secs(1)).await;
-            if shared.get_untracked() >= 0 {
-                shared.set(recording::remaining());
+            let remaining = recording::remaining();
+            // Keep a revoked countdown hidden (`shared < 0`) even if the offer file still reports a value.
+            if shared.get_untracked() >= 0 && remaining != shared.get_untracked() {
+                shared.set(remaining);
             }
-            voice_request.set(keyboard_voice_pending());
-            warm.set(crate::warm_host::user_enabled() || crate::warm_host::active());
-            if keyboard_voice_pending() {
+            let pending = keyboard_voice_pending();
+            if pending != voice_request.get_untracked() {
+                voice_request.set(pending);
+            }
+            let next_warm = crate::warm_host::user_enabled() || crate::warm_host::active();
+            if next_warm != warm.get_untracked() {
+                warm.set(next_warm);
+            }
+            let epoch = DEPLOY_EPOCH.load(std::sync::atomic::Ordering::Relaxed);
+            if epoch != deploy_epoch.get_untracked() {
+                deploy_epoch.set(epoch);
+            }
+            if pending {
                 mark_missing_model_if_requested();
             }
         }
@@ -575,7 +599,7 @@ fn Dictation() -> impl IntoElement {
                         phase.get_untracked(),
                         deploy_error().is_some(),
                     ) {
-                        prepare_host();
+                        start_host_deploy();
                         phase.set(Phase::Loading);
                         let _ = jobs.send(Work::Load);
                         continue;
@@ -642,7 +666,7 @@ fn Dictation() -> impl IntoElement {
                 .gap_3()
                 .child(image(mark).w(px(40.)).h(px(40.)))
                 .child(
-                    text("ChimeIn")
+                    text(|| tr("茶米输入法", "ChimeIn"))
                         .text_size(px(24.))
                         .font_weight(FontWeight::BOLD)
                         .text_color(ink),
@@ -757,7 +781,7 @@ fn Dictation() -> impl IntoElement {
                     text(move || {
                         if shared.get() > 0 {
                             tr(
-                                "切回输入框，选择 ChimeIn 键盘，点候选插入。",
+                                "切回输入框，选择茶米输入法键盘，点候选插入。",
                                 "Switch to ChimeIn at the cursor and tap the candidate.",
                             )
                         } else if shared.get() < 0 {
@@ -870,14 +894,14 @@ fn Dictation() -> impl IntoElement {
                 .gap_2()
                 .bg(|| tone(0xffffff, 0x151d2b))
                 .child(
-                    text(|| tr("开启 ChimeIn 键盘", "Enable the ChimeIn keyboard"))
+                    text(|| tr("开启茶米输入法键盘", "Enable the ChimeIn keyboard"))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(ink),
                 )
                 .child(
                     text(|| {
                         tr(
-                            "请手动打开「设置 → 通用 → 键盘 → 键盘 → 添加新键盘 → ChimeIn」，然后允许「完全访问」。下面的按钮只打开 ChimeIn 自己的系统设置页，不是键盘完全访问页面。完全访问只用于与本 App 的本机 App Group 通信。音频永不离开这台 iPhone，键盘扩展不发起任何网络请求。",
+                            "请手动打开「设置 → 通用 → 键盘 → 键盘 → 添加新键盘 → 茶米输入法」，然后允许「完全访问」。下面的按钮只打开茶米输入法自己的系统设置页，不是键盘完全访问页面。完全访问只用于与本 App 的本机 App Group 通信。音频永不离开这台 iPhone，键盘扩展不发起任何网络请求。",
                             "Open Settings → General → Keyboard → Keyboards → Add New Keyboard → ChimeIn, then allow Full Access. The button below opens ChimeIn's own Settings page, not the Keyboard Full Access screen. Full Access is only for local App Group IPC with this app. Audio never leaves this iPhone, and the keyboard extension makes no network requests.",
                         )
                     })
@@ -893,7 +917,7 @@ fn Dictation() -> impl IntoElement {
                         .bg(|| tone(0xd3e3fd, 0x12386b))
                         .on_press(open_keyboard_settings)
                         .child(
-                            text(|| tr("打开 ChimeIn 设置", "Open ChimeIn Settings"))
+                            text(|| tr("打开茶米输入法设置", "Open ChimeIn Settings"))
                                 .text_color(blue)
                                 .font_weight(FontWeight::SEMIBOLD),
                         ),
@@ -978,6 +1002,7 @@ fn Dictation() -> impl IntoElement {
             .text_size(px(13.)),
         )
         .child(text(move || {
+            let _ = deploy_epoch.get();
             if let Some(error) = model_error() {
                 return error;
             }

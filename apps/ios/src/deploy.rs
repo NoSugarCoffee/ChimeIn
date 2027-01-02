@@ -2,7 +2,7 @@
 //! shared data, personal dictionary, and prebuilt artifacts.
 
 use crate::{
-    group::{self, rime_prebuilt_dir, rime_shared_dir, rime_user_dir},
+    group::{self, rime_prebuilt_dir, rime_shared_dir},
     ipc::{self, Bus},
     models,
     rime::{self, Engine},
@@ -15,32 +15,38 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub fn prepare_group(root: &Path, bundle_rime: &Path) -> Result<()> {
-    rime::verify_dictionary(bundle_rime)?;
-    let shared = rime_shared_dir(root);
-    fs::create_dir_all(&shared)?;
-    for name in [
-        "default.yaml",
-        "chimein_pinyin.schema.yaml",
-        "pinyin_simp.dict.yaml",
-    ] {
-        fs::copy(bundle_rime.join(name), shared.join(name))
-            .with_context(|| format!("copy {name} into the App Group"))?;
-    }
-    rime::verify_dictionary(&shared)?;
+const RIME_DATA_FILES: [&str; 3] = [
+    "default.yaml",
+    "chimein_pinyin.schema.yaml",
+    "pinyin_simp.dict.yaml",
+];
 
-    let user = rime_user_dir(root);
-    fs::create_dir_all(&user)?;
-    let config = UserDictionaryConfig::new(shared.clone(), user.clone());
-    match Engine::open(config) {
-        Ok(mut engine) => {
-            engine.reset();
-            publish_prebuilt(&user, &rime_prebuilt_dir(root))?;
+pub fn prepare_group(root: &Path, bundle_rime: &Path, user: &Path) -> Result<()> {
+    rime::verify_dictionary(bundle_rime)?;
+    remove_group_user_dir(root)?;
+    let shared = rime_shared_dir(root);
+    let prebuilt = rime_prebuilt_dir(root);
+    if needs_compile(root, bundle_rime)? {
+        fs::create_dir_all(&shared)?;
+        for name in RIME_DATA_FILES {
+            fs::copy(bundle_rime.join(name), shared.join(name))
+                .with_context(|| format!("copy {name} into the App Group"))?;
         }
-        Err(err) => {
-            // Host tests without a linked librime still publish the slim dictionary.
-            eprintln!("Rime deployment skipped: {err}");
+        rime::verify_dictionary(&shared)?;
+        fs::create_dir_all(user)?;
+        let config = UserDictionaryConfig::new(shared.clone(), user.to_path_buf());
+        match Engine::open(config) {
+            Ok(mut engine) => {
+                engine.reset();
+                publish_prebuilt(user, &prebuilt)?;
+            }
+            Err(err) => {
+                // Host tests without a linked librime still publish the slim dictionary.
+                eprintln!("Rime deployment skipped: {err}");
+            }
         }
+    } else {
+        rime::verify_dictionary(&shared)?;
     }
 
     let bus = Bus::open(root)?;
@@ -49,6 +55,35 @@ pub fn prepare_group(root: &Path, bundle_rime: &Path) -> Result<()> {
     let _ = bus.read_dictionary()?;
     let _ = bus.read_voice()?;
     refresh_handshake(root)?;
+    Ok(())
+}
+
+pub fn needs_compile(root: &Path, bundle_rime: &Path) -> Result<bool> {
+    let shared = rime_shared_dir(root);
+    if !prebuilt_ready(&rime_prebuilt_dir(root)) {
+        return Ok(true);
+    }
+    for name in RIME_DATA_FILES {
+        let bundled =
+            fs::read(bundle_rime.join(name)).with_context(|| format!("read bundled {name}"))?;
+        let published = fs::read(shared.join(name)).unwrap_or_default();
+        if bundled != published {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn remove_group_user_dir(root: &Path) -> Result<()> {
+    let leftover = root.join(group::RIME_DIR).join("user");
+    if leftover.exists() {
+        fs::remove_dir_all(&leftover).with_context(|| {
+            format!(
+                "remove leftover App Group Rime user dir {}",
+                leftover.display()
+            )
+        })?;
+    }
     Ok(())
 }
 
@@ -151,12 +186,33 @@ pub fn bundle_rime_dir() -> Result<PathBuf> {
 mod tests {
     use super::*;
 
+    fn group_contains_lock_file(root: &Path) -> bool {
+        fn walk(path: &Path) -> bool {
+            let Ok(entries) = fs::read_dir(path) else {
+                return false;
+            };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    if walk(&path) {
+                        return true;
+                    }
+                } else if path.file_name().is_some_and(|name| name == "LOCK") {
+                    return true;
+                }
+            }
+            false
+        }
+        walk(root)
+    }
+
     #[test]
     fn host_deploy_publishes_the_slim_dictionary_without_a_speech_model() {
         let dir = tempfile::tempdir().unwrap();
         let bundle = rime::bundled_data_dir(None).unwrap();
         let _lock = rime::test_runtime_lock();
-        prepare_group(dir.path(), &bundle).unwrap();
+        let user = tempfile::tempdir().unwrap();
+        prepare_group(dir.path(), &bundle, user.path()).unwrap();
         rime::verify_dictionary(&group::rime_shared_dir(dir.path())).unwrap();
         let bus = Bus::open(dir.path()).unwrap();
         let handshake = bus.read_handshake(ipc::Role::Host).unwrap().unwrap();
@@ -173,6 +229,82 @@ mod tests {
                 .join("pinyin_simp.table.bin")
                 .is_file());
         }
+    }
+
+    #[test]
+    fn host_deploy_keeps_rime_user_databases_out_of_the_app_group() {
+        let dir = tempfile::tempdir().unwrap();
+        let bundle = rime::bundled_data_dir(None).unwrap();
+        let _lock = rime::test_runtime_lock();
+        let user = tempfile::tempdir().unwrap();
+        prepare_group(dir.path(), &bundle, user.path()).unwrap();
+        assert!(
+            !dir.path().join("rime/user").exists(),
+            "Rime user databases must stay in process-private storage"
+        );
+        assert!(
+            !group_contains_lock_file(dir.path()),
+            "the App Group must not contain a LevelDB LOCK file"
+        );
+    }
+
+    #[test]
+    fn host_deploy_removes_a_leftover_app_group_user_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        let leftover = dir.path().join("rime/user/pinyin_simp.userdb");
+        fs::create_dir_all(&leftover).unwrap();
+        fs::write(leftover.join("LOCK"), b"").unwrap();
+        let bundle = rime::bundled_data_dir(None).unwrap();
+        let _lock = rime::test_runtime_lock();
+        let user = tempfile::tempdir().unwrap();
+        prepare_group(dir.path(), &bundle, user.path()).unwrap();
+        assert!(
+            !dir.path().join("rime/user").exists(),
+            "deploy must delete a leftover App Group user directory"
+        );
+        assert!(!group_contains_lock_file(dir.path()));
+    }
+
+    #[test]
+    fn second_host_deploy_reuses_published_prebuilt_artifacts() {
+        let dir = tempfile::tempdir().unwrap();
+        let bundle = rime::bundled_data_dir(None).unwrap();
+        let _lock = rime::test_runtime_lock();
+        let user = tempfile::tempdir().unwrap();
+        prepare_group(dir.path(), &bundle, user.path()).unwrap();
+        let prebuilt = group::rime_prebuilt_dir(dir.path());
+        fs::create_dir_all(&prebuilt).unwrap();
+        fs::write(prebuilt.join("pinyin_simp.prism.bin"), b"keep-prism").unwrap();
+        fs::write(prebuilt.join("pinyin_simp.table.bin"), b"keep-table").unwrap();
+        assert!(
+            !needs_compile(dir.path(), &bundle).unwrap(),
+            "published prebuilt artifacts and matching YAML must skip compilation"
+        );
+        prepare_group(dir.path(), &bundle, user.path()).unwrap();
+        assert_eq!(
+            fs::read(prebuilt.join("pinyin_simp.table.bin")).unwrap(),
+            b"keep-table",
+            "a later deploy must skip Rime compilation when the published prebuilt artifacts are already present"
+        );
+    }
+
+    #[test]
+    fn compile_is_required_until_prebuilt_artifacts_and_shared_yaml_match() {
+        let dir = tempfile::tempdir().unwrap();
+        let bundle = rime::bundled_data_dir(None).unwrap();
+        assert!(needs_compile(dir.path(), &bundle).unwrap());
+        let shared = group::rime_shared_dir(dir.path());
+        fs::create_dir_all(&shared).unwrap();
+        for name in RIME_DATA_FILES {
+            fs::copy(bundle.join(name), shared.join(name)).unwrap();
+        }
+        let prebuilt = group::rime_prebuilt_dir(dir.path());
+        fs::create_dir_all(&prebuilt).unwrap();
+        fs::write(prebuilt.join("pinyin_simp.prism.bin"), b"prism").unwrap();
+        fs::write(prebuilt.join("pinyin_simp.table.bin"), b"table").unwrap();
+        assert!(!needs_compile(dir.path(), &bundle).unwrap());
+        fs::write(shared.join("default.yaml"), b"changed").unwrap();
+        assert!(needs_compile(dir.path(), &bundle).unwrap());
     }
 
     #[test]
