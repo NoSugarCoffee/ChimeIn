@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 0.15.0
+
+- feat(ios): add Space long-press dictation with warm background host session
+
+## 0.14.0
+
+- feat(macos): learn personal dictionary suggestions from post-dictation edits
+
 ## 0.13.0
 
 - feat(macos): support importing custom local Rime dictionaries with safe fallback

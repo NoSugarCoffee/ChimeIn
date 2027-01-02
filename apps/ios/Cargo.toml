@@ -10,7 +10,7 @@ crate-type = ["staticlib", "rlib"]
 [features]
 default = ["app"]
 app = ["dep:chimein-core", "dep:transcribe-cpp", "dep:nsh-core", "dep:nsh-base", "dep:nsh-platform-ios", "dep:tokio", "dep:objc2-avf-audio", "dep:dispatch2", "objc2-ui-kit/UIApplication", "objc2-ui-kit/UIPasteboard"]
-keyboard = ["dep:chimein-core", "objc2-ui-kit/UIWindow", "objc2-ui-kit/UIInputViewController", "objc2-ui-kit/UIButton", "objc2-ui-kit/UIControl", "objc2-ui-kit/UILabel", "objc2-ui-kit/UIFont", "objc2-ui-kit/UIAccessibility", "objc2-ui-kit/NSParagraphStyle", "objc2-ui-kit/UIScrollView", "objc2-ui-kit/UITraitCollection", "objc2-ui-kit/UILayoutGuide", "objc2-ui-kit/objc2-quartz-core", "dep:objc2-quartz-core"]
+keyboard = ["dep:chimein-core", "dep:dispatch2", "objc2-ui-kit/UIWindow", "objc2-ui-kit/UIInputViewController", "objc2-ui-kit/UIButton", "objc2-ui-kit/UIControl", "objc2-ui-kit/UILabel", "objc2-ui-kit/UIFont", "objc2-ui-kit/UIAccessibility", "objc2-ui-kit/NSParagraphStyle", "objc2-ui-kit/UIScrollView", "objc2-ui-kit/UITraitCollection", "objc2-ui-kit/UILayoutGuide", "objc2-ui-kit/objc2-quartz-core", "dep:objc2-quartz-core", "objc2-ui-kit/UIEvent", "objc2-ui-kit/UITouch", "objc2-ui-kit/UIFeedbackGenerator", "objc2-ui-kit/UIImpactFeedbackGenerator", "objc2-foundation/NSSet", "objc2-foundation/NSExtensionContext"]
 fixture = ["objc2-ui-kit/UIControl", "objc2-ui-kit/UIAccessibilityIdentification", "objc2-ui-kit/UIFont", "objc2-ui-kit/UIApplication", "objc2-ui-kit/UIWindow", "objc2-ui-kit/UIScreen", "objc2-ui-kit/UITextField", "objc2-ui-kit/UITextView", "objc2-ui-kit/UIScrollView"]
 
 [dependencies]
@@ -36,7 +36,10 @@ objc2 = "0.6.5"
 objc2-foundation = { version = "0.3.2", default-features = false, features = [
     "std", "block2", "NSArray", "NSBundle", "NSData", "NSDate", "NSDictionary", "NSError", "NSFileManager", "NSLocale",
     "NSNotification", "NSObject", "NSOperation", "NSPathUtilities", "NSProcessInfo", "NSString", "NSTimer", "NSURL",
-    "NSURLRequest", "NSURLResponse", "NSURLSession", "NSUUID", "NSValue"
+    "NSURLRequest", "NSURLResponse", "NSURLSession", "NSUUID", "NSValue", "NSSet", "NSExtensionContext"
+] }
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = [
+    "std", "CFBase", "CFNotificationCenter", "CFString", "CFDictionary"
 ] }
 objc2-ui-kit = { version = "0.3.2", default-features = false, features = [
     "std", "block2", "objc2-core-foundation", "objc2-core-graphics", "UIResponder", "UIView", "UIViewController",

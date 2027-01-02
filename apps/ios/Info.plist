@@ -24,6 +24,13 @@
     </dict>
     <key>NSSupportsLiveActivities</key><true/>
     <key>UIBackgroundModes</key><array><string>audio</string></array>
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key><string>com.chimein.ios.voice-session</string>
+            <key>CFBundleURLSchemes</key><array><string>chimein</string></array>
+        </dict>
+    </array>
     <key>UILaunchScreen</key><dict/>
     <key>NSMicrophoneUsageDescription</key>
     <string>Record speech while you dictate. ChimeIn transcribes it on this iPhone without uploading audio.</string>

@@ -70,6 +70,10 @@ fn busy() -> bool {
     CURRENT.with_borrow(Option::is_some) || FINISHING.with_borrow(Option::is_some)
 }
 
+pub fn busy_for_warm() -> bool {
+    busy()
+}
+
 pub fn offer(text: Option<&str>) -> i32 {
     if busy() {
         return -1;
@@ -127,7 +131,8 @@ pub fn remaining() -> i32 {
 }
 
 pub fn begin() {
-    if busy() {
+    crate::warm_host::yield_to_foreground();
+    if busy() || crate::warm_host::busy() {
         app::send(app::Event::State(Phase::InputFailed));
         return;
     }
@@ -197,6 +202,10 @@ extern "C" fn control_available() -> bool {
 unsafe extern "C" fn control_start(id: *const c_char, activity_active: bool) -> bool {
     let id = unsafe { CStr::from_ptr(id) };
     if !control_available() || !activity_active {
+        return false;
+    }
+    crate::warm_host::yield_to_foreground();
+    if crate::warm_host::busy() {
         return false;
     }
     capture_keyboard_voice_request();
