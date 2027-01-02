@@ -1,5 +1,5 @@
 id,feature,gate,fixture,action,expect
-U001,window-close-hide-reopen,M114,Ready,Click the red close control on Settings,"Settings leaves list_windows, kill -0 on the owned PID succeeds and status menu remains"
+U001,window-close-hide-reopen,M114,Ready,Click the red close control on Settings,"Settings leaves list_windows, kill -0 on the owned PID succeeds and host remains ready for IMK menu"
 U002,window-navigation,M88,Ready,Open Permissions & Privacy then press the left Voice Input button,Voice Input selected with title alone and Start under Test & Cross-App beside Try dictation
 U003,window-navigation,M88,Ready,Press Smart Organization on the left rail,"Show Text Engine with Add Text Model link, Formatting & Translation toggles and unboxed privacy footnote"
 U004,dict-empty-state,M117,Ready,Press Dictionary on the left rail,"Show Personal terms, Add Term and UTF-8 guidance"
@@ -37,13 +37,13 @@ U035,dictation-record,M88,Playing,Press Live Preview while playing,"Disabled, fl
 U036,dictation-record,M88,Playing,Press Microphone while playing,"Disabled, device ID unchanged"
 U037,dictation-record,M88,Playing,Press Push to talk while playing,"Disabled, no recorder appears"
 U038,dictation-record,M88,Playing,Press Hands-free dictation while playing,"Disabled, no recorder appears"
-U039,dictation-recovery-slot,M67,Recent,"Click Copy in Sample transcript, paste into the disposable scratch field","Exact displayed result, one paste, Copied, slot still present"
-U040,dictation-recovery-slot,M67,Recent,Click Dismiss under Sample transcript,"Result disappears, shortcut rows stay visible, recent menu items vanish, clipboard unchanged"
-U041,dictation-recovery-slot,M83,Ready,Look for recent Copy before first result,"No actionable Copy, no result card or clipboard change"
-U042,dictation-recovery-slot,M83,Ready,Look for recent Dismiss before first result,"No Dismiss action or result card, shortcut rows remain"
-U043,dictation-recovery-slot,M111,Dual,Click failed slot Copy for unwritten then uncertain drafts and paste in scratch,"Only matching draft copied, neither retried, recent result retained"
-U044,dictation-recovery-slot,M111,Dual,Click failed slot Dismiss,"Only failure disappears in Settings and menu, clipboard untouched"
-U045,dictation-recovery-slot,M111,Dual,Click recent slot Dismiss,Failure and original expiry unchanged on both surfaces
+U039,dictation-recovery-slot,M67,Recent,"Click Copy in Sample Transcript, paste into the disposable scratch field","Exact displayed result, one paste, Copied, local sample card still present"
+U040,dictation-recovery-slot,M67,Recent,Click Dismiss under Sample Transcript,"Sample card disappears, shortcut rows stay visible, clipboard unchanged"
+U041,dictation-recovery-slot,M83,Ready,Look for any Last Successful Result card before or after normal cross-app dictation,"No Last Successful Result card or Copy action appears, clipboard unchanged"
+U042,dictation-recovery-slot,M83,Ready,Look for failed-draft Dismiss before any failed dictation,"No Dismiss action or failed-draft card, shortcut rows remain"
+U043,dictation-recovery-slot,M111,Dual,Click failed slot Copy for unwritten then uncertain drafts and paste in scratch,"Only matching draft copied, neither retried, no Last Successful Result slot created"
+U044,dictation-recovery-slot,M111,Dual,Click failed slot Dismiss,"Only failure disappears in Settings, clipboard untouched"
+U045,dictation-recovery-slot,M111,Dual,Click local sample Dismiss while a failed draft exists,Failed draft and its 5-minute expiry remain unchanged
 U046,dictation-recovery-slot,M117,Changed,Click Copy Original then paste in scratch,"Exact original with Lisa, no replacement term"
 U047,dictation-recovery-slot,M83,Fault,With Changed fixture force pasteboard write failure then click Copy Original,"Failure shown without false Copied, original remains retrievable"
 U048,dictation-recovery-slot,M111,Dual,"Create a long changed success alongside draft, scroll recovery panel top to bottom","All three texts and corresponding actions reachable, correct slot labels"
@@ -111,18 +111,18 @@ U109,window-cross-app-and-inline,M112,Guest,From successful install choose Open 
 U110,window-cross-app-and-inline,M112,Guest,From successful install choose Later,Dialog closes without opening settings
 U111,window-cross-app-and-inline,M112,Guest,Click OK after missing-helper failure,Dialog closes and Settings remains operable
 U112,window-menubar-identity,M114,Ready,Close Settings and press the status icon once,"Menu opens with status header, Settings stays hidden"
-U113,window-close-hide-reopen,M114,Voice,Choose Start Dictation in the status menu then speak,"One recording, menu now offers Stop Dictation"
-U114,window-close-hide-reopen,M114,Voice,Choose Stop Dictation during menu recording,"Single local result and Start returns, no host mutation"
-U115,window-practice,M114,Ready,Finish Setup and restart then inspect the status menu and Dictation before expanding Dictation Help,Practice absent from menu and daily home and available once in Help without changing saved preferences
-U116,window-practice,M114,Playing,Inspect the status menu during active delivery then check Practice in Dictation Help,"No Practice in status menu, disabled in Help, no extra window, original session finishes"
-U117,dictation-recovery-slot,M111,Dual,Choose Copy Failed Draft in menu and paste into scratch,"Only current failure copied, no re-insertion"
-U118,dictation-recovery-slot,M111,Dual,Choose Dismiss Failed Draft in menu,"Success survives in both surfaces, failure gone"
-U119,dictation-recovery-slot,M111,Dual,Choose Copy Recent Result in menu and paste into scratch,"Exact success copied, failure intact"
-U120,dictation-recovery-slot,M111,Dual,Choose Dismiss Recent Result in menu,"Only failure remains, clipboard unchanged"
-U121,window-close-hide-reopen,M114,Ready,Close Settings then choose Open ChimeIn Settings… from status menu,"Doctor passes for same PID, rendered nonblank window"
-U122,window-close-hide-reopen,M114,Ready,With status menu open use Command+comma,"Settings gains focus, no duplicate window"
-U123,window-close-hide-reopen,M60,Dual,Start another recording then select Quit ChimeIn,"App and owned worker exit, scratch and slots absent after relaunch"
-U124,window-close-hide-reopen,M60,Dual,With status menu open press Command+Q then relaunch,"Same purge and exit as explicit Quit, sentinel intact"
+U113,window-close-hide-reopen,M114,Voice,Choose Start Dictation in the native IMK input source menu then speak,"One recording, IMK menu now shows Dictation · Recording and Stop Dictation"
+U114,window-close-hide-reopen,M114,Voice,Choose Stop Dictation during IMK menu recording,"Single local result and Start Dictation returns, no host mutation"
+U115,window-practice,M114,Ready,Finish Setup and restart then inspect the native IMK menu and Dictation before expanding Dictation Help,Practice and Last Successful Result absent from IMK menu and daily home and Practice available once in Help without changing saved preferences
+U116,window-practice,M114,Playing,Inspect the native IMK menu during active delivery then check Practice in Dictation Help,"No Practice in IMK menu, disabled in Help, no extra window, original session finishes"
+U117,dictation-recovery-slot,M111,Dual,Verify auto-copy on failed delivery and click Copy Failed Draft in Dictation,"Failed text auto-copied with Cmd+V HUD hint and Copy Failed Draft copies exact text without re-insertion"
+U118,dictation-recovery-slot,M111,Dual,Dismiss Failed Draft in Dictation after an earlier local sample,"Local sample survives, failed draft gone"
+U119,dictation-recovery-slot,M111,Dual,Complete a normal cross-app insertion then inspect Dictation and the IMK menu,"Zero Last Successful Result card or menu item appears, prior failed draft remains intact"
+U120,dictation-recovery-slot,M111,Dual,Dismiss local Sample Transcript in Dictation while a failed draft is active,"Only failed draft remains, clipboard unchanged"
+U121,window-close-hide-reopen,M114,Ready,Close Settings then choose ChimeIn Settings… from the native IMK input source menu,"Doctor passes for same PID, rendered nonblank localized window"
+U122,window-close-hide-reopen,M114,Ready,Launch a second chimein --show-settings process against the same CHIMEIN_DATA_DIR,"Second process forwards SHOW_SETTINGS and exits 0, existing single-instance Settings gains focus with no duplicate window"
+U123,window-close-hide-reopen,M60,Dual,Start another recording then terminate the owned host process cleanly,"App and owned worker exit, scratch and failed draft absent after relaunch"
+U124,window-close-hide-reopen,M60,Dual,Trigger screen lock while a failed draft and local sample exist then unlock,"Failed draft and local sample are purged without altering clipboard sentinel"
 U125,writing-toggles,M115,Writing,Turn on Smart Organization without a connection,"Local rules only shown under Smart Organization, switch on and only smart_organization true after relaunch"
 U126,writing-toggles,M115,Writing,Turn Smart Organization on then turn it off,Off and smart_organization false after relaunch
 U127,writing-toggles,M115,Writing,Turn on English Proofreading,On and only english_proofread true after relaunch
@@ -222,7 +222,7 @@ U220,dictation-record,M64,Ready,Open Voice Input and leave Try dictation idle,"N
 U221,dictation-trailing-period,M122,Voice,Place the TextEdit caret before existing text on the same line and dictate one sentence,"Inserted text has no trailing statement period, surrounding text and clipboard stay intact"
 U222,dictation-trailing-period,M122,Voice,Dictate one sentence into a single-line search or address field,"Inserted text has no trailing statement period"
 U223,dictation-trailing-period,M122,Ready,"Open Voice Input, verify Omit trailing period is off by default, toggle on and relaunch, then test empty multiline dictation with the switch off and on plus a password field","Switch defaults off and persists on in preferences.json across relaunch; empty multiline dictation keeps . and 。 when off, omits . and 。 when on while keeping ? and !; password fields stay unread with no write"
-N001,window-language,M88,Ready,Open status item then Language submenu,Three enabled choices and only Follow System checked
+N001,window-language,M88,Ready,Open native IMK input source menu then Language submenu,Three enabled choices and only Follow System checked
 N002,window-language,M88,Ready,In Privacy with Practice containing selected scratch text choose Simplified Chinese,"Chinese labels in both windows and menu, selection and page retained, zh-Hans saved"
 N003,window-language,M88,Ready,From Chinese choose English then relaunch with Chinese fallback,"English selected and persisted, unrelated preferences unchanged"
 N004,window-language,M88,Ready,Select Follow System then relaunch with opposite fallback,"ui_language absent, effective language tracks fallback, one checkmark"
@@ -280,7 +280,7 @@ P010,dictation-cross-app,M121,Voice,"Dictate by shortcut in an Electron page who
 P011,dictation-cross-app,M121,Voice,"Dictate by shortcut in an Electron page whose focused element is a message list","One clipboard write of the final, Copied · Ready to paste, no insertion and no paste"
 P012,dictation-cross-app,M121,Voice,"Focus a ChimeIn settings or dictionary editor outside the practice field and dictate by shortcut while a clipboard sentinel is present","One insertion at the caret, sentinel unchanged, Inserted feedback and no Copied receipt"
 R023,dictation-recovery-slot,M81,Dual,"Fail A, cancel B, succeed C then fail D via chat switch","Never blocked, only D and C available"
-R024,dictation-recovery-slot,M66,Dual,Inspect both surfaces just before and after each TTL measured from creation,"Recent expires at 60 s, failure at 300 s, neither clears the other"
+R024,dictation-recovery-slot,M66,Dual,Inspect failed-draft backup just before and after its 300 s TTL measured from creation,"Failed draft expires at 300 s, normal successes create no extra recovery slot"
 R025,dictation-recovery-slot,M82,Dual,Replace failed A with D after 20 s and wait through A expiry,D survives stale timer. Check generation rejection separately in the core slot test
 R026,dictation-recovery-slot,M83,Fault,Force clipboard write failure then copy failed slot,"No Copied feedback, draft remains and sentinel intact"
 R027,dictation-recovery-slot,M111,Changed,Dismiss changed result then repeat waiting past retention,"No stale Copy Original after retention, no previous original on next unchanged result"
@@ -305,7 +305,7 @@ R044,dictation-display,M113,Guest,"Repeat with dark and light appearance, long i
 R045,dictation-display,M113,Guest,Turn on Reduce Motion in guest then exercise both HUD modes,"Static meter and reduced transitions, no moving waveform"
 R046,dictation-display,M113,Guest,"Tab through all controls with VoiceOver, activate focused buttons with Space","Visible ordered focus, one announcement per state, no per-frame chatter"
 R047,window-menubar-identity,M114,Ready,Inspect app and status AX items,"ChimeIn title and help, no host placeholder name"
-R048,window-menubar-identity,M89,Guest,Inspect status item against packaged template in both appearances,"Crisp G-M3 B template at 18 pt with an open C and three separate bars (left shortest, middle tallest), no dot or plain C fallback"
+R048,window-menubar-identity,M89,Guest,Inspect native IMK input source icon against packaged template in both appearances and confirm no standalone NSStatusBar or Dock icon,"Crisp G-M3 B template at 18 pt with an open C and three separate bars (left shortest, middle tallest), zero standalone NSStatusBar or Dock icon"
 R049,window-cross-app-and-inline,M75,Inline,"Select ChimeIn input source, enable Live and dictate","Marked range at caret only, waveform without duplicate caption, one commit"
 R050,window-cross-app-and-inline,M75,Inline,Repeat with Live off and Qwen,"No interim words, one final commit"
 R051,window-cross-app-and-inline,M78,Inline,Change active input client during marked text,No final in new client or duplicate caption

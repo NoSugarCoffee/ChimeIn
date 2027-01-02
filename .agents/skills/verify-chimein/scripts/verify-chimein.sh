@@ -47,7 +47,7 @@ except Exception:
     sys.exit(0)
 ws = d.get("windows") or d.get("result", {}).get("windows", [])
 for w in ws:
-    if w.get("title") == "ChimeIn" and w.get("layer", 0) == 0:
+    if w.get("title") in ("ChimeIn", "茶米输入法") and w.get("layer", 0) == 0:
         print(w["window_id"])
         break
 '

@@ -18,17 +18,6 @@ impl Locale {
             Self::En
         }
     }
-
-    pub fn from_env() -> Self {
-        for var in ["CHIMEIN_LANG", "LC_ALL", "LANG"] {
-            if let Ok(val) = std::env::var(var) {
-                if !val.is_empty() {
-                    return Self::from_tag(&val);
-                }
-            }
-        }
-        Self::En
-    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -53,8 +42,8 @@ impl Strings {
         }
     }
 
-    pub fn app_title(&self) -> &'static str {
-        "ChimeIn"
+    pub fn app_display_name(&self) -> &'static str {
+        self.pick("茶米输入法", "ChimeIn")
     }
 
     pub fn language_save_error(&self) -> &'static str {
@@ -252,8 +241,8 @@ impl Strings {
 
     pub fn copy_draft_hint(&self) -> &'static str {
         self.pick(
-            "未写入 · 5 分钟内从菜单栏复制草稿",
-            "Not inserted · Copy draft from menu bar (5 min)",
+            "未写入 · 5 分钟内可在设置中复制草稿",
+            "Not inserted · Copy draft in Settings (5 min)",
         )
     }
 
@@ -333,21 +322,6 @@ impl Strings {
         self.pick("音频仅留在本机 Mac", "Audio stays on this Mac")
     }
 
-    pub fn speech_model_label(&self) -> &'static str {
-        self.pick("语音识别 (ASR) · 本地", "Speech (ASR) · Local")
-    }
-
-    pub fn text_model_label(&self) -> &'static str {
-        self.pick("文字处理 (LLM) · 原文直出", "Text (LLM) · Raw Passthrough")
-    }
-
-    pub fn text_model_v11_hint(&self) -> &'static str {
-        self.pick(
-            "默认保留原文 · 可在「文字处理」中配置",
-            "Raw transcript by default · Configure in Text Processing",
-        )
-    }
-
     pub fn dictation_tab(&self) -> &'static str {
         self.pick("听写", "Dictation")
     }
@@ -364,10 +338,6 @@ impl Strings {
         self.pick("语音模型", "Speech Models")
     }
 
-    pub fn text_model_active_label(&self) -> &'static str {
-        self.pick("文字服务", "Text Service")
-    }
-
     pub fn smart_org_label(&self) -> &'static str {
         self.pick("整理口语", "Clean Up Speech")
     }
@@ -380,10 +350,6 @@ impl Strings {
         self.pick("按口令翻译", "Translate on Request")
     }
 
-    pub fn connections_heading(&self) -> &'static str {
-        self.pick("文字服务", "Text Service")
-    }
-
     pub fn add_connection_btn(&self) -> &'static str {
         self.pick("添加连接…", "Add Connection…")
     }
@@ -394,10 +360,6 @@ impl Strings {
 
     pub fn original_transcript_label(&self) -> &'static str {
         self.pick("原始转写", "Original Transcript")
-    }
-
-    pub fn shortcuts_row(&self) -> &'static str {
-        self.pick("快捷键", "Shortcuts")
     }
 
     pub fn set_shortcut(&self) -> &'static str {
@@ -462,28 +424,12 @@ impl Strings {
         )
     }
 
-    pub fn start_recording(&self) -> &'static str {
-        self.pick("开始录音", "Start Dictation")
-    }
-
-    pub fn stop_and_finish(&self) -> &'static str {
-        self.pick("结束并定稿", "Finish")
-    }
-
-    pub fn try_sample(&self) -> &'static str {
-        self.pick("样音试听", "Try Sample")
-    }
-
     pub fn cancel_esc(&self) -> &'static str {
         self.pick("取消 Esc", "Cancel Esc")
     }
 
     pub fn practice_window(&self) -> &'static str {
         self.pick("练习输入框", "Practice")
-    }
-
-    pub fn cross_app_setup(&self) -> &'static str {
-        self.pick("跨应用设置", "Cross-App Setup")
     }
 
     pub fn latest_failed_title(&self) -> &'static str {
@@ -493,23 +439,12 @@ impl Strings {
         )
     }
 
-    pub fn latest_success_title(&self) -> &'static str {
-        self.pick("最近成功结果（保留 60 秒）", "Most Recent Result (60 s)")
-    }
-
     pub fn copy_btn(&self) -> &'static str {
         self.pick("复制", "Copy")
     }
 
     pub fn dismiss_btn(&self) -> &'static str {
         self.pick("清除", "Dismiss")
-    }
-
-    pub fn empty_placeholder(&self) -> &'static str {
-        self.pick(
-            "试试按住快捷键，说一句带英文术语的中文。",
-            "Hold your shortcut and speak naturally in Chinese or English.",
-        )
     }
 }
 
@@ -518,11 +453,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn app_title_is_the_same_in_both_locales() {
-        for locale in [Locale::ZhHans, Locale::En] {
-            let strings = Strings::new(locale);
-            assert_eq!(strings.app_title(), "ChimeIn");
-        }
+    fn app_display_name_matches_localized_input_source() {
+        assert_eq!(
+            Strings::new(Locale::ZhHans).app_display_name(),
+            "茶米输入法"
+        );
+        assert_eq!(Strings::new(Locale::En).app_display_name(), "ChimeIn");
     }
 
     #[test]

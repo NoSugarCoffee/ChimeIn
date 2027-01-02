@@ -1,7 +1,6 @@
 use super::*;
 use crate::dictionary_ui;
 use chimein_macos::wire;
-use objc2_core_foundation::CFURL;
 
 pub(super) fn alert(
     m: MainThreadMarker,
@@ -90,43 +89,30 @@ pub fn dictionary(zh: bool) {
 }
 
 fn register_input_method() -> anyhow::Result<i32> {
-    let bundle = NSBundle::mainBundle().bundlePath().to_string();
-    let path = if PathBuf::from(&bundle)
-        .join("Contents/MacOS/ChimeInIME")
-        .is_file()
-    {
-        PathBuf::from(bundle)
-    } else if wire::system_installed()
-        .join("Contents/MacOS/ChimeInIME")
-        .is_file()
-    {
-        wire::system_installed()
-    } else {
-        wire::installed()
-    };
-    anyhow::ensure!(
-        path.join("Contents/MacOS/ChimeInIME").is_file(),
-        "ChimeIn.app is not installed in Library/Input Methods"
-    );
-    let lsregister =
-        "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";
-    if std::path::Path::new(lsregister).is_file() {
-        let _ = std::process::Command::new(lsregister)
-            .arg("-f")
-            .arg(&path)
-            .status();
-    }
-    let url = CFURL::from_directory_path(&path)
-        .ok_or_else(|| anyhow::anyhow!("Invalid input method path"))?;
-    let status = ax::register(&url);
-    anyhow::ensure!(
-        status == 0,
-        "TISRegisterInputSource failed with status {status}"
-    );
-    let _ = std::process::Command::new("/usr/bin/killall")
-        .arg("imklaunchagent")
-        .status();
-    Ok(status)
+    let path = wire::current_bundle_path()
+        .ok()
+        .filter(|p| {
+            p.join("Contents/MacOS")
+                .join(wire::IME_EXECUTABLE)
+                .is_file()
+        })
+        .or_else(|| {
+            let bundle = PathBuf::from(NSBundle::mainBundle().bundlePath().to_string());
+            bundle
+                .join("Contents/MacOS")
+                .join(wire::IME_EXECUTABLE)
+                .is_file()
+                .then_some(bundle)
+        })
+        .or_else(|| {
+            let sys = wire::system_installed();
+            sys.join("Contents/MacOS")
+                .join(wire::IME_EXECUTABLE)
+                .is_file()
+                .then_some(sys)
+        })
+        .unwrap_or_else(wire::installed);
+    wire::register_input_source(&path, true)
 }
 pub fn register_chimein_ime(zh: bool) {
     on_main(move |m| {

@@ -17,6 +17,7 @@ use chimein_macos::{
 };
 use std::{
     cell::Cell,
+    rc::Rc,
     sync::Mutex,
     time::{Duration, Instant},
 };

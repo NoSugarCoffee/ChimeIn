@@ -1,7 +1,9 @@
 use chimein_core::{
     dictionary::PersonalDictionary,
+    i18n::{Locale, Strings},
     input::{Composition, Edit, TextTarget},
     punctuation::{apply_trailing_punctuation, clip_after_caret, CaretContext, AFTER_CARET_LIMIT},
+    settings::Preferences,
     theme::{AppearanceTheme, MacPanelMaterial, Rgba},
     typing::{
         CompositionState, PersonalDictionaryTypingEngine, TypingEngine, UserDictionaryConfig,
@@ -16,7 +18,9 @@ use chimein_macos::{
         CANDIDATE_FONT_SIZE, INDEX_FONT_SIZE, PANEL_CORNER_RADIUS, PILL_CORNER_RADIUS,
         PREEDIT_FONT_SIZE, SCREEN_MARGIN,
     },
-    later, on_main, secure_input,
+    later,
+    menu::Action as MenuAction,
+    on_main, secure_input,
     wire::{self, Op, Payload},
 };
 use chimein_rime::{
@@ -61,11 +65,7 @@ struct Client {
 }
 
 fn notify_suggestions_updated() {
-    let name = NSString::from_str(wire::SUGGESTIONS_UPDATED);
-    unsafe {
-        objc2_foundation::NSDistributedNotificationCenter::defaultCenter()
-            .postNotificationName_object(&name, None);
-    }
+    wire::post_notification(wire::SUGGESTIONS_UPDATED);
 }
 
 fn range(r: NSRange) -> Option<Range<usize>> {
@@ -1042,6 +1042,11 @@ define_class!(
             boundary((), || open_host(HostRequest::Permissions));
         }
 
+        #[unsafe(method(toggleDictation:))]
+        fn toggle_dictation(&self, _sender: Option<&AnyObject>) {
+            boundary((), || open_host(HostRequest::ToggleDictation));
+        }
+
         #[unsafe(method(toggleLanguage:))]
         fn toggle_language(&self, _sender: Option<&AnyObject>) {
             boundary((), || {
@@ -1289,53 +1294,103 @@ fn verify_typing_and_panel(mtm: MainThreadMarker, bundle: &NSBundle) -> anyhow::
     Ok(())
 }
 
-fn ui_zh() -> bool {
+fn system_locale() -> Locale {
+    if let Ok(env_lang) = std::env::var("CHIMEIN_LANG") {
+        if !env_lang.is_empty() {
+            return Locale::from_tag(&env_lang);
+        }
+    }
     NSLocale::preferredLanguages()
         .firstObject()
-        .is_some_and(|lang| lang.to_string().starts_with("zh"))
+        .map(|lang| Locale::from_tag(&lang.to_string()))
+        .unwrap_or(Locale::En)
 }
 
-fn ime_menu_titles(zh: bool, english: bool) -> [&'static str; 3] {
-    [
-        if zh {
-            "茶米输入法设置…"
-        } else {
-            "ChimeIn Settings…"
-        },
-        if zh {
-            "检查语音听写权限…"
-        } else {
-            "Check Dictation Permissions…"
-        },
-        if english {
-            if zh {
-                "切换到中文"
-            } else {
-                "Switch to Chinese"
-            }
-        } else if zh {
-            "切换到英文"
-        } else {
-            "Switch to English"
-        },
-    ]
+fn resolve_ui_language() -> (Option<Locale>, Strings) {
+    let saved = Preferences::default_path()
+        .ok()
+        .and_then(|p| Preferences::load(&p).ok())
+        .and_then(|p| p.ui_language);
+    let effective = saved.unwrap_or_else(system_locale);
+    (saved, Strings::new(effective))
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum DictationMenuState {
+    Starting,
+    Ready,
+    Recording,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct ImeMenuSpec {
+    mode_toggle: &'static str,
+    dictation_status: &'static str,
+    dictation_toggle: &'static str,
+    settings: &'static str,
+    permissions: &'static str,
+}
+
+fn ime_menu_spec(zh: bool, english: bool, dictation: DictationMenuState) -> ImeMenuSpec {
+    let p = |cn: &'static str, en: &'static str| if zh { cn } else { en };
+    let mode_toggle = if english {
+        p("切换到中文", "Switch to Chinese")
+    } else {
+        p("切换到英文", "Switch to English")
+    };
+    let dictation_status = match dictation {
+        DictationMenuState::Recording => p("语音听写 · 正在录音", "Dictation · Recording"),
+        DictationMenuState::Ready => p("语音听写 · 就绪", "Dictation · Ready"),
+        DictationMenuState::Starting => p("语音听写 · 启动中", "Dictation · Starting"),
+    };
+    let dictation_toggle = if dictation == DictationMenuState::Recording {
+        p("停止语音听写", "Stop Dictation")
+    } else {
+        p("开始语音听写", "Start Dictation")
+    };
+    ImeMenuSpec {
+        mode_toggle,
+        dictation_status,
+        dictation_toggle,
+        settings: p("茶米输入法设置…", "ChimeIn Settings…"),
+        permissions: p("检查语音听写权限…", "Check Dictation Permissions…"),
+    }
+}
+
+fn current_dictation_state() -> DictationMenuState {
+    match host_running_pid() {
+        Some(pid) if wire::is_host_recording(pid) => DictationMenuState::Recording,
+        Some(pid) if wire::is_host_ready(pid) => DictationMenuState::Ready,
+        _ => DictationMenuState::Starting,
+    }
+}
+
+thread_local! {
+    static MENU_ACTIONS: RefCell<Vec<Retained<MenuAction>>> = const { RefCell::new(Vec::new()) };
+}
+
+fn request_ui_language(choice: Option<Locale>) {
+    if host_running_pid().is_some() {
+        open_host(HostRequest::SetLanguage(choice));
+        return;
+    }
+    if let Ok(path) = Preferences::default_path() {
+        let mut prefs = Preferences::load(&path).unwrap_or_default();
+        let _ = prefs.save_ui_language(&path, choice);
+    }
+    open_host(HostRequest::Background);
 }
 
 fn ime_menu(mtm: MainThreadMarker, controller: &Controller) -> Retained<NSMenu> {
-    let zh = ui_zh();
+    let (choice, strings) = resolve_ui_language();
+    let zh = strings.is_zh();
     let menu = NSMenu::new(mtm);
     let english = SESSION.with_borrow(|slot| {
         slot.as_ref()
             .is_some_and(|session| session.mode() == chimein_core::typing::TypingMode::English)
     });
-    let titles = ime_menu_titles(zh, english);
-    let actions = [
-        sel!(showPreferences:),
-        sel!(checkDictationPermissions:),
-        sel!(toggleLanguage:),
-    ];
-    let items = titles.into_iter().zip(actions);
-    for (title, action) in items {
+    let spec = ime_menu_spec(zh, english, current_dictation_state());
+    let add_controller_item = |title: &str, action: objc2::runtime::Sel| {
         let item = unsafe {
             NSMenuItem::initWithTitle_action_keyEquivalent(
                 NSMenuItem::alloc(mtm),
@@ -1346,7 +1401,27 @@ fn ime_menu(mtm: MainThreadMarker, controller: &Controller) -> Retained<NSMenu> 
         };
         unsafe { item.setTarget(Some(controller)) };
         menu.addItem(&item);
-    }
+    };
+    let add_disabled_label = |title: &str| {
+        let item = NSMenuItem::new(mtm);
+        item.setTitle(&NSString::from_str(title));
+        item.setEnabled(false);
+        menu.addItem(&item);
+    };
+
+    add_controller_item(spec.mode_toggle, sel!(toggleLanguage:));
+    menu.addItem(&NSMenuItem::separatorItem(mtm));
+    add_disabled_label(spec.dictation_status);
+    add_controller_item(spec.dictation_toggle, sel!(toggleDictation:));
+    menu.addItem(&NSMenuItem::separatorItem(mtm));
+    add_controller_item(spec.settings, sel!(showPreferences:));
+    add_controller_item(spec.permissions, sel!(checkDictationPermissions:));
+
+    let mut actions = Vec::new();
+    let language =
+        chimein_macos::menu::language_item(mtm, strings, choice, &mut actions, request_ui_language);
+    menu.addItem(&language);
+    MENU_ACTIONS.set(actions);
     menu
 }
 
@@ -1355,6 +1430,8 @@ enum HostRequest {
     Background,
     Settings,
     Permissions,
+    ToggleDictation,
+    SetLanguage(Option<Locale>),
 }
 
 struct PendingHostRequest {
@@ -1376,14 +1453,15 @@ fn host_running_pid() -> Option<i32> {
 }
 
 fn post_host_notification(request: HostRequest) {
-    let name = NSString::from_str(match request {
+    let name = match request {
         HostRequest::Permissions => wire::SHOW_PERMISSIONS,
         HostRequest::Settings | HostRequest::Background => wire::SHOW_SETTINGS,
-    });
-    unsafe {
-        objc2_foundation::NSDistributedNotificationCenter::defaultCenter()
-            .postNotificationName_object(&name, None);
-    }
+        HostRequest::ToggleDictation => wire::TOGGLE_DICTATION,
+        HostRequest::SetLanguage(None) => wire::SET_LANGUAGE_SYSTEM,
+        HostRequest::SetLanguage(Some(Locale::ZhHans)) => wire::SET_LANGUAGE_ZH,
+        HostRequest::SetLanguage(Some(Locale::En)) => wire::SET_LANGUAGE_EN,
+    };
+    wire::post_notification(name);
 }
 
 fn spawn_host(request: HostRequest) {
@@ -1397,7 +1475,9 @@ fn spawn_host(request: HostRequest) {
         return;
     }
     let flag = match request {
-        HostRequest::Background => "--ime-service",
+        HostRequest::Background | HostRequest::ToggleDictation | HostRequest::SetLanguage(_) => {
+            "--ime-service"
+        }
         HostRequest::Settings => "--show-settings",
         HostRequest::Permissions => "--show-permissions",
     };
@@ -1407,6 +1487,19 @@ fn spawn_host(request: HostRequest) {
         command.env("CHIMEIN_DATA_DIR", dir);
     }
     let _ = command.spawn();
+    if matches!(
+        request,
+        HostRequest::ToggleDictation | HostRequest::SetLanguage(_)
+    ) {
+        let already_scheduled = PENDING_HOST_REQUEST.with_borrow(Option::is_some);
+        PENDING_HOST_REQUEST.set(Some(PendingHostRequest {
+            request,
+            attempts: 0,
+        }));
+        if !already_scheduled {
+            later(Duration::from_millis(150), flush_pending_host_request);
+        }
+    }
 }
 
 fn flush_pending_host_request(_: MainThreadMarker) {
@@ -1458,56 +1551,11 @@ fn open_host(request: HostRequest) {
     spawn_host(request);
 }
 
-fn input_method_bundle_path() -> anyhow::Result<std::path::PathBuf> {
-    let exe = std::env::current_exe()?;
-    let macos = exe
-        .parent()
-        .ok_or_else(|| anyhow::anyhow!("Input method executable has no parent directory"))?;
-    let contents = macos
-        .parent()
-        .ok_or_else(|| anyhow::anyhow!("Input method executable is outside Contents/MacOS"))?;
-    let bundle = contents
-        .parent()
-        .ok_or_else(|| anyhow::anyhow!("Input method bundle path is incomplete"))?;
-    anyhow::ensure!(
-        macos.file_name().and_then(|name| name.to_str()) == Some("MacOS")
-            && contents.file_name().and_then(|name| name.to_str()) == Some("Contents")
-            && bundle.extension().and_then(|ext| ext.to_str()) == Some("app"),
-        "Input method executable must live in ChimeIn.app/Contents/MacOS"
-    );
-    Ok(bundle.to_path_buf())
-}
-
-fn refresh_launch_services(bundle: &std::path::Path) {
-    let lsregister =
-        "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";
-    if std::path::Path::new(lsregister).is_file() {
-        let _ = std::process::Command::new(lsregister)
-            .arg("-f")
-            .arg(bundle)
-            .status();
-    }
-}
-
 fn register_input_source() -> anyhow::Result<()> {
-    // A bare Contents/MacOS launch makes NSBundle.mainBundle point at the
-    // executable directory, which TISRegisterInputSource ignores.
-    let path = input_method_bundle_path()?;
-    refresh_launch_services(&path);
-    let url = objc2_core_foundation::CFURL::from_directory_path(&path)
-        .ok_or_else(|| anyhow::anyhow!("Invalid input method path"))?;
-    let status = unsafe { TISRegisterInputSource(&url) };
-    anyhow::ensure!(
-        status == 0,
-        "TISRegisterInputSource failed with status {status}"
-    );
+    let path = wire::current_bundle_path()?;
+    let status = wire::register_input_source(&path, false)?;
     println!("{status}");
     Ok(())
-}
-
-#[link(name = "Carbon", kind = "framework")]
-unsafe extern "C" {
-    fn TISRegisterInputSource(url: &objc2_core_foundation::CFURL) -> i32;
 }
 
 fn run_panel_preview(mtm: MainThreadMarker, args: &[String]) -> anyhow::Result<()> {
@@ -1642,8 +1690,10 @@ fn main() -> anyhow::Result<()> {
     .ok_or_else(|| anyhow::anyhow!("IMK server unavailable"))?;
     if std::env::args().any(|a| a == "--verify-server") {
         verify_typing_and_panel(mtm, &bundle)?;
+        let (_, strings) = resolve_ui_language();
+        let spec = ime_menu_spec(strings.is_zh(), false, DictationMenuState::Ready);
         anyhow::ensure!(
-            ime_menu_titles(ui_zh(), false).len() == 3,
+            !spec.settings.is_empty() && !spec.dictation_toggle.is_empty(),
             "input method menu is incomplete"
         );
         println!("ChimeIn IMKServer initialized; ChimeInInputController loaded");
@@ -1728,7 +1778,7 @@ mod tests {
 
     #[test]
     fn register_path_requires_app_bundle_layout() {
-        let err = input_method_bundle_path().unwrap_err().to_string();
+        let err = wire::current_bundle_path().unwrap_err().to_string();
         assert!(
             err.contains("ChimeIn.app/Contents/MacOS")
                 || err.contains("Contents/MacOS")
@@ -1736,6 +1786,42 @@ mod tests {
                 || err.contains("no parent directory"),
             "{err}"
         );
+    }
+
+    #[test]
+    fn enriched_ime_menu_covers_mode_dictation_settings_and_omits_last_result() {
+        let zh_idle = ime_menu_spec(true, false, DictationMenuState::Ready);
+        assert_eq!(zh_idle.mode_toggle, "切换到英文");
+        assert_eq!(zh_idle.dictation_status, "语音听写 · 就绪");
+        assert_eq!(zh_idle.dictation_toggle, "开始语音听写");
+        assert_eq!(zh_idle.settings, "茶米输入法设置…");
+        assert_eq!(zh_idle.permissions, "检查语音听写权限…");
+
+        let zh_rec = ime_menu_spec(true, true, DictationMenuState::Recording);
+        assert_eq!(zh_rec.mode_toggle, "切换到中文");
+        assert_eq!(zh_rec.dictation_status, "语音听写 · 正在录音");
+        assert_eq!(zh_rec.dictation_toggle, "停止语音听写");
+
+        let en_start = ime_menu_spec(false, false, DictationMenuState::Starting);
+        assert_eq!(en_start.mode_toggle, "Switch to English");
+        assert_eq!(en_start.dictation_status, "Dictation · Starting");
+        assert_eq!(en_start.dictation_toggle, "Start Dictation");
+        assert_eq!(en_start.settings, "ChimeIn Settings…");
+        assert_eq!(en_start.permissions, "Check Dictation Permissions…");
+
+        for spec in [zh_idle, zh_rec, en_start] {
+            for label in [
+                spec.mode_toggle,
+                spec.dictation_status,
+                spec.dictation_toggle,
+                spec.settings,
+                spec.permissions,
+            ] {
+                assert!(!label.contains("最近成功"));
+                assert!(!label.contains("Recent Result"));
+                assert!(!label.contains("Last Successful"));
+            }
+        }
     }
 
     #[test]

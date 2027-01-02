@@ -198,7 +198,7 @@ impl Pad {
         let p = |cn, en| pick(zh, cn, en);
         self.field
             .window
-            .setTitle(&ns(p("ChimeIn · 听写练习", "ChimeIn · Practice")));
+            .setTitle(&ns(p("茶米输入法 · 听写练习", "ChimeIn · Practice")));
         self.title
             .setStringValue(&ns(p("本地听写练习", "Local Practice")));
         for (button, title) in self.buttons.iter().zip([

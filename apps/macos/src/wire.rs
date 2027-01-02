@@ -1,9 +1,11 @@
 use chimein_core::input::Edit;
 use objc2_app_kit::NSRunningApplication;
+use objc2_core_foundation::CFURL;
+use objc2_foundation::{NSDistributedNotificationCenter, NSString};
 use serde::{Deserialize, Serialize};
 use std::{
-    fs,
-    io::{self, Read, Write},
+    fs::{self, OpenOptions},
+    io::{self, Read, Seek, SeekFrom, Write},
     os::{
         fd::AsRawFd,
         unix::{
@@ -14,6 +16,11 @@ use std::{
     path::{Path, PathBuf},
     time::Duration,
 };
+
+#[link(name = "Carbon", kind = "framework")]
+unsafe extern "C" {
+    fn TISRegisterInputSource(url: &CFURL) -> i32;
+}
 
 /// macOS enumerates an input method only when the bundle identifier contains `.inputmethod.`.
 /// Data and Keychain stay on `com.chimein.macos` so existing profiles keep working.
@@ -31,7 +38,113 @@ pub const HOST_PEER: &str = "host";
 pub const SUGGESTIONS_UPDATED: &str = "com.chimein.macos.suggestions-updated";
 pub const SHOW_SETTINGS: &str = "com.chimein.macos.show-settings";
 pub const SHOW_PERMISSIONS: &str = "com.chimein.macos.show-permissions";
+pub const TOGGLE_DICTATION: &str = "com.chimein.macos.toggle-dictation";
+pub const SET_LANGUAGE_SYSTEM: &str = "com.chimein.macos.set-language-system";
+pub const SET_LANGUAGE_ZH: &str = "com.chimein.macos.set-language-zh";
+pub const SET_LANGUAGE_EN: &str = "com.chimein.macos.set-language-en";
 const LIMIT: usize = 131072;
+
+pub fn post_notification(name: &str) {
+    let name = NSString::from_str(name);
+    unsafe {
+        NSDistributedNotificationCenter::defaultCenter()
+            .postNotificationName_object_userInfo_deliverImmediately(&name, None, None, true);
+    }
+}
+
+/// Non-blocking `flock`-backed single-instance lock for the `chimein` host process.
+/// Released automatically by the kernel when dropped or when the process exits.
+pub struct InstanceLock {
+    _file: fs::File,
+}
+
+impl InstanceLock {
+    pub fn default_path() -> anyhow::Result<PathBuf> {
+        Ok(chimein_core::app_data_dir()?.join("chimein.lock"))
+    }
+
+    /// Attempts to acquire an exclusive non-blocking `flock` at `path`.
+    /// Returns `Ok(Some(lock))` if acquired, or `Ok(None)` if another holder owns it.
+    pub fn try_acquire(path: &Path) -> io::Result<Option<Self>> {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let mut file = OpenOptions::new()
+            .create(true)
+            .read(true)
+            .write(true)
+            .truncate(false)
+            .open(path)?;
+        let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
+        let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
+        if rc != 0 {
+            let err = io::Error::last_os_error();
+            if err.raw_os_error() == Some(libc::EWOULDBLOCK)
+                || err.kind() == io::ErrorKind::WouldBlock
+            {
+                return Ok(None);
+            }
+            return Err(err);
+        }
+        let _ = file.set_len(0);
+        let _ = file.seek(SeekFrom::Start(0));
+        let _ = writeln!(file, "{}", std::process::id());
+        let _ = file.flush();
+        Ok(Some(Self { _file: file }))
+    }
+}
+
+/// Resolves the enclosing `ChimeIn.app` bundle path from the current executable.
+/// Bare `Contents/MacOS/<bin>` launches make `NSBundle.mainBundle` point at the
+/// executable directory, which `TISRegisterInputSource` ignores.
+pub fn current_bundle_path() -> anyhow::Result<PathBuf> {
+    let exe = std::env::current_exe()?;
+    let macos = exe
+        .parent()
+        .ok_or_else(|| anyhow::anyhow!("Input method executable has no parent directory"))?;
+    let contents = macos
+        .parent()
+        .ok_or_else(|| anyhow::anyhow!("Input method executable is outside Contents/MacOS"))?;
+    let bundle = contents
+        .parent()
+        .ok_or_else(|| anyhow::anyhow!("Input method bundle path is incomplete"))?;
+    anyhow::ensure!(
+        macos.file_name().and_then(|name| name.to_str()) == Some("MacOS")
+            && contents.file_name().and_then(|name| name.to_str()) == Some("Contents")
+            && bundle.extension().and_then(|ext| ext.to_str()) == Some("app"),
+        "Input method executable must live in ChimeIn.app/Contents/MacOS"
+    );
+    Ok(bundle.to_path_buf())
+}
+
+/// Registers the `ChimeIn.app` input source bundle with LaunchServices and Carbon TIS.
+pub fn register_input_source(bundle: &Path, restart_imk_agent: bool) -> anyhow::Result<i32> {
+    anyhow::ensure!(
+        bundle.join("Contents/MacOS").join(IME_EXECUTABLE).is_file(),
+        "ChimeIn.app is not installed in Library/Input Methods"
+    );
+    let lsregister =
+        "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";
+    if Path::new(lsregister).is_file() {
+        let _ = std::process::Command::new(lsregister)
+            .arg("-f")
+            .arg(bundle)
+            .status();
+    }
+    let url = CFURL::from_directory_path(bundle)
+        .ok_or_else(|| anyhow::anyhow!("Invalid input method path"))?;
+    let status = unsafe { TISRegisterInputSource(&url) };
+    anyhow::ensure!(
+        status == 0,
+        "TISRegisterInputSource failed with status {status}"
+    );
+    if restart_imk_agent {
+        let _ = std::process::Command::new("/usr/bin/killall")
+            .arg("imklaunchagent")
+            .status();
+    }
+    Ok(status)
+}
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -115,13 +228,21 @@ fn host_ready_marker_path(uid: u32, pid: i32) -> PathBuf {
     std::env::temp_dir().join(format!("chimein-host-ready-{uid}-{pid}"))
 }
 
-pub fn mark_host_ready() {
+fn write_host_marker(state: &[u8]) {
     let uid = unsafe { libc::getuid() };
     let pid = std::process::id() as i32;
     let path = host_ready_marker_path(uid, pid);
-    if fs::write(&path, b"ready").is_ok() {
+    if fs::write(&path, state).is_ok() {
         let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o600));
     }
+}
+
+pub fn mark_host_ready() {
+    write_host_marker(b"ready");
+}
+
+pub fn set_host_recording(recording: bool) {
+    write_host_marker(if recording { b"recording" } else { b"ready" });
 }
 
 pub fn clear_host_ready() {
@@ -138,6 +259,17 @@ pub fn is_host_ready(pid: i32) -> bool {
     let path = host_ready_marker_path(uid, pid);
     path.symlink_metadata()
         .is_ok_and(|m| m.file_type().is_file() && m.uid() == uid)
+}
+
+pub fn is_host_recording(pid: i32) -> bool {
+    if pid <= 0 {
+        return false;
+    }
+    let uid = unsafe { libc::getuid() };
+    let path = host_ready_marker_path(uid, pid);
+    path.symlink_metadata()
+        .is_ok_and(|m| m.file_type().is_file() && m.uid() == uid)
+        && fs::read(&path).is_ok_and(|bytes| bytes == b"recording")
 }
 fn socket_path() -> PathBuf {
     std::env::temp_dir().join("chimein-inline-v1.sock")
@@ -286,8 +418,52 @@ mod tests {
     fn suggestions_updated_notification_is_shared() {
         assert_eq!(SUGGESTIONS_UPDATED, "com.chimein.macos.suggestions-updated");
         assert_eq!(SHOW_SETTINGS, "com.chimein.macos.show-settings");
+        assert_eq!(SHOW_PERMISSIONS, "com.chimein.macos.show-permissions");
+        assert_eq!(TOGGLE_DICTATION, "com.chimein.macos.toggle-dictation");
+        assert_eq!(SET_LANGUAGE_SYSTEM, "com.chimein.macos.set-language-system");
+        assert_eq!(SET_LANGUAGE_ZH, "com.chimein.macos.set-language-zh");
+        assert_eq!(SET_LANGUAGE_EN, "com.chimein.macos.set-language-en");
         assert_eq!(IME_MODE, "com.chimein.inputmethod.chimein.pinyin");
         assert_eq!(BUNDLE, "com.chimein.inputmethod.chimein");
+    }
+
+    #[test]
+    fn single_instance_flock_blocks_second_holder_until_released() {
+        let root =
+            std::env::temp_dir().join(format!("chimein-instance-lock-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let lock_path = root.join("nested/chimein.lock");
+
+        let first = InstanceLock::try_acquire(&lock_path)
+            .expect("first acquire succeeds")
+            .expect("first holder owns lock");
+        // Second acquisition on a separate open file description fails cleanly with Ok(None).
+        assert!(
+            InstanceLock::try_acquire(&lock_path)
+                .expect("contended acquire returns Ok(None)")
+                .is_none(),
+            "second acquisition must fail cleanly while lock is held"
+        );
+
+        drop(first);
+
+        // Once released, acquisition succeeds immediately.
+        let second = InstanceLock::try_acquire(&lock_path)
+            .expect("re-acquire after release succeeds")
+            .expect("new holder owns lock after release");
+        assert!(InstanceLock::try_acquire(&lock_path).unwrap().is_none());
+        drop(second);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn register_input_source_rejects_bundle_without_ime_binary() {
+        let root = std::env::temp_dir().join(format!("chimein-reg-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let err = register_input_source(&root, false).unwrap_err().to_string();
+        assert!(err.contains("not installed"), "{err}");
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -339,11 +515,20 @@ mod tests {
         let pid = std::process::id() as i32;
         clear_host_ready();
         assert!(!is_host_ready(pid));
+        assert!(!is_host_recording(pid));
         assert!(!is_host_ready(0));
         mark_host_ready();
         assert!(is_host_ready(pid));
+        assert!(!is_host_recording(pid));
+        set_host_recording(true);
+        assert!(is_host_ready(pid));
+        assert!(is_host_recording(pid));
+        set_host_recording(false);
+        assert!(is_host_ready(pid));
+        assert!(!is_host_recording(pid));
         clear_host_ready();
         assert!(!is_host_ready(pid));
+        assert!(!is_host_recording(pid));
     }
 
     #[test]

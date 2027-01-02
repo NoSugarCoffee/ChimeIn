@@ -18,7 +18,7 @@ Start from the repository root. Set `VERIFY=.agents/skills/verify-chimein` and `
 |---|---|---|---|
 | Ready | agent | Both pinned weights verified, fresh English profile, Voice Input idle on Qwen, clipboard CI-SENTINEL | Quit and discard profile |
 | Playing | agent | Ready, click Play Sample and act while the sample is playing | Cancel remaining playback |
-| Recent | agent | Ready, finish Play Sample and act within 60 seconds | Dismiss recent result |
+| Recent | agent | Ready, finish Play Sample so the local Sample Transcript card is visible | Dismiss sample transcript |
 | Pad | agent | Ready, enable Live Preview and open Practice from setup or Dictation Help. Enter AABB with caret after AA. For interruptions click its Try Sample and wait for marked text | Cancel playback and close Practice |
 | Writing | agent | Ready, open Smart Organization (and Models for connections) with no profiles. For Add use the Local loopback URL with OpenAI-Compatible protocol, name A, model cedar-1, and blank Key unless overridden | Delete guest test rows |
 | Dictionary | agent | Ready, open empty Dictionary. Unless cancelled confirm each new pair with Add | Remove only added entries |

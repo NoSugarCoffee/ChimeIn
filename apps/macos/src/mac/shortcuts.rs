@@ -800,20 +800,12 @@ fn event_mask() -> NSEventMask {
 }
 
 pub fn install(_: MainThreadMarker) {
-    if !demo() {
-        escape::install()
-    }
-}
-
-fn demo() -> bool {
-    std::env::args().any(|a| a == "--showcase" || a == "--inline-demo")
+    escape::install()
 }
 
 pub fn listen_escape(active: bool) {
     SESSION_ACTIVE.store(active, Ordering::Relaxed);
-    if !demo() {
-        escape::listen(active)
-    }
+    escape::listen(active)
 }
 
 pub fn apply(prefs: &Preferences) {
@@ -834,8 +826,7 @@ pub fn apply(prefs: &Preferences) {
         TAP_ACTIVE.store(false, Ordering::Relaxed);
         MONITORS.take();
         let mut monitors = Vec::new();
-        let live = !demo();
-        let tap_active = if live && enabled {
+        let tap_active = if enabled {
             let tap = EventTap::new();
             let active = tap.is_some();
             TAP.set(tap);
@@ -867,7 +858,7 @@ pub fn apply(prefs: &Preferences) {
                 return capture(e);
             }
             // When the CGEventTap is active it already sees and swallows local events.
-            live && !tap_active && handle(m, e)
+            !tap_active && handle(m, e)
         }));
         MONITORS.set(monitors);
     })
@@ -974,7 +965,7 @@ pub fn blur() {
 
 pub fn record() {
     on_main(|m| {
-        if !demo() && NSApplication::sharedApplication(m).keyWindow().is_none() {
+        if NSApplication::sharedApplication(m).keyWindow().is_none() {
             send(Message::Shortcut(Action::Cancel));
             return;
         }
