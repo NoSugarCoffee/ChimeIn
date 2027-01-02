@@ -21,7 +21,6 @@ nsh-core = { path = "vendor/nsh/crates/nsh-core" }
 nsh-base = { path = "vendor/nsh/crates/nsh-base", default-features = false }
 handy-recorder = "=0.1.2"
 rtrb = "0.4.1"
-earshot = "1.2.2"
 hound = "3.5"
 rustfft = "6.4"
 anyhow = "1"
@@ -37,7 +36,7 @@ block2 = "0.6.2"
 dispatch2 = "0.3.1"
 objc2-foundation = { version = "0.3.2", default-features = false, features = [
     "std", "NSString", "NSLocale", "NSURL", "NSArray", "NSAttributedString", "NSGeometry", "NSDictionary",
-    "NSData", "NSNotification", "NSDistributedNotificationCenter", "NSURL", "NSUUID",
+    "NSData", "NSNotification", "NSDistributedNotificationCenter", "NSUUID",
     "NSRunLoop", "NSBundle", "NSOperation", "NSDate", "NSTimer", "NSFileManager", "block2",
 ] }
 objc2-app-kit = { version = "0.3.2", default-features = false, features = [

@@ -14,14 +14,14 @@ ChimeIn is a clean independent repository ([ADR-0001](../adr/0001-native-macos-s
 |---|---|---|---|
 | `src-tauri/src/engine_supervisor/*.rs` | `apps/macos/src/engine_supervisor/` | Isolated child-process supervisor & worker for `transcribe.cpp` Metal inference | Queue stream initialization before dispatching microphone work. Preserve command order and skip cancelled starts. |
 | `src-tauri/src/audio_toolkit/{constants,cpu_engine}.rs` | `apps/macos/src/audio_toolkit/` | 16 kHz audio constants & CPU backend init | None (verbatim import) |
-| `src-tauri/src/audio_toolkit/vad/*.rs` | `apps/macos/src/audio_toolkit/vad/` | Silero VAD v6.2, Earshot, and Smoothed VAD | Share immutable Silero model weights, reuse pooled `CaptureVad` across utterances, and rescue single-frame voiced short utterances on stop. |
-| `src-tauri/src/audio_toolkit/audio/{sink.rs,sink/*,visualizer.rs,utils.rs}` | `apps/macos/src/audio_toolkit/audio/` | Capture sink, speech-band FFT visualizer, WAV helpers | Signal readiness directly on the first valid chunk, trace onset offsets on request, and flush rescued short utterances in `finish()`. |
+| `src-tauri/src/audio_toolkit/vad/*.rs` | `apps/macos/src/audio_toolkit/vad/` | Silero VAD v6.2 and Smoothed VAD | Omit unused Earshot adapter; share immutable Silero model weights, reuse pooled `CaptureVad` across utterances, and rescue single-frame voiced short utterances on stop. |
+| `src-tauri/src/audio_toolkit/audio/{sink.rs,sink/*,visualizer.rs,utils.rs}` | `apps/macos/src/audio_toolkit/audio/` | Capture sink, speech-band FFT visualizer, test WAV reader | Signal readiness directly on the first valid chunk, trace onset offsets on request, flush rescued short utterances in `finish()`, and trim `utils.rs` to test-only `read_wav_samples`. |
 | `src-tauri/src/memory.rs` | `apps/macos/src/memory.rs` | Worker allocator trim hooks (no-op on macOS) | None (verbatim import) |
 | `src-tauri/src/catalog/catalog.json` (selected entries) | `crates/chimein-core/src/registry.rs` | Pinned `Qwen3-ASR 0.6B`, `Qwen3-ASR 1.7B`, `SenseVoice Small`, `Parakeet TDT 0.6B v2`, & `Nemotron 3.5 Streaming 0.6B` revision/size/SHA-256 metadata | Extracted into typed `V1_CATALOG` |
 
 ### Sync Procedure
-1. Run `bash scripts/sync-handy-upstream.sh <handy-commit-or-local-path>`. The script checks the MIT text, then refreshes the 9 unmodified bodies with attribution headers.
-2. Port upstream changes manually for `engine_supervisor/supervisor.rs`, `audio_toolkit/vad/{mod,silero,smoothed}.rs`, `audio_toolkit/audio/sink.rs` and `audio_toolkit/audio/sink/tests.rs`. Review the diff and run `python3 -B scripts/test-notices.py`.
+1. Run `bash scripts/sync-handy-upstream.sh <handy-commit-or-local-path>`. The script checks the MIT text, then refreshes the 7 unmodified bodies with attribution headers.
+2. Port upstream changes manually for `engine_supervisor/supervisor.rs`, `audio_toolkit/vad/{mod,silero,smoothed}.rs`, and `audio_toolkit/audio/{sink.rs,sink/tests.rs,utils.rs}`. Review the diff and run `python3 -B scripts/test-notices.py`.
 3. Run `cargo test --workspace` and `./apps/macos/package.sh` + `--probe --batch` + `--probe` + `--cycles`.
 4. Update the **Pinned Upstream Commit**, notices and acknowledgments together.
 
@@ -42,7 +42,6 @@ For archives without license files, review these sources on upgrades. The [local
 | Crate | License source |
 |---|---|
 | `dasp_sample` | [RustAudio MIT](https://github.com/RustAudio/dasp/blob/97c3bb9b2363c0b46ac1633858bf1054fd02a980/LICENSE-MIT) |
-| `earshot` | [pyke.io MIT](https://github.com/pykeio/earshot/blob/c400f15bd232dda30a297eec90235bd09066cab7/LICENSE-MIT) |
 | `taffy` | [Visly and Taffy authors MIT](https://github.com/DioxusLabs/taffy/blob/c74da34971bf2dceb597dedb937e7dbbf83a96dc/LICENSE) |
 | `wuff` | [WOFF2 authors and Nico Burns MIT](https://github.com/nicoburns/wuff/blob/0bb77cb3448100b8f560abf796014c8b85d75e23/LICENSE) |
 | `objc2` family, `block2`, `dispatch2` | The [workspace license](https://github.com/madsmtm/objc2/blob/d7d2fa23ceaa5e6096c923b081040e5d81b3b9df/LICENSE.md) is identical at the locked crates' revisions and links to MIT. Include the [MIT text subsequently supplied by upstream](https://github.com/madsmtm/objc2/blob/ee9a7ada2131f5944b8750428e265c15632f2a19/LICENSE-MIT.txt). |

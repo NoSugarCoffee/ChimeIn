@@ -43,12 +43,11 @@ DEST="$ROOT/apps/macos/src"
 imports=(
   memory.rs engine_supervisor/{mod,protocol,worker}.rs
   audio_toolkit/{constants,cpu_engine}.rs
-  audio_toolkit/vad/earshot.rs
-  audio_toolkit/audio/{utils,visualizer}.rs
+  audio_toolkit/audio/visualizer.rs
 )
 adaptations=(
   engine_supervisor/supervisor.rs audio_toolkit/vad/{mod,silero,smoothed}.rs
-  audio_toolkit/audio/{sink.rs,sink/tests.rs}
+  audio_toolkit/audio/{sink.rs,sink/tests.rs,utils.rs}
 )
 header() {
   printf '// %s from cjpais/Handy: src-tauri/src/%s\n' "$1" "$2"
