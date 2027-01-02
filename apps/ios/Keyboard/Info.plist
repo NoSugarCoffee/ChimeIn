@@ -6,6 +6,9 @@
     <key>CFBundleExecutable</key><string>Keyboard</string>
     <key>CFBundleName</key><string>ChimeIn</string>
     <key>CFBundleDisplayName</key><string>ChimeIn</string>
+    <key>CFBundleDevelopmentRegion</key><string>en</string>
+    <key>CFBundleLocalizations</key><array><string>en</string><string>zh-Hans</string></array>
+    <key>LSHasLocalizedDisplayName</key><true/>
     <key>CFBundlePackageType</key><string>XPC!</string>
     <key>MinimumOSVersion</key><string>18.0</string>
     <key>UIDeviceFamily</key><array><integer>1</integer></array>

@@ -149,6 +149,12 @@ impl TypingSession {
             engine.reset();
         }
     }
+
+    #[cfg(any(test, feature = "keyboard"))]
+    pub fn close_rime(&mut self) {
+        self.engine = None;
+        self.shift.reset();
+    }
 }
 
 #[cfg(any(test, feature = "app", feature = "keyboard"))]

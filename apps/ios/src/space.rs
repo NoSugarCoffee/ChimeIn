@@ -17,6 +17,7 @@ pub enum SpacePhase {
     Listening {
         request_id: Uuid,
         start_y: i32,
+        cancel_armed: bool,
     },
     Locked,
 }
@@ -104,6 +105,7 @@ impl SpaceGesture {
             self.phase = SpacePhase::Listening {
                 request_id,
                 start_y,
+                cancel_armed: false,
             };
             SpaceEffect::Start { request_id }
         } else {
@@ -124,15 +126,29 @@ impl SpaceGesture {
         )
     }
 
+    #[must_use]
+    pub fn cancel_armed(&self) -> bool {
+        matches!(
+            self.phase,
+            SpacePhase::Listening {
+                cancel_armed: true,
+                ..
+            }
+        )
+    }
+
     pub fn on_swipe(&mut self, current_y: i32) -> SpaceEffect {
-        let SpacePhase::Listening { start_y, .. } = self.phase else {
+        let SpacePhase::Listening {
+            start_y,
+            cancel_armed,
+            ..
+        } = &mut self.phase
+        else {
             return SpaceEffect::None;
         };
-        if (start_y - current_y) as f64 >= SWIPE_CANCEL_POINTS {
-            self.cancel()
-        } else {
-            SpaceEffect::None
-        }
+        // Arm cancel while the finger stays in the swipe zone; release confirms it.
+        *cancel_armed = (*start_y - current_y) as f64 >= SWIPE_CANCEL_POINTS;
+        SpaceEffect::None
     }
 
     pub fn on_up(&mut self, now_ms: u64) -> SpaceEffect {
@@ -150,9 +166,17 @@ impl SpaceGesture {
                     SpaceEffect::ShortPress
                 }
             }
-            SpacePhase::Listening { request_id, .. } => {
+            SpacePhase::Listening {
+                request_id,
+                cancel_armed,
+                ..
+            } => {
                 self.phase = SpacePhase::Idle;
-                SpaceEffect::Stop { request_id }
+                if cancel_armed {
+                    SpaceEffect::Cancel { request_id }
+                } else {
+                    SpaceEffect::Stop { request_id }
+                }
             }
             SpacePhase::Locked => {
                 self.phase = SpacePhase::Idle;
@@ -173,6 +197,53 @@ impl SpaceGesture {
                 SpaceEffect::None
             }
             SpacePhase::Idle => SpaceEffect::None,
+        }
+    }
+}
+
+/// Visible Space title and VoiceOver label share one phase so listening never
+/// keeps the idle "hold to speak" prompt.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SpaceKeyCopy {
+    pub title: &'static str,
+    pub accessibility_label: &'static str,
+}
+
+#[must_use]
+pub fn space_key_copy(chinese: bool, listening: bool, cancel_armed: bool) -> SpaceKeyCopy {
+    if cancel_armed {
+        if chinese {
+            SpaceKeyCopy {
+                title: "松手取消",
+                accessibility_label: "松手取消",
+            }
+        } else {
+            SpaceKeyCopy {
+                title: "Release to cancel",
+                accessibility_label: "Release to cancel",
+            }
+        }
+    } else if listening {
+        if chinese {
+            SpaceKeyCopy {
+                title: "松手结束 · 上滑取消",
+                accessibility_label: "松手结束 · 上滑取消",
+            }
+        } else {
+            SpaceKeyCopy {
+                title: "Release to finish · Slide up to cancel",
+                accessibility_label: "Release to finish · Slide up to cancel",
+            }
+        }
+    } else if chinese {
+        SpaceKeyCopy {
+            title: "空格 · 长按语音",
+            accessibility_label: "空格，长按说话",
+        }
+    } else {
+        SpaceKeyCopy {
+            title: "Space · Hold to speak",
+            accessibility_label: "Space, hold to speak",
         }
     }
 }
@@ -255,8 +326,14 @@ mod tests {
             panic!("expected listening");
         };
         assert_eq!(gesture.on_swipe(170), SpaceEffect::None);
-        assert_eq!(gesture.on_swipe(150), SpaceEffect::Cancel { request_id });
-        assert_eq!(gesture.on_up(400), SpaceEffect::None);
+        assert!(!gesture.cancel_armed());
+        assert_eq!(gesture.on_swipe(150), SpaceEffect::None);
+        assert!(gesture.cancel_armed());
+        assert_eq!(gesture.on_swipe(180), SpaceEffect::None);
+        assert!(!gesture.cancel_armed());
+        assert_eq!(gesture.on_swipe(150), SpaceEffect::None);
+        assert_eq!(gesture.on_up(400), SpaceEffect::Cancel { request_id });
+        assert_eq!(gesture.on_up(410), SpaceEffect::None);
 
         let _ = gesture.on_down(0, false, 200);
         let SpaceEffect::Start { request_id } = gesture.on_hold(350, true, true, true, true) else {
@@ -283,5 +360,32 @@ mod tests {
             SpaceEffect::Busy
         );
         assert_eq!(gesture.on_up(360), SpaceEffect::None);
+    }
+
+    #[test]
+    fn space_key_copy_tracks_idle_listening_and_cancel_in_both_languages() {
+        let idle_zh = space_key_copy(true, false, false);
+        assert_eq!(idle_zh.title, "空格 · 长按语音");
+        assert_eq!(idle_zh.accessibility_label, "空格，长按说话");
+        let idle_en = space_key_copy(false, false, false);
+        assert_eq!(idle_en.title, "Space · Hold to speak");
+        assert_eq!(idle_en.accessibility_label, "Space, hold to speak");
+
+        let listen_zh = space_key_copy(true, true, false);
+        assert_eq!(listen_zh.title, "松手结束 · 上滑取消");
+        assert_eq!(listen_zh.accessibility_label, "松手结束 · 上滑取消");
+        let listen_en = space_key_copy(false, true, false);
+        assert_eq!(listen_en.title, "Release to finish · Slide up to cancel");
+        assert_eq!(
+            listen_en.accessibility_label,
+            "Release to finish · Slide up to cancel"
+        );
+
+        let cancel_zh = space_key_copy(true, true, true);
+        assert_eq!(cancel_zh.title, "松手取消");
+        assert_eq!(cancel_zh.accessibility_label, "松手取消");
+        let cancel_en = space_key_copy(false, true, true);
+        assert_eq!(cancel_en.title, "Release to cancel");
+        assert_eq!(cancel_en.accessibility_label, "Release to cancel");
     }
 }

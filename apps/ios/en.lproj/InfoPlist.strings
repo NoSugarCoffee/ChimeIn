@@ -1,0 +1,2 @@
+"CFBundleDisplayName" = "ChimeIn";
+"NSMicrophoneUsageDescription" = "Record speech while you dictate. ChimeIn transcribes it on this iPhone without uploading audio.";

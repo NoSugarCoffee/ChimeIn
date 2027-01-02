@@ -55,7 +55,14 @@ for key in CFBundleShortVersionString CFBundleVersion; do
     done
 done
 cp Info.plist "$app"
-cp -R zh-Hans.lproj "$app"
+copy_localizations() {
+    local bundle="$1"
+    local source="$2"
+    cp -R "$source/en.lproj" "$source/zh-Hans.lproj" "$bundle"
+}
+copy_localizations "$app" .
+copy_localizations "$keyboard" Keyboard
+copy_localizations "$control" Control
 mkdir -p "$app/rime"
 cp ../../crates/chimein-rime/data/default.yaml \
    ../../crates/chimein-rime/data/chimein_pinyin.schema.yaml \
@@ -125,8 +132,11 @@ metadata() {
     grep -q 'FinishDictation' "$bundle/Metadata.appintents/extract.actionsdata"
 }
 prepare_bundle "$control"
+# iOS 27 ExtensionFoundation traps in _EXRunningExtension._shared unless LC_MAIN
+# enters _NSExtensionMain. Keep Swift @main alive so WidgetBundle still registers.
 xcrun --sdk "$sdk" swiftc -O "${linker[@]}" -target "$triple" -sdk "$(xcrun --sdk "$sdk" --show-sdk-path)" \
     -module-name Control -parse-as-library -application-extension -D WIDGET "${intent_flags[@]}" \
+    -Xlinker -e -Xlinker _NSExtensionMain -Xlinker -u -Xlinker _main \
     -emit-const-values-path "$out/Control.swiftconstvalues" Control/*.swift -o "$control/Control"
 metadata Control "$control"
 sign_bundle "$control"

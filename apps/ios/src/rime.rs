@@ -336,6 +336,15 @@ fn release_runtime() {
     let mut state = lock.lock().unwrap_or_else(|e| e.into_inner());
     state.active_sessions = state.active_sessions.saturating_sub(1);
     if state.active_sessions == 0 {
+        // Finalize immediately so LevelDB does not keep LOCK across extension suspend.
+        if let Ok(api) = unsafe { rime_api() } {
+            if let Some(finalize) = api.finalize {
+                unsafe { finalize() };
+            }
+        }
+        state.active_dirs = None;
+        state.setup_done = false;
+        state.active_fingerprint.clear();
         cvar.notify_all();
     }
 }
@@ -685,6 +694,37 @@ mod tests {
                 assert_eq!(state.raw_input, "ni");
             }
             other => panic!("first session was torn down by the second open: {other:?}"),
+        }
+    }
+
+    #[cfg(chimein_rime_linked)]
+    #[test]
+    fn dropping_the_last_engine_releases_the_leveldb_lock() {
+        use chimein_core::typing::UserDictionaryConfig;
+        use std::os::unix::io::AsRawFd;
+        let _lock = test_runtime_lock();
+        let shared = bundled_data_dir(None).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let user = dir.path().join("rime");
+        let engine = Engine::open(UserDictionaryConfig::new(shared, user.clone())).unwrap();
+        let lock_path = user.join("pinyin_simp.userdb/LOCK");
+        assert!(
+            lock_path.is_file(),
+            "opening Rime should create the userdb lock file"
+        );
+        drop(engine);
+        let file = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&lock_path)
+            .unwrap();
+        let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
+        assert_eq!(
+            rc, 0,
+            "the last Rime session must release the userdb lock before the process can suspend"
+        );
+        unsafe {
+            libc::flock(file.as_raw_fd(), libc::LOCK_UN);
         }
     }
 
