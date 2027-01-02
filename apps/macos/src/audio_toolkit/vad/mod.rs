@@ -1,4 +1,4 @@
-// Imported from cjpais/Handy: src-tauri/src/audio_toolkit/vad/mod.rs
+// Adapted from cjpais/Handy: src-tauri/src/audio_toolkit/vad/mod.rs
 // Copyright (c) 2025 CJ Pais
 // SPDX-License-Identifier: MIT
 
@@ -53,6 +53,15 @@ pub trait VoiceActivityDetector: Send + Sync {
     /// Purely observational — implementations must not change what they emit.
     /// Detectors without smoothing state return None.
     fn tail_report(&self) -> Option<VadTailReport> {
+        None
+    }
+
+    /// Rescue withheld frames at end-of-recording when no speech was emitted
+    /// during capture (e.g., a crisp single-syllable utterance shorter than
+    /// `onset_frames`). Returns `Some(samples)` only when at least one unemitted
+    /// buffered frame was classified as voiced; returns `None` for pure silence
+    /// or unvoiced noise.
+    fn rescue_short_utterance(&mut self) -> Option<Vec<f32>> {
         None
     }
 

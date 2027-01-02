@@ -605,3 +605,33 @@ fn inline_refresh_after_pinyin_preedit_clear_revalidates_clean_target() {
     assert!(!target.had_marked());
     assert!(target.matches(true));
 }
+
+#[test]
+fn capture_from_capabilities_matches_standard_capture_and_verifies_on_write() {
+    let caps = native();
+    let target = Target::capture_from_capabilities(
+        RefCell::new(Fixture {
+            caps: caps.clone(),
+            ..Default::default()
+        }),
+        caps,
+    )
+    .expect("valid native capabilities should resolve to Direct");
+    assert_eq!(target.route(), Route::Direct);
+    assert!(target.matches(true));
+    let permit = Permit::new();
+    permit.begin(55);
+    assert_eq!(
+        target.write(
+            LINE,
+            || true,
+            || permit.claim(55, Instant::now() + Duration::from_secs(1))
+        ),
+        Edit::Applied
+    );
+    assert_eq!(target.host.borrow().insert_attempts, 1);
+
+    // Subsequent writes still enforce full Host::valid() checks.
+    target.host.borrow_mut().password = true;
+    assert!(!target.matches(true));
+}

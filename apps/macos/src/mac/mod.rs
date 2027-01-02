@@ -25,7 +25,7 @@ use std::{
     path::PathBuf,
     ptr::NonNull,
     rc::Rc,
-    sync::atomic::{AtomicBool, Ordering},
+    sync::atomic::{AtomicBool, AtomicU8, Ordering},
 };
 
 #[derive(Clone, Copy)]
@@ -196,6 +196,13 @@ pub fn setup(icon: PathBuf, strings: crate::Strings, choice: Option<crate::Local
                 }),
                 Observer::new(
                     local.clone(),
+                    NSApplicationDidBecomeActiveNotification,
+                    |_| {
+                        refresh_mic_permission_async();
+                    },
+                ),
+                Observer::new(
+                    local.clone(),
                     AVCaptureDeviceWasConnectedNotification,
                     |_| emit(Key::MicsChanged),
                 ),
@@ -314,17 +321,85 @@ pub fn settings(pane: Pane) {
         }
     })
 }
+struct MicPermissionCache(AtomicU8);
+
+impl MicPermissionCache {
+    const UNCACHED: u8 = 0;
+    const GRANTED: u8 = 1;
+    const NOT_ASKED: u8 = 2;
+    const DENIED: u8 = 3;
+    const RESTRICTED: u8 = 4;
+    const UNKNOWN: u8 = 5;
+
+    const fn new() -> Self {
+        Self(AtomicU8::new(Self::UNCACHED))
+    }
+
+    fn encode(access: MicAccess) -> u8 {
+        match access {
+            MicAccess::Granted => Self::GRANTED,
+            MicAccess::NotAsked => Self::NOT_ASKED,
+            MicAccess::Denied => Self::DENIED,
+            MicAccess::Restricted => Self::RESTRICTED,
+            MicAccess::Unknown => Self::UNKNOWN,
+        }
+    }
+
+    fn set(&self, access: MicAccess) {
+        self.0.store(Self::encode(access), Ordering::Release);
+    }
+
+    fn invalidate(&self) {
+        self.0.store(Self::UNCACHED, Ordering::Release);
+    }
+
+    /// Fast-paths `MicAccess::Granted` without hitting AVFoundation/TCC on every
+    /// hotkey press. Non-granted or invalidated states always re-query live OS status.
+    fn check_or_query(&self, request: bool, query: impl FnOnce(bool) -> MicAccess) -> MicAccess {
+        if self.0.load(Ordering::Acquire) == Self::GRANTED {
+            return MicAccess::Granted;
+        }
+        let fresh = query(request);
+        self.set(fresh);
+        fresh
+    }
+}
+
+static MIC_PERMISSION_CACHE: MicPermissionCache = MicPermissionCache::new();
+
+pub fn invalidate_mic_permission() {
+    MIC_PERMISSION_CACHE.invalidate();
+}
+
+pub fn refresh_mic_permission_async() {
+    MIC_PERMISSION_CACHE.invalidate();
+    std::thread::spawn(|| {
+        let _ = boundary(MicAccess::Unknown, || mic_permission(false));
+    });
+}
+
+pub fn mic_permission_cached(request: bool) -> MicAccess {
+    MIC_PERMISSION_CACHE.check_or_query(request, mic_permission)
+}
+
 pub fn mic_permission(request: bool) -> MicAccess {
     let Some(audio) = (unsafe { AVMediaTypeAudio }) else {
+        MIC_PERMISSION_CACHE.set(MicAccess::Unknown);
         return MicAccess::Unknown;
     };
-    match unsafe { AVCaptureDevice::authorizationStatusForMediaType(audio) } {
+    let access = match unsafe { AVCaptureDevice::authorizationStatusForMediaType(audio) } {
         AVAuthorizationStatus::Authorized => MicAccess::Granted,
         AVAuthorizationStatus::NotDetermined => {
             if request {
                 let handler = RcBlock::new(|allowed: Bool| {
                     boundary((), || {
-                        send(Message::Key(if allowed.as_bool() {
+                        let granted = allowed.as_bool();
+                        MIC_PERMISSION_CACHE.set(if granted {
+                            MicAccess::Granted
+                        } else {
+                            MicAccess::Denied
+                        });
+                        send(Message::Key(if granted {
                             Key::MicGranted
                         } else {
                             Key::MicDenied
@@ -340,7 +415,9 @@ pub fn mic_permission(request: bool) -> MicAccess {
         AVAuthorizationStatus::Denied => MicAccess::Denied,
         AVAuthorizationStatus::Restricted => MicAccess::Restricted,
         _ => MicAccess::Unknown,
-    }
+    };
+    MIC_PERMISSION_CACHE.set(access);
+    access
 }
 pub fn list_microphones() -> Vec<MicInfo> {
     boundary(vec![], || unsafe {
@@ -389,3 +466,56 @@ pub fn copy(text: String, kind: RecoverySlotKind, generation: u64) {
     })
 }
 mod escape;
+
+#[cfg(test)]
+mod mic_permission_cache_tests {
+    use super::*;
+    use std::sync::atomic::AtomicUsize;
+
+    #[test]
+    fn caches_granted_and_requeries_after_invalidation_or_non_granted() {
+        let cache = MicPermissionCache::new();
+        let queries = AtomicUsize::new(0);
+
+        // Cold miss queries live status and caches Granted.
+        assert_eq!(
+            cache.check_or_query(true, |_| {
+                queries.fetch_add(1, Ordering::SeqCst);
+                MicAccess::Granted
+            }),
+            MicAccess::Granted
+        );
+        assert_eq!(queries.load(Ordering::SeqCst), 1);
+
+        // Subsequent hotkey press hits cache with zero OS queries.
+        assert_eq!(
+            cache.check_or_query(true, |_| {
+                queries.fetch_add(1, Ordering::SeqCst);
+                panic!("cached Granted should not query AVFoundation");
+            }),
+            MicAccess::Granted
+        );
+        assert_eq!(queries.load(Ordering::SeqCst), 1);
+
+        // Invalidation (e.g. app activation or capture failure) forces live fail-closed recheck.
+        cache.invalidate();
+        assert_eq!(
+            cache.check_or_query(true, |_| {
+                queries.fetch_add(1, Ordering::SeqCst);
+                MicAccess::Denied
+            }),
+            MicAccess::Denied
+        );
+        assert_eq!(queries.load(Ordering::SeqCst), 2);
+
+        // Denied is never blindly fast-pathed; re-queries so user grants take effect immediately.
+        assert_eq!(
+            cache.check_or_query(true, |_| {
+                queries.fetch_add(1, Ordering::SeqCst);
+                MicAccess::Granted
+            }),
+            MicAccess::Granted
+        );
+        assert_eq!(queries.load(Ordering::SeqCst), 3);
+    }
+}

@@ -1,4 +1,4 @@
-// Imported from cjpais/Handy: src-tauri/src/audio_toolkit/vad/smoothed.rs
+// Adapted from cjpais/Handy: src-tauri/src/audio_toolkit/vad/smoothed.rs
 // Copyright (c) 2025 CJ Pais
 // SPDX-License-Identifier: MIT
 
@@ -157,6 +157,19 @@ impl VoiceActivityDetector for SmoothedVad {
         })
     }
 
+    fn rescue_short_utterance(&mut self) -> Option<Vec<f32>> {
+        if self.in_speech || !self.frame_buffer.iter().any(|f| !f.emitted && f.voiced) {
+            return None;
+        }
+        let mut rescued = Vec::new();
+        for buffered in self.frame_buffer.iter_mut().filter(|f| !f.emitted) {
+            rescued.extend_from_slice(&buffered.samples);
+            buffered.emitted = true;
+        }
+        self.onset_counter = 0;
+        (!rescued.is_empty()).then_some(rescued)
+    }
+
     fn reset(&mut self) {
         self.inner_vad.reset();
         self.frame_buffer.clear();
@@ -237,5 +250,31 @@ mod tests {
         let report = vad.tail_report().unwrap();
         assert_eq!(report.withheld_frames, 2);
         assert_eq!(report.withheld_voiced_frames, 0);
+        assert!(vad.rescue_short_utterance().is_none());
+    }
+
+    #[test]
+    fn rescue_short_utterance_flushes_single_voiced_frame_with_prefill() {
+        // One voiced frame (< onset_frames=2), followed by one quiet release frame.
+        let mut vad = smoothed(&[false, true, false], 2);
+        assert!(!vad.push_frame(&frame(0.1)).unwrap().is_speech());
+        assert!(!vad.push_frame(&frame(0.9)).unwrap().is_speech());
+        assert!(!vad.push_frame(&frame(0.2)).unwrap().is_speech());
+
+        let rescued = vad
+            .rescue_short_utterance()
+            .expect("single voiced frame should be rescued on stop");
+        assert_eq!(rescued, [frame(0.1), frame(0.9), frame(0.2)].concat());
+        // Already emitted — second rescue returns None.
+        assert!(vad.rescue_short_utterance().is_none());
+    }
+
+    #[test]
+    fn rescue_short_utterance_ignores_pure_silence_and_noise() {
+        let mut vad = smoothed(&[false, false, false], 2);
+        for v in [0.0, 0.01, 0.02] {
+            assert!(!vad.push_frame(&frame(v)).unwrap().is_speech());
+        }
+        assert!(vad.rescue_short_utterance().is_none());
     }
 }

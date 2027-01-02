@@ -173,6 +173,7 @@ struct State {
     before: Option<Insertion>,
 }
 impl State {
+    #[cfg(test)]
     fn capture(host: &impl Host) -> Option<Self> {
         Self::capture_with_inline(host, true)
     }
@@ -206,9 +207,32 @@ pub struct Target<H> {
     state: State,
 }
 impl<H: Host> Target<H> {
+    #[cfg(test)]
     pub fn capture(host: H) -> Option<Self> {
         let state = State::capture(&host)?;
         Some(Self { host, state })
+    }
+
+    /// Captures a target from an already-validated single-pass snapshot whose
+    /// `Capabilities` were read during focus resolution, avoiding duplicate
+    /// validation IPCs at activation. All later `matches()`, `verified()`, and
+    /// `write()` calls still run full `Host::valid()` and `Host::capabilities()`.
+    pub fn capture_from_capabilities(host: H, caps: Capabilities) -> Option<Self> {
+        let before = match (&caps.selection, caps.count) {
+            (Some(r), Some(n)) if r.is_empty() => {
+                Insertion::capture(n, r.start, |range| host.read(range))
+            }
+            _ => None,
+        };
+        let route = caps.route(before.is_some())?;
+        Some(Self {
+            host,
+            state: State {
+                caps,
+                route,
+                before,
+            },
+        })
     }
     pub fn route(&self) -> Route {
         self.state.route

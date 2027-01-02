@@ -21,7 +21,7 @@ use std::{
     path::PathBuf,
     sync::{
         atomic::{AtomicBool, Ordering},
-        mpsc, Arc,
+        mpsc, Arc, Mutex,
     },
     time::{Duration, Instant},
 };
@@ -63,6 +63,7 @@ pub struct LoadedEngine {
     pub capabilities: AsrCapabilities,
     pub default_language: Option<&'static str>,
     vad: transcribe_cpp::Model,
+    vad_pool: Arc<Mutex<Option<CaptureVad>>>,
 }
 
 pub fn resources_dir() -> PathBuf {
@@ -129,8 +130,10 @@ pub fn load_model(model_id: &str) -> Result<LoadedEngine> {
         locality: Locality::Local,
     };
 
+    let vad_detector = detector(&vad)?;
     Ok(LoadedEngine {
         vad,
+        vad_pool: Arc::new(Mutex::new(Some(vad_detector))),
         supervisor: Arc::new(engine),
         capabilities,
         default_language,
@@ -155,6 +158,23 @@ fn detector(model: &transcribe_cpp::Model) -> Result<CaptureVad> {
     ))
 }
 
+fn acquire_vad(
+    pool: &Mutex<Option<CaptureVad>>,
+    create: impl FnOnce() -> Result<CaptureVad>,
+) -> Result<CaptureVad> {
+    if let Some(vad) = pool.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        return Ok(vad);
+    }
+    create()
+}
+
+fn release_vad(pool: &Mutex<Option<CaptureVad>>, vad: CaptureVad) {
+    let mut slot = pool.lock().unwrap_or_else(|e| e.into_inner());
+    if slot.is_none() {
+        *slot = Some(vad);
+    }
+}
+
 pub type Notify = Arc<dyn Fn(Event) + Sync + Send>;
 const STARTUP_LIMIT: Duration = Duration::from_secs(4);
 
@@ -167,8 +187,14 @@ fn start_microphone(
     actions: &mpsc::Receiver<Action>,
     notify: &Notify,
     device: Option<String>,
+    vad_pool: Option<&Mutex<Option<CaptureVad>>>,
     mut open: impl FnMut(RecorderConfig) -> Result<Recorder<CaptureSink>, handy_recorder::Error>,
 ) -> Result<Option<Recorder<CaptureSink>>> {
+    let reclaim = |sink: CaptureSink| {
+        if let Some(pool) = vad_pool {
+            release_vad(pool, sink.into_vad());
+        }
+    };
     let interrupted = || match actions.try_recv() {
         Err(mpsc::TryRecvError::Empty) => false,
         result => {
@@ -181,6 +207,7 @@ fn start_microphone(
         }
     };
     if interrupted() {
+        reclaim(sink);
         return Ok(None);
     }
     timing!("device_open");
@@ -197,20 +224,31 @@ fn start_microphone(
             eprintln!("chimein: selected microphone unavailable ({error}); opening system default");
             let mut fallback = config;
             fallback.device = None;
-            open(fallback)?
+            match open(fallback) {
+                Ok(recorder) => recorder,
+                Err(err) => {
+                    reclaim(sink);
+                    return Err(err.into());
+                }
+            }
         }
-        Err(error) => return Err(error.into()),
+        Err(error) => {
+            reclaim(sink);
+            return Err(error.into());
+        }
     };
     timing!(
         "device_opened rate={}",
         recorder.info().device_format.sample_rate
     );
     if interrupted() {
+        reclaim(sink);
         return Ok(None);
     }
-    recorder
-        .start(sink)
-        .map_err(|_| anyhow::anyhow!("Microphone unavailable"))?;
+    if let Err(err) = recorder.start(sink) {
+        reclaim(err.sink);
+        return Err(anyhow::anyhow!("Microphone unavailable"));
+    }
     notify(Event::Opened(recorder.info().device.id.clone()));
     timing!("capture_start_queued");
     Ok(Some(recorder))
@@ -228,6 +266,7 @@ pub struct Capture {
     engine: Arc<EngineSupervisor>,
     mark: CancelMark,
     vad: transcribe_cpp::Model,
+    vad_pool: Arc<Mutex<Option<CaptureVad>>>,
     default_language: Option<&'static str>,
     preview: ActivePreview,
     notify: Notify,
@@ -276,6 +315,7 @@ impl Capture {
             engine,
             mark,
             vad: loaded.vad.clone(),
+            vad_pool: Arc::clone(&loaded.vad_pool),
             default_language,
             preview,
             notify,
@@ -303,6 +343,7 @@ fn run_with(
         engine,
         mark,
         vad,
+        vad_pool,
         default_language,
         preview,
         notify,
@@ -325,7 +366,7 @@ fn run_with(
     };
     let native_streaming = stream.is_some();
     let start = Instant::now();
-    let vad = detector(&vad)?;
+    let vad = acquire_vad(&vad_pool, || detector(&vad))?;
     timing!("vad_session_ready");
     let n = vad.frame_samples();
     let saw_speech = Arc::new(AtomicBool::new(false));
@@ -408,7 +449,9 @@ fn run_with(
             });
         }
     } else {
-        let Some(recorder) = start_microphone(n, sink, &actions, &notify, device, open)? else {
+        let Some(recorder) =
+            start_microphone(n, sink, &actions, &notify, device, Some(&vad_pool), open)?
+        else {
             return Ok(());
         };
         let mut ready_at: Option<Instant> = None;
@@ -488,6 +531,7 @@ fn run_with(
     }
 
     let captured = sink.finish();
+    release_vad(&vad_pool, captured.vad);
     if cancelled {
         cancel_incremental_preview(&mut incremental);
         notify(Event::Cancelled);
