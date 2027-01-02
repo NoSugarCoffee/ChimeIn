@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- fix(macos): tolerate Chromium/Electron `AXSelectedTextRanges` `-25200` errors, support multiline `Shift+Return` insertion on web editors (and single-line newline collapsing), harden AX focus watching and non-inline Unicode routing, align LLM write permits to 12 s, add privacy-safe delivery diagnostic logging, and automatically copy non-secure failed/unconfirmed writes to the local clipboard (`⌘V` to paste) while preserving secure/cancel/empty/lock/success boundaries
+
 ## 0.19.1
 
 - fix(macos): disable bundle relocation in the native Input Method pkg installer so PackageKit always installs into `/Library/Input Methods/ChimeIn.app`

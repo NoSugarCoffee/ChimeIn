@@ -142,6 +142,20 @@ impl Strings {
         )
     }
 
+    pub fn not_inserted_copied(&self) -> &'static str {
+        self.pick(
+            "未能直接写入，已复制到剪贴板（⌘V 粘贴）",
+            "Not inserted · Copied (⌘V to paste)",
+        )
+    }
+
+    pub fn unconfirmed_copied(&self) -> &'static str {
+        self.pick(
+            "写入未确认，已复制（粘贴前请核对输入框）",
+            "Unconfirmed · Copied (check field before pasting)",
+        )
+    }
+
     pub fn check_original_field(&self) -> &'static str {
         self.pick(
             "写入未确认 · 请核对原输入框",
@@ -187,8 +201,8 @@ impl Strings {
 
     pub fn copy_draft_failed(&self) -> &'static str {
         self.pick(
-            "复制未确认 · 草稿保留 5 分钟",
-            "Copy unconfirmed · Draft kept for 5 min",
+            "复制失败 · 草稿保留 5 分钟",
+            "Copy failed · Draft kept for 5 min",
         )
     }
 

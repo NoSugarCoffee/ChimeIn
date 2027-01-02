@@ -45,7 +45,7 @@ use chimein_core::{
     i18n::{Locale, Strings},
     recovery::{DraftReason, RecoverySlotKind, RecoveryStore},
     registry::{ModelRegistry, ModelStatus, NEMOTRON_MODEL_ID, QWEN_MODEL_ID, V1_CATALOG},
-    session::{SessionEngine, StopReason},
+    session::{SessionEngine, StopReason, LLM_WRITE_PERMIT_LIMIT, WRITE_PERMIT_LIMIT},
     settings::Preferences,
 };
 use dictation::Availability;
@@ -149,15 +149,14 @@ impl Rejection {
                     "Not inserted · Input source changed",
                 )
             },
-            Self::Expired => {
-                |s| s.pick("未写入 · 超过 5 秒时限", "Not inserted · 5 s limit reached")
-            }
+            Self::Expired => |s| s.pick("未写入 · 等待超时", "Not inserted · Timed out"),
             Self::Unavailable => |s| {
                 s.pick(
                     "未写入 · 无法安全写入",
                     "Not inserted · No safe write available",
                 )
             },
+            Self::DurationLimit => Strings::duration_cap_draft,
         }
     }
 }
@@ -1438,10 +1437,13 @@ fn surface() -> impl IntoElement {
                     }
                 }
                 Message::Timeout(ticket) if ticket == id && running => {
-                    let revoked = delivery::cancel(id);
-                    if session.awaiting_receipt() {
-                        send(Message::Delivery(id, route.timeout_receipt(revoked)));
+                    if let Some(pending_text) = session.awaiting_text().map(str::to_owned) {
+                        let revoked = delivery::cancel(id);
+                        let uncertain =
+                            matches!(route.timeout_receipt(revoked), Receipt::Uncertain);
+                        delivery::fallback_copy_on_timeout(id, pending_text, uncertain);
                     } else {
+                        let _ = delivery::cancel(id);
                         session.cancel();
                         route = PreviewRoute::Off;
                         held = false;
@@ -1499,60 +1501,74 @@ fn surface() -> impl IntoElement {
                     held = false;
                     route = PreviewRoute::Off;
 
-                    let (lbl, ph): (fn(&Strings) -> &'static str, Phase) = if draft_only {
-                        let gen = recovery.record_failed(id, text, DraftReason::DurationLimit, now);
-                        schedule(
-                            chimein_core::recovery::FAILED_DRAFT_TTL,
-                            Message::ExpireSlot(RecoverySlotKind::FailedDraft, gen),
-                        );
-                        (Strings::duration_cap_draft, Phase::DurationCapped)
-                    } else {
-                        match result {
-                            Receipt::Entered | Receipt::Local | Receipt::Copied => {
-                                if result != Receipt::Entered {
-                                    let _ = mac::delivery::take_entered_target();
-                                }
-                                sample_result.set(demo);
-                                let gen = recovery.record_succeeded(id, text, now);
-                                trial_generation
-                                    .set((result == Receipt::Local && !demo).then_some(gen));
-                                schedule(
-                                    chimein_core::recovery::SUCCEEDED_RESULT_TTL,
-                                    Message::ExpireSlot(RecoverySlotKind::RecentSuccess, gen),
-                                );
-                                match result {
-                                    Receipt::Copied => {
-                                        (Strings::ready_to_paste, Phase::ReadyToPaste)
-                                    }
-                                    Receipt::Local => (Strings::local_done, Phase::Done),
-                                    _ => (Strings::inserted, Phase::Done),
-                                }
+                    let (lbl, ph): (fn(&Strings) -> &'static str, Phase) = match result {
+                        Receipt::Denied => (Strings::protected_input, Phase::Protected),
+                        Receipt::Cancelled => (Strings::cancelled, Phase::Cancelled),
+                        Receipt::Entered | Receipt::Local | Receipt::Copied if !draft_only => {
+                            if result != Receipt::Entered {
+                                let _ = mac::delivery::take_entered_target();
                             }
-                            Receipt::Draft(cause) => {
-                                let gen =
-                                    recovery.record_failed(id, text, DraftReason::NotInserted, now);
-                                schedule(
-                                    chimein_core::recovery::FAILED_DRAFT_TTL,
-                                    Message::ExpireSlot(RecoverySlotKind::FailedDraft, gen),
-                                );
-                                let phase = if cause == Rejection::CopyFailed {
-                                    Phase::CopyDraftFailed
-                                } else {
-                                    Phase::DraftOnly
-                                };
-                                (cause.label(), phase)
+                            sample_result.set(demo);
+                            let gen = recovery.record_succeeded(id, text, now);
+                            trial_generation
+                                .set((result == Receipt::Local && !demo).then_some(gen));
+                            schedule(
+                                chimein_core::recovery::SUCCEEDED_RESULT_TTL,
+                                Message::ExpireSlot(RecoverySlotKind::RecentSuccess, gen),
+                            );
+                            match result {
+                                Receipt::Copied => (Strings::ready_to_paste, Phase::ReadyToPaste),
+                                Receipt::Local => (Strings::local_done, Phase::Done),
+                                _ => (Strings::inserted, Phase::Done),
                             }
-                            Receipt::Denied => (Strings::protected_input, Phase::Protected),
-                            Receipt::Cancelled => (Strings::cancelled, Phase::Cancelled),
-                            _ => {
-                                let gen =
-                                    recovery.record_failed(id, text, DraftReason::Uncertain, now);
-                                schedule(
-                                    chimein_core::recovery::FAILED_DRAFT_TTL,
-                                    Message::ExpireSlot(RecoverySlotKind::FailedDraft, gen),
-                                );
-                                (Strings::check_original_field, Phase::CheckTarget)
+                        }
+                        Receipt::CopiedFallback(cause) => {
+                            let reason = if draft_only || cause == Rejection::DurationLimit {
+                                DraftReason::DurationLimit
+                            } else {
+                                DraftReason::NotInserted
+                            };
+                            let gen = recovery.record_failed(id, text, reason, now);
+                            schedule(
+                                chimein_core::recovery::FAILED_DRAFT_TTL,
+                                Message::ExpireSlot(RecoverySlotKind::FailedDraft, gen),
+                            );
+                            (Strings::not_inserted_copied, Phase::CopiedFallback)
+                        }
+                        Receipt::UncertainCopied => {
+                            let gen = recovery.record_failed(id, text, DraftReason::Uncertain, now);
+                            schedule(
+                                chimein_core::recovery::FAILED_DRAFT_TTL,
+                                Message::ExpireSlot(RecoverySlotKind::FailedDraft, gen),
+                            );
+                            (Strings::unconfirmed_copied, Phase::UncertainCopied)
+                        }
+                        Receipt::Draft(cause) => {
+                            let reason = if draft_only || cause == Rejection::DurationLimit {
+                                DraftReason::DurationLimit
+                            } else {
+                                DraftReason::NotInserted
+                            };
+                            let gen = recovery.record_failed(id, text, reason, now);
+                            schedule(
+                                chimein_core::recovery::FAILED_DRAFT_TTL,
+                                Message::ExpireSlot(RecoverySlotKind::FailedDraft, gen),
+                            );
+                            if cause == Rejection::CopyFailed {
+                                (Strings::copy_draft_failed, Phase::CopyDraftFailed)
+                            } else if reason == DraftReason::DurationLimit {
+                                (Strings::duration_cap_draft, Phase::DurationCapped)
+                            } else {
+                                (cause.label(), Phase::DraftOnly)
                             }
+                        }
+                        _ => {
+                            let gen = recovery.record_failed(id, text, DraftReason::Uncertain, now);
+                            schedule(
+                                chimein_core::recovery::FAILED_DRAFT_TTL,
+                                Message::ExpireSlot(RecoverySlotKind::FailedDraft, gen),
+                            );
+                            (Strings::check_original_field, Phase::CheckTarget)
                         }
                     };
                     if let Some(raw) = pending_original.take() {
@@ -1644,7 +1660,17 @@ fn surface() -> impl IntoElement {
                             MicAccess::Granted => {}
                         }
                     }
-                    let Some(new_id) = session.begin() else {
+                    let permit_limit = if dictation::may_invoke_llm(
+                        demo,
+                        &prefs.writing,
+                        conns.active(),
+                        &prefs.privacy_consent,
+                    ) {
+                        LLM_WRITE_PERMIT_LIMIT
+                    } else {
+                        WRITE_PERMIT_LIMIT
+                    };
+                    let Some(new_id) = session.begin_with_limit(permit_limit) else {
                         continue;
                     };
                     held = matches!(msg, Message::HoldPress(_));
@@ -1722,27 +1748,11 @@ fn surface() -> impl IntoElement {
                     pending_original = output.changed.then_some(output.original_raw);
                     controller = None;
                     if draft_only || session_draft_only {
-                        delivery::cancel(id);
-                        if let Some((final_text, _)) = session.ack(id) {
-                            active.set(false);
-                            route = PreviewRoute::Off;
-                            let gen = recovery.record_failed(
-                                id,
-                                final_text,
-                                DraftReason::DurationLimit,
-                                now,
-                            );
-                            if let Some(raw) = pending_original.take() {
-                                recovery.attach_original(id, raw);
-                            }
-                            schedule(
-                                chimein_core::recovery::FAILED_DRAFT_TTL,
-                                Message::ExpireSlot(RecoverySlotKind::FailedDraft, gen),
-                            );
-                            status.set(UiText::label(Strings::duration_cap_draft));
-                            hud.phase(Phase::DurationCapped, dark_now);
-                            sync_recovery_signals(&recovery, s.duration_cap_draft(), false);
-                        }
+                        delivery::finish_duration_cap(
+                            id,
+                            submitted.to_owned(),
+                            prefs.omit_trailing_period,
+                        );
                     } else {
                         status.set(UiText::label(Strings::verifying_write));
                         timing!("write_request session={id}");

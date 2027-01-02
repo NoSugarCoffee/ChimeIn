@@ -1,5 +1,5 @@
 use chimein_core::input::{Composition, Edit, TextTarget};
-use chimein_macos::text::{copy_final, write_clipboard, CopyOutcome, Field};
+use chimein_macos::text::{copy_fallback, copy_final, write_clipboard, CopyOutcome, Field};
 use objc2::{msg_send, rc::autoreleasepool, AnyThread, MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::*;
 use objc2_foundation::*;
@@ -121,7 +121,14 @@ fn main() {
             assert_eq!(board.changeCount(), written);
             assert_eq!(read(), text);
         }
-        println!("Private pasteboard: two verified finals, stale and invalid writes rejected");
+        assert!(!copy_fallback(m, &board, ""));
+        assert!(!copy_fallback(m, &board, "   "));
+        assert!(!copy_fallback(m, &board, "bad\0text"));
+        assert!(copy_fallback(m, &board, "自动复制的降级文本"));
+        assert_eq!(read(), "自动复制的降级文本");
+        println!(
+            "Private pasteboard: two verified finals, fallback copy, and invalid writes verified"
+        );
         unsafe {
             let _: () = msg_send![&*board, releaseGlobally];
         }

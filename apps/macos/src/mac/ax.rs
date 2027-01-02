@@ -1,4 +1,7 @@
-use super::target::{Capabilities, Host, Packet};
+use super::{
+    diag,
+    target::{Capabilities, Host, Packet},
+};
 use chimein_macos::{boundary, secure_input};
 use objc2::{rc::Retained, MainThreadMarker};
 use objc2_app_kit::{NSRunningApplication, NSWorkspace};
@@ -117,27 +120,89 @@ fn range(value: &CFType) -> Result<Range<usize>> {
     }
     Ok(r.location as usize..r.location.checked_add(r.length).ok_or(())? as usize)
 }
-fn selection(field: &AXUIElement) -> Result<Option<Range<usize>>> {
-    let mut caret = attr(field, "AXSelectedTextRange")?
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum MultiSelection {
+    Ranges(Vec<Range<usize>>),
+    Unavailable,
+    Invalid,
+}
+
+fn multi_selection_error_is_unavailable(code: AXError) -> bool {
+    code != AXError::Success
+}
+
+fn resolve_selection(
+    single: Option<Range<usize>>,
+    multi: MultiSelection,
+) -> Result<Option<Range<usize>>> {
+    match multi {
+        MultiSelection::Unavailable => Ok(single),
+        MultiSelection::Invalid => Err(()),
+        MultiSelection::Ranges(ranges) => {
+            if ranges.len() > 1 {
+                return Err(());
+            }
+            if let Some(only) = ranges.into_iter().next() {
+                if single.as_ref().is_some_and(|c| *c != only) {
+                    return Err(());
+                }
+                Ok(Some(only))
+            } else {
+                Ok(single)
+            }
+        }
+    }
+}
+
+fn read_multi_selection(field: &AXUIElement, role: Option<&str>) -> MultiSelection {
+    let mut raw = null();
+    let code = unsafe {
+        field.copy_attribute_value(
+            &CFString::from_str("AXSelectedTextRanges"),
+            NonNull::from(&mut raw),
+        )
+    };
+    if multi_selection_error_is_unavailable(code) {
+        if !matches!(code, AXError::NoValue | AXError::AttributeUnsupported) {
+            let err_code = code.0.to_string();
+            diag::record(
+                "ax_ranges_fallback",
+                &[("ax_err", &err_code), ("role", role.unwrap_or("unknown"))],
+            );
+        }
+        return MultiSelection::Unavailable;
+    }
+    let Some(ptr) = NonNull::new(raw.cast_mut()) else {
+        return MultiSelection::Invalid;
+    };
+    let val = unsafe { CFRetained::from_raw(ptr) };
+    let Some(list) = val.downcast_ref::<CFArray>() else {
+        return MultiSelection::Invalid;
+    };
+    let mut ranges = Vec::with_capacity(list.len());
+    for i in 0..list.len() {
+        let Ok(idx) = isize::try_from(i) else {
+            return MultiSelection::Invalid;
+        };
+        // AXSelectedTextRanges is a CFArray of AXValues, borrowed from the array.
+        let Some(item) = (unsafe { list.value_at_index(idx).cast::<CFType>().as_ref() }) else {
+            return MultiSelection::Invalid;
+        };
+        let Ok(parsed) = range(item) else {
+            return MultiSelection::Invalid;
+        };
+        ranges.push(parsed);
+    }
+    MultiSelection::Ranges(ranges)
+}
+
+fn selection(field: &AXUIElement, role: Option<&str>) -> Result<Option<Range<usize>>> {
+    let single = attr(field, "AXSelectedTextRange")?
         .as_deref()
         .map(range)
         .transpose()?;
-    if let Some(v) = attr(field, "AXSelectedTextRanges")? {
-        let list = v.downcast_ref::<CFArray>().ok_or(())?;
-        if list.len() > 1 {
-            return Err(());
-        }
-        if list.len() == 1 {
-            // AXSelectedTextRanges is a CFArray of AXValues, borrowed from the array.
-            let item = unsafe { list.value_at_index(0).cast::<CFType>().as_ref() }.ok_or(())?;
-            let only = range(item)?;
-            if caret.as_ref().is_some_and(|c| *c != only) {
-                return Err(());
-            }
-            caret = Some(only);
-        }
-    }
-    Ok(caret)
+    let multi = read_multi_selection(field, role);
+    resolve_selection(single, multi)
 }
 
 fn protected(field: &AXUIElement) -> Result<bool> {
@@ -403,6 +468,9 @@ impl Editor {
     pub fn pid(&self) -> i32 {
         self.process.processIdentifier()
     }
+    pub fn role(&self) -> &str {
+        &self.id.role
+    }
     pub fn learning_field(&self) -> (i32, CFRetained<AXUIElement>) {
         (self.pid(), self.field.clone())
     }
@@ -421,7 +489,7 @@ impl Editor {
     }
 
     fn after_caret(&self) -> Option<String> {
-        let selected = selection(&self.field).ok()??;
+        let selected = selection(&self.field, Some(&self.id.role)).ok()??;
         let start = selected.end;
         if let Some(Some(count)) = self.count() {
             if start >= count {
@@ -479,7 +547,16 @@ impl Host for Editor {
     }
     fn capabilities(&self) -> Option<Capabilities> {
         let f = &self.field;
-        let selection = selection(f).ok()?;
+        let selection = match selection(f, Some(&self.id.role)) {
+            Ok(sel) => sel,
+            Err(()) => {
+                diag::record(
+                    "capture_failed",
+                    &[("stage", "capabilities_selection"), ("role", &self.id.role)],
+                );
+                return None;
+            }
+        };
         let selected_empty = if selection.is_none() {
             string(f, "AXSelectedText").ok()?.map(|s| s.is_empty())
         } else {
@@ -492,12 +569,14 @@ impl Host for Editor {
             }
         }
         let writable_text = writable(f, "AXSelectedText").ok()?;
+        let subrole = string(f, "AXSubrole").ok().flatten();
         Some(Capabilities {
             standard: matches!(
                 self.id.role.as_str(),
                 "AXTextArea" | "AXTextField" | "AXComboBox"
             ),
             web: self.web,
+            single_line: single_line_field(&self.id.role, subrole.as_deref(), self.web),
             inline: self.id.source == chimein_macos::wire::IME_MODE
                 || self.id.source == chimein_macos::wire::BUNDLE,
             writable: writable_text,
@@ -574,6 +653,14 @@ pub struct Watch {
     _main: MainThreadMarker,
 }
 
+fn should_latch_ax_notification(name: &str, _composing: bool) -> bool {
+    // Focus and window switches always invalidate immediately. Passive field
+    // notifications (`AXSelectedTextChanged` / `AXValueChanged`) fire spuriously
+    // during background Electron/ProseMirror/React re-renders; genuine user edits
+    // are caught by global key-down / click monitors and finish-time revalidation.
+    !matches!(name, "AXSelectedTextChanged" | "AXValueChanged")
+}
+
 unsafe extern "C-unwind" fn changed(
     _: NonNull<AXObserver>,
     _: NonNull<AXUIElement>,
@@ -583,14 +670,9 @@ unsafe extern "C-unwind" fn changed(
     // The source runs only on the main loop. Watch removes it and unregisters
     // the callbacks before releasing the last strong reference to Changes.
     let state = unsafe { &*context.cast::<Changes>() };
-    if !state.composing.get()
-        || !boundary(false, || {
-            matches!(
-                unsafe { name.as_ref() }.to_string().as_str(),
-                "AXSelectedTextChanged" | "AXValueChanged"
-            )
-        })
-    {
+    if boundary(true, || {
+        should_latch_ax_notification(&unsafe { name.as_ref() }.to_string(), state.composing.get())
+    }) {
         let _ = state.invalid.set("ax-change");
     }
 }
@@ -602,14 +684,19 @@ impl Watch {
         changes: Rc<Changes>,
     ) -> Option<Self> {
         let mut observer = std::ptr::null_mut();
-        if unsafe {
+        let create_err = unsafe {
             AXObserver::create(
                 focus.process.processIdentifier(),
                 Some(changed),
                 NonNull::from(&mut observer),
             )
-        } != AXError::Success
-        {
+        };
+        if create_err != AXError::Success {
+            let err_code = create_err.0.to_string();
+            diag::record(
+                "capture_failed",
+                &[("stage", "watch_create"), ("ax_err", &err_code)],
+            );
             return None;
         }
         let observer = unsafe { CFRetained::from_raw(NonNull::new(observer)?) };
@@ -620,21 +707,36 @@ impl Watch {
             run_loop: CFRunLoop::main()?,
             _main: m,
         };
-        let mut notifications = vec![
-            (&focus.app, "AXFocusedUIElementChanged"),
-            (&focus.app, "AXFocusedWindowChanged"),
-        ];
-        if editor {
-            let field = focus.field.as_ref()?;
-            notifications.extend([(field, "AXSelectedTextChanged"), (field, "AXValueChanged")]);
-        }
-        for (e, k) in notifications {
+        let context = Rc::as_ptr(&watch.changes).cast_mut().cast();
+        for k in ["AXFocusedUIElementChanged", "AXFocusedWindowChanged"] {
             let key = CFString::from_str(k);
-            let context = Rc::as_ptr(&watch.changes).cast_mut().cast();
-            if unsafe { watch.observer.add_notification(e, &key, context) } != AXError::Success {
+            let err = unsafe { watch.observer.add_notification(&focus.app, &key, context) };
+            if err != AXError::Success {
+                let err_code = err.0.to_string();
+                diag::record(
+                    "capture_failed",
+                    &[("stage", "watch_app"), ("notif", k), ("ax_err", &err_code)],
+                );
                 return None;
             }
-            watch.registrations.push((e.clone(), key));
+            watch.registrations.push((focus.app.clone(), key));
+        }
+        if editor {
+            if let Some(field) = focus.field.as_ref() {
+                for k in ["AXSelectedTextChanged", "AXValueChanged"] {
+                    let key = CFString::from_str(k);
+                    let err = unsafe { watch.observer.add_notification(field, &key, context) };
+                    if err == AXError::Success {
+                        watch.registrations.push((field.clone(), key));
+                    } else {
+                        let err_code = err.0.to_string();
+                        diag::record(
+                            "watch_optional_failed",
+                            &[("notif", k), ("ax_err", &err_code)],
+                        );
+                    }
+                }
+            }
         }
         let drain_mode = ax_observer_drain_mode();
         unsafe {
@@ -862,5 +964,75 @@ mod tests {
             Some("AXSearchField"),
             true
         ));
+    }
+
+    #[test]
+    fn multi_selection_tolerates_failure_25200_and_rejects_multi_cursor_or_conflict() {
+        // Non-Success errors from AXSelectedTextRanges (e.g. Chromium/Electron
+        // Failure -25200, CannotComplete, AttributeUnsupported, NoValue) must
+        // keep the valid single AXSelectedTextRange instead of aborting capture.
+        for code in [
+            AXError::Failure,
+            AXError::CannotComplete,
+            AXError::AttributeUnsupported,
+            AXError::NoValue,
+        ] {
+            assert!(multi_selection_error_is_unavailable(code));
+        }
+        assert!(!multi_selection_error_is_unavailable(AXError::Success));
+        assert_eq!(
+            resolve_selection(Some(4..4), MultiSelection::Unavailable),
+            Ok(Some(4..4))
+        );
+        assert_eq!(
+            resolve_selection(None, MultiSelection::Unavailable),
+            Ok(None)
+        );
+        // Matching single range or empty ranges list succeeds.
+        let one = |r: Range<usize>| std::iter::once(r).collect();
+        assert_eq!(
+            resolve_selection(Some(4..4), MultiSelection::Ranges(one(4..4))),
+            Ok(Some(4..4))
+        );
+        assert_eq!(
+            resolve_selection(None, MultiSelection::Ranges(one(2..2))),
+            Ok(Some(2..2))
+        );
+        assert_eq!(
+            resolve_selection(Some(4..4), MultiSelection::Ranges(vec![])),
+            Ok(Some(4..4))
+        );
+        // True multi-cursor, conflicting range, or malformed payload still rejects.
+        assert_eq!(
+            resolve_selection(Some(4..4), MultiSelection::Ranges(vec![4..4, 8..8])),
+            Err(())
+        );
+        assert_eq!(
+            resolve_selection(Some(4..4), MultiSelection::Ranges(one(5..5))),
+            Err(())
+        );
+        assert_eq!(
+            resolve_selection(Some(4..4), MultiSelection::Invalid),
+            Err(())
+        );
+    }
+
+    #[test]
+    fn watch_notification_policy_latches_focus_changes_not_passive_field_updates() {
+        for composing in [false, true] {
+            assert!(should_latch_ax_notification(
+                "AXFocusedUIElementChanged",
+                composing
+            ));
+            assert!(should_latch_ax_notification(
+                "AXFocusedWindowChanged",
+                composing
+            ));
+            assert!(!should_latch_ax_notification(
+                "AXSelectedTextChanged",
+                composing
+            ));
+            assert!(!should_latch_ax_notification("AXValueChanged", composing));
+        }
     }
 }
