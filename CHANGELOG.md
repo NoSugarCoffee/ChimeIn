@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.16.0
+
+- feat(core): learn repeated Inline pinyin choices into the dictionary
+- fix(ios): keep the keyboard alive when UIKit returns a nil document id
+
 ## 0.15.0
 
 - feat(ios): add Space long-press dictation with warm background host session
