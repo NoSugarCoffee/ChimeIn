@@ -20,6 +20,7 @@ nsh-platform-macos = { path = "vendor/nsh/crates/nsh-platform-macos", default-fe
 nsh-core = { path = "vendor/nsh/crates/nsh-core" }
 nsh-base = { path = "vendor/nsh/crates/nsh-base", default-features = false }
 handy-recorder = "=0.1.2"
+rtrb = "0.4.1"
 earshot = "1.2.2"
 hound = "3.5"
 rustfft = "6.4"

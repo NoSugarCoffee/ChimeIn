@@ -1,3 +1,4 @@
+pub mod audio_hal;
 pub mod ax;
 pub mod delivery;
 pub mod diag;
@@ -240,64 +241,34 @@ pub fn setup(icon: PathBuf, strings: crate::Strings, choice: Option<crate::Local
 fn watch_audio_devices() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| unsafe {
-        let devices = audio_address(*b"dev#");
-        let default_input = audio_address(*b"dIn ");
-        let _ = AudioObjectAddPropertyListener(
+        let devices =
+            audio_hal::prop_addr(*b"dev#", audio_hal::K_AUDIO_OBJECT_PROPERTY_SCOPE_GLOBAL);
+        let default_input =
+            audio_hal::prop_addr(*b"dIn ", audio_hal::K_AUDIO_OBJECT_PROPERTY_SCOPE_GLOBAL);
+        let _ = audio_hal::add_property_listener(
             1,
             &devices,
-            Some(on_audio_devices_changed),
+            on_audio_devices_changed,
             std::ptr::null_mut(),
         );
-        let _ = AudioObjectAddPropertyListener(
+        let _ = audio_hal::add_property_listener(
             1,
             &default_input,
-            Some(on_audio_devices_changed),
+            on_audio_devices_changed,
             std::ptr::null_mut(),
         );
     });
 }
 
-#[repr(C)]
-struct AudioObjectPropertyAddress {
-    selector: u32,
-    scope: u32,
-    element: u32,
-}
-
-const fn audio_address(selector: [u8; 4]) -> AudioObjectPropertyAddress {
-    AudioObjectPropertyAddress {
-        selector: u32::from_be_bytes(selector),
-        scope: u32::from_be_bytes(*b"glob"),
-        element: 0,
-    }
-}
-
 unsafe extern "C" fn on_audio_devices_changed(
     _object: u32,
     _count: u32,
-    _addresses: *const AudioObjectPropertyAddress,
+    _addresses: *const audio_hal::AudioObjectPropertyAddress,
     _client: *mut std::ffi::c_void,
 ) -> i32 {
     // CoreAudio may call this off the main thread. The UI channel is the handoff.
     send(Message::Key(Key::MicsChanged));
     0
-}
-
-#[link(name = "CoreAudio", kind = "framework")]
-unsafe extern "C" {
-    fn AudioObjectAddPropertyListener(
-        object: u32,
-        address: *const AudioObjectPropertyAddress,
-        listener: Option<
-            unsafe extern "C" fn(
-                u32,
-                u32,
-                *const AudioObjectPropertyAddress,
-                *mut std::ffi::c_void,
-            ) -> i32,
-        >,
-        client: *mut std::ffi::c_void,
-    ) -> i32;
 }
 
 pub fn language() -> String {

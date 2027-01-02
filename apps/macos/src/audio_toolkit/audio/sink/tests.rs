@@ -104,6 +104,20 @@ fn readiness_fires_once_on_the_first_chunk() {
 }
 
 #[test]
+fn mark_live_fires_readiness_before_first_chunk_and_never_duplicates() {
+    let mut h = harness(VadPolicy::Offline);
+    h.sink.mark_live();
+    assert!(h.ready.try_recv().is_ok());
+    // Subsequent mark_live and process_chunk calls must not fire a second Ready signal.
+    h.sink.mark_live();
+    h.sink.process_chunk(chunk(&[1.0; FRAME], FRAME));
+    assert_eq!(h.ready.try_recv(), Err(mpsc::TryRecvError::Disconnected));
+    let captured = h.sink.finish();
+    assert_eq!(captured.samples, vec![1.0; FRAME]);
+    assert!(!captured.input_silent);
+}
+
+#[test]
 fn readiness_waiter_wakes_when_a_recording_ends_without_audio() {
     let h = harness(VadPolicy::Offline);
     let _ = h.sink.finish();
