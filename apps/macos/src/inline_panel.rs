@@ -1,15 +1,18 @@
-//! Pure Rust Material 3 Expressive candidate panel palette, layout, and screen placement.
+//! Pure Rust macOS frosted-glass candidate panel palette, layout, and screen placement.
 //!
-//! Shares semantic Light and Dark color tokens with `DESIGN.md` §3 and keeps all
-//! geometry, clamping, and hit-testing OS-independent so it can be unit tested
-//! cleanly without a GUI session.
+//! Consumes declarative Light and Dark theme tokens from `chimein_core::theme`
+//! (defaulting to `AppearanceTheme::SystemNative`) and keeps all geometry, clamping,
+//! and hit-testing OS-independent so it can be unit tested cleanly without a GUI session.
 
-use chimein_core::typing::{CandidateSource, CompositionState};
+use chimein_core::{
+    theme::{AppearanceMode, AppearanceTheme, MacCandidatePanelPalette, MacPanelMaterial, Rgba},
+    typing::{CandidateSource, CompositionState},
+};
 use unicode_segmentation::UnicodeSegmentation;
 
-/// Outer panel corner radius (`DESIGN.md` §5: 12 pt panel radius).
+/// Outer panel corner radius (`12 pt` native macOS popover radius).
 pub const PANEL_CORNER_RADIUS: f64 = 12.0;
-/// Highlighted candidate pill radius (`DESIGN.md` §5: 7 pt control radius).
+/// Highlighted candidate pill radius (`7 pt` control radius).
 pub const PILL_CORNER_RADIUS: f64 = 7.0;
 /// Outer padding inside the candidate panel.
 pub const PANEL_PAD_X: f64 = 10.0;
@@ -19,65 +22,76 @@ pub const CARET_GAP: f64 = 6.0;
 /// Minimum inset from screen visible edges.
 pub const SCREEN_MARGIN: f64 = 8.0;
 
-pub const PREEDIT_FONT_SIZE: f64 = 12.0;
-pub const CANDIDATE_FONT_SIZE: f64 = 14.0;
+pub const PREEDIT_FONT_SIZE: f64 = 12.5;
+pub const CANDIDATE_FONT_SIZE: f64 = 14.5;
 pub const INDEX_FONT_SIZE: f64 = 12.0;
 
-const HEADER_HEIGHT: f64 = 20.0;
-const HEADER_DIVIDER_GAP: f64 = 6.0;
-const ROW_HEIGHT: f64 = 28.0;
-const PILL_PAD_X: f64 = 8.0;
-const PILL_GAP: f64 = 4.0;
-const INDEX_TEXT_GAP: f64 = 4.0;
-const PERSONAL_DOT_SPACE: f64 = 8.0;
-const PAGE_BUTTON_W: f64 = 18.0;
+const HEADER_HEIGHT: f64 = 21.0;
+const HEADER_DIVIDER_GAP: f64 = 7.0;
+const ROW_HEIGHT: f64 = 29.0;
+const PILL_PAD_X: f64 = 9.0;
+const PILL_GAP: f64 = 5.0;
+const INDEX_TEXT_GAP: f64 = 5.0;
+const PERSONAL_DOT_SPACE: f64 = 9.0;
+const PAGE_BUTTON_W: f64 = 19.0;
 const PAGE_LABEL_GAP: f64 = 6.0;
-const MIN_PANEL_WIDTH: f64 = 112.0;
+const MIN_PANEL_WIDTH: f64 = 120.0;
 const MAX_PANEL_WIDTH: f64 = 720.0;
 
-/// Semantic Material 3 Expressive color palette matching `DESIGN.md` §3.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Declarative frosted-glass candidate panel palette backed by `chimein_core::theme`.
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PanelPalette {
-    pub surface_card: u32,
-    pub border_card: u32,
-    pub border_subtle: u32,
+    pub material: MacPanelMaterial,
+    pub surface_tint: Rgba,
+    pub border_outer: Rgba,
+    pub border_inner_highlight: Rgba,
+    pub divider: Rgba,
     pub text_primary: u32,
     pub text_secondary: u32,
     pub accent_primary: u32,
-    pub accent_tonal: u32,
-    pub accent_on_tonal: u32,
+    pub highlight_fill: Rgba,
+    pub highlight_text: u32,
+    pub highlight_index: Rgba,
     pub status_local: u32,
+    pub status_local_on_highlight: u32,
 }
 
 impl PanelPalette {
     #[must_use]
-    pub const fn light() -> Self {
+    pub const fn from_core(p: MacCandidatePanelPalette) -> Self {
         Self {
-            surface_card: 0xffffff,
-            border_card: 0xd5e0f0,
-            border_subtle: 0xe1e8f2,
-            text_primary: 0x182436,
-            text_secondary: 0x4b5b73,
-            accent_primary: 0x0b57d0,
-            accent_tonal: 0xd3e3fd,
-            accent_on_tonal: 0x0842a0,
-            status_local: 0x0d9488,
+            material: p.material,
+            surface_tint: p.surface_tint,
+            border_outer: p.border_outer,
+            border_inner_highlight: p.border_inner_highlight,
+            divider: p.divider,
+            text_primary: p.text_primary,
+            text_secondary: p.text_secondary,
+            accent_primary: p.accent_primary,
+            highlight_fill: p.highlight_fill,
+            highlight_text: p.highlight_text,
+            highlight_index: p.highlight_index,
+            status_local: p.status_local,
+            status_local_on_highlight: p.status_local_on_highlight,
         }
     }
 
     #[must_use]
+    pub const fn resolve(theme: AppearanceTheme, is_dark: bool) -> Self {
+        Self::from_core(MacCandidatePanelPalette::resolve(
+            theme,
+            AppearanceMode::from_dark(is_dark),
+        ))
+    }
+
+    #[must_use]
+    pub const fn light() -> Self {
+        Self::resolve(AppearanceTheme::SystemNative, false)
+    }
+
+    #[must_use]
     pub const fn dark() -> Self {
-        Self {
-            surface_card: 0x151d2b,
-            border_card: 0x273650,
-            border_subtle: 0x202b40,
-            text_primary: 0xf1f5fb,
-            text_secondary: 0x9fb0c9,
-            accent_primary: 0x8ab4f8,
-            accent_tonal: 0x12386b,
-            accent_on_tonal: 0xc2e0ff,
-            status_local: 0x2dd4bf,
-        }
+        Self::resolve(AppearanceTheme::SystemNative, true)
     }
 
     #[must_use]
@@ -273,7 +287,7 @@ pub fn compute_panel_layout_for_width(
     let mut row_y = PANEL_PAD_Y;
     let mut divider_y = None;
     if has_header {
-        divider_y = Some(PANEL_PAD_Y + HEADER_HEIGHT + 2.0);
+        divider_y = Some(PANEL_PAD_Y + HEADER_HEIGHT + 2.5);
         row_y = PANEL_PAD_Y + HEADER_HEIGHT + HEADER_DIVIDER_GAP;
     }
 
@@ -303,7 +317,7 @@ pub fn compute_panel_layout_for_width(
 
         let key_x = cursor_x + PILL_PAD_X;
         let text_x = key_x + key_w + INDEX_TEXT_GAP;
-        let dot_center = personal.then_some((cursor_x + pill_w - PILL_PAD_X + 1.0, row_y + 7.0));
+        let dot_center = personal.then_some((cursor_x + pill_w - PILL_PAD_X + 1.0, row_y + 7.5));
 
         let pill_rect = Rect::new(cursor_x, row_y, pill_w, ROW_HEIGHT);
         items.push(CandidateCell {
@@ -333,7 +347,7 @@ pub fn compute_panel_layout_for_width(
     } else {
         fit_candidate_text(
             preedit_text,
-            (max_width - PANEL_PAD_X * 2.0 - 48.0).max(24.0),
+            (max_width - PANEL_PAD_X * 2.0 - 52.0).max(24.0),
             |text| measure(text, PREEDIT_FONT_SIZE),
         )
     };
@@ -361,7 +375,7 @@ pub fn compute_panel_layout_for_width(
         PANEL_PAD_X * 2.0
             + preedit_w
             + if show_page && !preedit_text.is_empty() {
-                16.0
+                18.0
             } else {
                 0.0
             }
@@ -405,7 +419,7 @@ pub fn compute_panel_layout_for_width(
             next_rect,
             label: page_label,
             label_x,
-            label_y: PANEL_PAD_Y + 2.0,
+            label_y: PANEL_PAD_Y + 2.5,
         })
     } else {
         None
@@ -464,31 +478,42 @@ pub fn place_panel_rect(caret: Rect, panel_w: f64, panel_h: f64, screen_visible:
     Rect::new(x.round(), y.round(), panel_w, panel_h)
 }
 
-/// Pure state machine tracking candidate panel visibility, layout, and appearance.
+/// Pure state machine tracking candidate panel visibility, layout, theme, and appearance.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CandidatePanelState {
     pub visible: bool,
     pub dark_mode: bool,
+    pub theme: AppearanceTheme,
     pub layout: Option<PanelLayout>,
 }
 
 impl CandidatePanelState {
     #[must_use]
     pub fn new(dark_mode: bool) -> Self {
+        Self::with_theme(AppearanceTheme::default(), dark_mode)
+    }
+
+    #[must_use]
+    pub fn with_theme(theme: AppearanceTheme, dark_mode: bool) -> Self {
         Self {
             visible: false,
             dark_mode,
+            theme,
             layout: None,
         }
     }
 
     #[must_use]
     pub const fn palette(&self) -> PanelPalette {
-        PanelPalette::for_dark_mode(self.dark_mode)
+        PanelPalette::resolve(self.theme, self.dark_mode)
     }
 
     pub fn set_dark_mode(&mut self, dark_mode: bool) {
         self.dark_mode = dark_mode;
+    }
+
+    pub fn set_theme(&mut self, theme: AppearanceTheme) {
+        self.theme = theme;
     }
 
     /// Updates layout from an active [`CompositionState`]. Returns `true` if panel should be visible.
@@ -527,22 +552,23 @@ mod tests {
     }
 
     #[test]
-    fn palette_matches_design_md_tokens() {
+    fn palette_resolves_system_native_and_warm_paper_themes() {
         let light = PanelPalette::light();
-        assert_eq!(light.surface_card, 0xffffff);
-        assert_eq!(light.border_card, 0xd5e0f0);
-        assert_eq!(light.text_primary, 0x182436);
-        assert_eq!(light.accent_tonal, 0xd3e3fd);
-        assert_eq!(light.accent_on_tonal, 0x0842a0);
+        assert_eq!(light.material, MacPanelMaterial::Popover);
+        assert_eq!(light.text_primary, 0x1d1d1f);
+        assert_eq!(light.highlight_fill.rgb, 0x007aff);
+        assert_eq!(light.highlight_text, 0xffffff);
         assert_eq!(light.status_local, 0x0d9488);
 
         let dark = PanelPalette::dark();
-        assert_eq!(dark.surface_card, 0x151d2b);
-        assert_eq!(dark.border_card, 0x273650);
-        assert_eq!(dark.text_primary, 0xf1f5fb);
-        assert_eq!(dark.accent_tonal, 0x12386b);
-        assert_eq!(dark.accent_on_tonal, 0xc2e0ff);
+        assert_eq!(dark.material, MacPanelMaterial::Popover);
+        assert_eq!(dark.text_primary, 0xf5f5f7);
+        assert_eq!(dark.highlight_fill.rgb, 0x0a84ff);
+        assert_eq!(dark.highlight_text, 0xffffff);
         assert_eq!(dark.status_local, 0x2dd4bf);
+
+        let warm = PanelPalette::resolve(AppearanceTheme::ChamiWarmPaper, false);
+        assert_ne!(warm.surface_tint.rgb, light.surface_tint.rgb);
     }
 
     #[test]
@@ -717,6 +743,7 @@ mod tests {
     fn panel_state_machine_shows_and_hides_deterministically() {
         let mut panel = CandidatePanelState::new(false);
         assert!(!panel.visible);
+        assert_eq!(panel.theme, AppearanceTheme::SystemNative);
         assert!(panel.show(&sample_state(), estimate_text_width));
         assert!(panel.visible);
         assert!(panel.layout.is_some());

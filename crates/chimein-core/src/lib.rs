@@ -14,6 +14,7 @@ pub mod session;
 pub mod settings;
 pub mod spacing;
 pub mod streaming;
+pub mod theme;
 pub mod typing;
 pub mod typing_habit;
 pub mod writing;

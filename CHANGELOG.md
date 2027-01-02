@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- feat(theme): add declarative `chimein_core::theme` appearance layer (`SystemNative` default + `ChamiWarmPaper`) shared across iOS and macOS, rebuild the iOS keyboard with authentic iPhone QWERTY proportions, Light/Dark palettes, 1pt keycap shadows, SF Symbols, tactile letter press pop-up callout, and synced appearance updates, fix the iOS host `Transcript` card layout overlap inside a scrollable container, and upgrade the macOS inline candidate panel to native `NSVisualEffectView` frosted glass
 - feat(macos): add confirmed Uninstall (`卸载`) for downloaded local speech models with on-disk size reporting, strict managed-directory path safety, graceful worker unload, and automatic fallback or unselected state recovery
 
 ## 0.19.1
