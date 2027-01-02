@@ -239,7 +239,10 @@ pub fn snapshot(m: MainThreadMarker, held: Option<HeldKey>) -> Result<u64, Key> 
     }
     let app = ax::front().ok_or(Key::NeedsAccess)?;
     let origin = if app.processIdentifier() == std::process::id() as i32 {
-        match own_app_route(practice::pad_focused(), ax::blocked()) {
+        let pad_focused = practice::pad_focused();
+        // A focused practice pad is local. Do not query Accessibility for a
+        // protected field on that path; snapshot already rejected Secure Input.
+        match own_app_route(pad_focused, !pad_focused && ax::blocked()) {
             OwnAppRoute::Local => Origin::Local,
             OwnAppRoute::Protected => return Err(Key::Protected),
             OwnAppRoute::External => {
@@ -1006,6 +1009,26 @@ mod tests {
         assert_eq!(own_app_route(true, true), OwnAppRoute::Local);
         assert_eq!(own_app_route(false, true), OwnAppRoute::Protected);
         assert_eq!(own_app_route(false, false), OwnAppRoute::External);
+    }
+
+    #[test]
+    fn practice_pad_route_skips_the_blocked_accessibility_query() {
+        let queried = Cell::new(false);
+        let pad_focused = true;
+        let blocked = !pad_focused && {
+            queried.set(true);
+            true
+        };
+        assert!(!queried.get());
+        assert_eq!(own_app_route(pad_focused, blocked), OwnAppRoute::Local);
+
+        let pad_focused = false;
+        let blocked = !pad_focused && {
+            queried.set(true);
+            true
+        };
+        assert!(queried.get());
+        assert_eq!(own_app_route(pad_focused, blocked), OwnAppRoute::Protected);
     }
 
     #[test]

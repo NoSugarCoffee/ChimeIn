@@ -275,6 +275,7 @@ P008,dictation-cross-app,M121,Voice,"Focus a Finder list and dictate by shortcut
 P009,dictation-cross-app,M121,Voice,"Dictate by shortcut in a browser page whose focused element is a message list","One clipboard write of the final, Copied · Ready to paste, no insertion and no paste"
 P010,dictation-cross-app,M121,Voice,"Dictate by shortcut in an Electron page whose focused element is a read-only web area","One clipboard write of the final, Copied · Ready to paste, no insertion and no paste"
 P011,dictation-cross-app,M121,Voice,"Dictate by shortcut in an Electron page whose focused element is a message list","One clipboard write of the final, Copied · Ready to paste, no insertion and no paste"
+P012,dictation-cross-app,M121,Voice,"Focus a ChimeIn settings or dictionary editor outside the practice field and dictate by shortcut while a clipboard sentinel is present","One insertion at the caret, sentinel unchanged, Inserted feedback and no Copied receipt"
 R023,dictation-recovery-slot,M81,Dual,"Fail A, cancel B, succeed C then fail D via chat switch","Never blocked, only D and C available"
 R024,dictation-recovery-slot,M66,Dual,Inspect both surfaces just before and after each TTL measured from creation,"Recent expires at 60 s, failure at 300 s, neither clears the other"
 R025,dictation-recovery-slot,M82,Dual,Replace failed A with D after 20 s and wait through A expiry,D survives stale timer. Check generation rejection separately in the core slot test
