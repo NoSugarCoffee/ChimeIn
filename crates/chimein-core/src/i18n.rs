@@ -303,15 +303,15 @@ impl Strings {
 
     pub fn live_preview_qwen_hint(&self) -> &'static str {
         self.pick(
-            "试用中（默认关闭）：使用 Qwen3-ASR 0.6B 边说边出字，可能局部修正前文；使用 ChimeIn Inline 时直接显示在光标处，否则走悬浮字幕。",
-            "Beta (off by default): Qwen3-ASR 0.6B streams words and may revise earlier text; inline with ChimeIn Inline or floating capsule otherwise.",
+            "新配置默认开启：使用 Qwen3-ASR 0.6B 边说边出字，可能局部修正前文；可随时关闭。使用 ChimeIn Inline 时直接显示在光标处，否则走悬浮字幕。",
+            "Enabled by default for new profiles: Qwen3-ASR 0.6B streams words and may revise earlier text. Turn it off anytime. Inline with ChimeIn Inline or floating capsule otherwise.",
         )
     }
 
     pub fn live_preview_switch_hint(&self) -> &'static str {
         self.pick(
-            "当前模型不支持实时预览。开启将切换至 Qwen3-ASR 0.6B（试用）或 Nemotron 3.5。",
-            "Current model does not support Live Preview. Turning on switches to Qwen3-ASR 0.6B (Beta) or Nemotron 3.5.",
+            "当前模型不支持实时预览。开启将切换至 Qwen3-ASR 0.6B 或 Nemotron 3.5。",
+            "Current model does not support Live Preview. Turning on switches to Qwen3-ASR 0.6B or Nemotron 3.5.",
         )
     }
 

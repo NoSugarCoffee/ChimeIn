@@ -1,4 +1,4 @@
-//! Opt-in windowed incremental live preview for Qwen3-ASR 0.6B.
+//! Windowed incremental live preview for Qwen3-ASR 0.6B.
 //!
 //! Runs against the already-loaded `EngineSupervisor` worker process and
 //! verified `Qwen3-ASR-0.6B-Q8_0.gguf` weights (zero duplicate downloads,

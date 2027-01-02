@@ -78,6 +78,8 @@ def main():
         assert "Tidy up (optional)" not in home and "API key" not in home
         initial = json.loads(prefs.read_text())
         assert initial["onboarding_in_progress"] and not initial["onboarding_completed"]
+        assert initial["qwen_live_preview"] is True
+        assert initial["live_preview"] is False
         assert not any(initial["privacy_consent"].values())
         assert not any(v for v in initial["writing"].values() if isinstance(v, bool))
         press("Smart Organization)")

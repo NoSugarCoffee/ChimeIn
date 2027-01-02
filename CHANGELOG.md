@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- feat(macos): enable Qwen3-ASR Live Preview by default and steady preview punctuation
+
 ## 0.16.1
 
 - fix(macos): copy dictation to the clipboard when focus is not in an editor
