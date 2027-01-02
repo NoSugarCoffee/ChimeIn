@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.16.1
+
 - fix(macos): copy dictation to the clipboard when focus is not in an editor
 - fix(macos): insert dictation into a focused ChimeIn editor outside the practice pad
 
