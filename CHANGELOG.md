@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- fix(edit-learning): eliminate unusable post-dictation and typing-habit dictionary suggestions with four-layer high-precision filtering — generic AX placeholder/clear/pre-insertion-reversion and IME-composing quiescence guards, trailing-punctuation continuation and CJK word-boundary expansion, bundled Apache-2.0 Pinyin phonetic and word-frequency gates, two-observation staging with automatic v1-to-v2 legacy cleanup, and full-commit/frequency guards for ChimeIn Inline typing habits
+
 ## 0.21.0
 
 - perf(macos): add native CoreAudio HAL fast capture path (P1) with lock-free `rtrb` ring buffer, RT-safe consumer wakeup, 93-tap linear-phase 3:1 FIR decimation (48 kHz to 16 kHz, < 1 ms group delay), immediate `Event::Ready` on the first audio callback, immediate HUD repaint, deterministic stream close, `DeviceIsAlive` disconnect detection, and seamless fallback to `handy-recorder` for unsupported formats (cutting `open` → `Ready` from 150–197 ms to 60–84 ms on Apple Silicon)

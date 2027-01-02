@@ -37,11 +37,12 @@ pub fn clicks() -> u32 {
     .fold(0, u32::wrapping_add)
 }
 
+pub fn key_downs() -> u32 {
+    Source::counter_for_event_type(SESSION, CGEventType::KeyDown)
+}
+
 fn activity() -> u32 {
-    clicks().wrapping_add(Source::counter_for_event_type(
-        SESSION,
-        CGEventType::KeyDown,
-    ))
+    clicks().wrapping_add(key_downs())
 }
 
 pub struct Monitor(Retained<AnyObject>);

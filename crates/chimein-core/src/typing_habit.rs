@@ -4,7 +4,7 @@
 
 use crate::{
     dictionary::PersonalDictionary,
-    edit_learning::{EditLearningStore, MAX_SPAN_CHARS},
+    edit_learning::{keep_habit_pair, EditLearningStore, MAX_SPAN_CHARS},
     settings::Preferences,
 };
 use anyhow::{ensure, Result};
@@ -116,6 +116,12 @@ pub fn record_inline_commit(commit: &InlineCommit) -> Result<bool> {
 
     let dict_path = PersonalDictionary::default_path()?;
     PersonalDictionary::record_use_at(&dict_path, spelling)?;
+
+    // Reject single-char CJK, high-frequency everyday displaced words (e.g. `时间 -> 事件`,
+    // `是 -> 事`), and non-phonetic/malformed pairs before counting or queueing a voice alias.
+    if !keep_habit_pair(displaced, spelling) {
+        return Ok(false);
+    }
 
     let habit_path = TypingHabitStore::default_path()?;
     let count = crate::file_lock::with_exclusive_lock(&habit_path, || {
