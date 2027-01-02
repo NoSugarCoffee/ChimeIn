@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.19.1
+
 - fix(macos): disable bundle relocation in the native Input Method pkg installer so PackageKit always installs into `/Library/Input Methods/ChimeIn.app`
 
 ## 0.19.0
