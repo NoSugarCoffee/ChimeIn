@@ -75,6 +75,18 @@ fn destination_changed(
         || original_base_url.trim().trim_end_matches('/') != next.normalized_base_url()
 }
 
+fn should_clear_key_on_preset(
+    current_preset: ProviderPreset,
+    current_base_url: &str,
+    preserve_legacy: bool,
+    next_preset: ProviderPreset,
+) -> bool {
+    current_preset != next_preset
+        || preserve_legacy
+        || current_base_url.trim().trim_end_matches('/')
+            != next_preset.default_base_url().trim_end_matches('/')
+}
+
 fn needs_replacement_key(
     destination_changed: bool,
     secret_empty: bool,
@@ -165,7 +177,12 @@ impl Panel {
     }
 
     pub fn apply_preset(self, preset: ProviderPreset) {
-        if self.preset.get_untracked() != preset {
+        if should_clear_key_on_preset(
+            self.preset.get_untracked(),
+            &self.base_url.get_untracked(),
+            self.preserve_legacy_kind.get_untracked(),
+            preset,
+        ) {
             self.api_key.set(String::new());
         }
         self.preserve_legacy_kind.set(false);
@@ -293,7 +310,7 @@ impl Panel {
             move || Some(kind_id(self.kind.get()).into()),
             move |id| {
                 let next = parse_kind(id);
-                if self.kind.get_untracked().editable_cloud_kind() != next {
+                if self.kind.get_untracked() != next {
                     self.api_key.set(String::new());
                     self.preserve_legacy_kind.set(false);
                 }
@@ -646,6 +663,34 @@ mod tests {
             saved_kind(false, ProviderKind::Anthropic),
             ProviderKind::Anthropic
         );
+    }
+
+    #[test]
+    fn switching_presets_clears_transient_api_key() {
+        assert!(should_clear_key_on_preset(
+            ProviderPreset::OpenRouter,
+            "https://openrouter.ai/api/v1",
+            false,
+            ProviderPreset::OpenAi
+        ));
+        assert!(should_clear_key_on_preset(
+            ProviderPreset::OpenRouter,
+            "https://proxy.example.com/v1",
+            false,
+            ProviderPreset::OpenRouter
+        ));
+        assert!(should_clear_key_on_preset(
+            ProviderPreset::CustomOpenAiCompatible,
+            "http://127.0.0.1:11434/v1",
+            true,
+            ProviderPreset::CustomOpenAiCompatible
+        ));
+        assert!(!should_clear_key_on_preset(
+            ProviderPreset::OpenRouter,
+            "https://openrouter.ai/api/v1/",
+            false,
+            ProviderPreset::OpenRouter
+        ));
     }
 
     #[test]
