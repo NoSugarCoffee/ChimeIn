@@ -6,6 +6,7 @@ use super::{
 };
 use chimein_core::{
     input::{Composition, Edit},
+    punctuation::{apply_trailing_punctuation, CaretContext},
     streaming::{PreviewThrottle, ThrottleDecision},
 };
 use chimein_macos::{
@@ -16,6 +17,7 @@ use chimein_macos::{
 };
 use std::{
     cell::Cell,
+    sync::Mutex,
     time::{Duration, Instant},
 };
 
@@ -61,6 +63,28 @@ impl Rejection {
 }
 
 static PERMIT: Permit = Permit::new();
+static CARET: Mutex<(u64, CaretContext)> = Mutex::new((
+    0,
+    CaretContext {
+        after_caret: None,
+        single_line_field: false,
+    },
+));
+
+pub fn caret_context(id: u64) -> CaretContext {
+    CARET
+        .lock()
+        .ok()
+        .filter(|guard| guard.0 == id)
+        .map(|guard| guard.1.clone())
+        .unwrap_or_else(CaretContext::clipboard)
+}
+
+fn store_caret(id: u64, context: CaretContext) {
+    if let Ok(mut guard) = CARET.lock() {
+        *guard = (id, context);
+    }
+}
 thread_local! {
     static SEQUENCE:Cell<u64>=const{Cell::new(0)};
     static PENDING:RefCell<Option<Origin>>=const{RefCell::new(None)};
@@ -276,6 +300,7 @@ struct Delivery {
     host: Option<Box<External>>,
     remote: Option<String>,
     local: Option<Composition<practice::Field>>,
+    caret: CaretContext,
     changed: bool,
     wrote: bool,
     unsafe_write: bool,
@@ -403,12 +428,15 @@ impl Delivery {
                 },
             )
         }
+        let caret = session_caret(host.as_deref(), local.is_some());
+        store_caret(id, caret.clone());
         Ok(Self {
             id,
             external,
             host,
             remote,
             local,
+            caret,
             changed,
             live,
             ..Self::default()
@@ -737,6 +765,7 @@ fn verify_later(id: u64) {
 }
 pub fn start(id: u64, live: bool, token: u64, sample: bool) {
     PERMIT.begin(id);
+    store_caret(id, CaretContext::clipboard());
     on_main(move |m| {
         invalidate_any_poll_watch();
         if let Some(mut old) = CURRENT.take() {
@@ -821,7 +850,25 @@ pub fn cancel(id: u64) -> bool {
     });
     revoked
 }
-pub fn finish(id: u64, text: String, deadline: Instant) {
+fn session_caret(host: Option<&External>, local: bool) -> CaretContext {
+    if let Some(host) = host {
+        return match &host.target {
+            Destination::Editor(target) => target.host.caret_context(),
+            Destination::Clipboard { .. } => CaretContext::clipboard(),
+        };
+    }
+    if local {
+        practice::caret_context()
+    } else {
+        CaretContext::clipboard()
+    }
+}
+
+pub fn finish_text(id: u64, text: &str, omit_trailing_period: bool) -> String {
+    apply_trailing_punctuation(text, &caret_context(id), omit_trailing_period)
+}
+
+pub fn finish(id: u64, text: String, deadline: Instant, omit_trailing_period: bool) {
     on_main(move |_| {
         ENTERED.set(None);
         if let Some(d) = take(id) {
@@ -830,6 +877,7 @@ pub fn finish(id: u64, text: String, deadline: Instant) {
                 Destination::Editor(target) => Some(target.host.learning_field()),
                 Destination::Clipboard { .. } => None,
             });
+            let text = apply_trailing_punctuation(&text, &d.caret, omit_trailing_period);
             let inserted = text.clone();
             let receipt = boundary(Some(Receipt::Uncertain), || d.finish(text, deadline));
             PERMIT.cancel(id);
@@ -1152,5 +1200,20 @@ mod tests {
         assert!(poll_watch_active(10, 4));
         invalidate_any_poll_watch();
         assert!(!poll_watch_active(10, 4));
+    }
+
+    #[test]
+    fn caret_context_is_scoped_by_session_id() {
+        store_caret(
+            41,
+            CaretContext {
+                after_caret: Some("继续".into()),
+                single_line_field: true,
+            },
+        );
+        assert_eq!(finish_text(41, "先核对接口。", false), "先核对接口");
+        // Another session must not inherit stale caret context from session 41.
+        assert_eq!(finish_text(42, "先核对接口。", false), "先核对接口。");
+        assert_eq!(finish_text(42, "先核对接口。", true), "先核对接口");
     }
 }

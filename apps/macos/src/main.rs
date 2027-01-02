@@ -19,6 +19,7 @@ macro_rules! timing {
 #[allow(dead_code, unused_imports)]
 mod audio_toolkit;
 mod capture;
+mod connection_ui;
 mod dictation;
 mod dictionary_ui;
 #[allow(dead_code, unused_imports)]
@@ -224,6 +225,7 @@ enum Message {
     SwitchModel(String),
     ToggleLivePreview,
     ToggleAutoSpaceCjk,
+    ToggleOmitTrailingPeriod,
     SelectMicrophone(Option<String>),
     RefreshMicrophones,
     Shortcut(shortcut_ui::Action),
@@ -580,9 +582,14 @@ fn surface() -> impl IntoElement {
     let selected_model = signal(initial_prefs.selected_model_id.clone());
     let live_preview = signal(initial_prefs.live_preview);
     let auto_space_cjk = signal(initial_prefs.auto_space_cjk);
+    let omit_trailing_period = signal(initial_prefs.omit_trailing_period);
     let shortcuts = shortcut_ui::Panel::new(&initial_prefs);
+    let connection_editor = connection_ui::Panel::new();
     let select_tab = move |target: NavTab| {
         shortcuts.cancel();
+        if target != NavTab::Models && connection_editor.is_open() {
+            connection_editor.close();
+        }
         if help.get_untracked() {
             help.set(false);
         }
@@ -592,6 +599,7 @@ fn surface() -> impl IntoElement {
     };
     settings.on_close_press(move |_| {
         shortcuts.cancel();
+        connection_editor.close();
         help.set(false);
         window.hide();
     });
@@ -858,7 +866,14 @@ fn surface() -> impl IntoElement {
                     sync_v11_ui(&prefs, &conns);
                 }
                 Message::OpenConnectionEditor(existing) => {
-                    mac::dialogs::connection(is_zh, existing)
+                    shortcuts.cancel();
+                    if tab.get_untracked() != NavTab::Models {
+                        tab.set(NavTab::Models);
+                    }
+                    match existing {
+                        Some(profile) => connection_editor.open_edit(profile),
+                        None => connection_editor.open_new(),
+                    }
                 }
                 Message::ConnectionSaved(profile) => {
                     test_failed.set(false);
@@ -933,6 +948,7 @@ fn surface() -> impl IntoElement {
                 },
                 Message::DeleteConnection(conn_id) => {
                     if conns.remove(&conn_id, &mut prefs.privacy_consent) {
+                        connection_editor.close_if_editing(&conn_id);
                         test_failed.set(false);
                         keychain::delete(&conn_id);
                         if let Some(p) = &conns_path {
@@ -1199,6 +1215,17 @@ fn surface() -> impl IntoElement {
                         auto_space_cjk.set(prefs.auto_space_cjk);
                     } else {
                         eprintln!("chimein: failed to save auto_space_cjk preference");
+                    }
+                }
+                Message::ToggleOmitTrailingPeriod => {
+                    let next = !prefs.omit_trailing_period;
+                    let saved = prefs_path
+                        .as_deref()
+                        .is_some_and(|p| prefs.save_omit_trailing_period(p, next).is_ok());
+                    if saved {
+                        omit_trailing_period.set(prefs.omit_trailing_period);
+                    } else {
+                        eprintln!("chimein: failed to save omit_trailing_period preference");
                     }
                 }
                 Message::RefreshMicrophones => {
@@ -1683,12 +1710,13 @@ fn surface() -> impl IntoElement {
                     draft_only,
                 } if ticket == id && running && !session.awaiting_receipt() => {
                     fallback.set(matches!(output.route_used, RouteUsed::FallbackRaw(_)));
-                    if matches!(route, PreviewRoute::Caption) {
-                        hud.preview(&output.final_text, "");
-                    }
                     let deadline = now + session.remaining(now);
-                    let Some((submitted, session_draft_only)) = session.submit(output.final_text)
-                    else {
+                    let finished =
+                        delivery::finish_text(id, &output.final_text, prefs.omit_trailing_period);
+                    if matches!(route, PreviewRoute::Caption) {
+                        hud.preview(&finished, "");
+                    }
+                    let Some((submitted, session_draft_only)) = session.submit(finished) else {
                         continue;
                     };
                     pending_original = output.changed.then_some(output.original_raw);
@@ -1718,7 +1746,12 @@ fn surface() -> impl IntoElement {
                     } else {
                         status.set(UiText::label(Strings::verifying_write));
                         timing!("write_request session={id}");
-                        delivery::finish(id, submitted.to_owned(), deadline);
+                        delivery::finish(
+                            id,
+                            submitted.to_owned(),
+                            deadline,
+                            prefs.omit_trailing_period,
+                        );
                     }
                 }
                 Message::Audio(ticket, ev) if session.accepts_audio(ticket) => match ev {
@@ -1998,6 +2031,21 @@ fn surface() -> impl IntoElement {
                     move || auto_space_cjk.get(),
                     || false,
                     || send(Message::ToggleAutoSpaceCjk),
+                ),
+            ))
+            .child(divider(pal))
+            .child(row(
+                detail(
+                    pal,
+                    s.omit_trailing_period_row(),
+                    s.omit_trailing_period_hint(),
+                ),
+                toggle(
+                    pal,
+                    s.omit_trailing_period_row(),
+                    move || omit_trailing_period.get(),
+                    || false,
+                    || send(Message::ToggleOmitTrailingPeriod),
                 ),
             ));
         let original = move |generation| {
@@ -2338,18 +2386,20 @@ fn surface() -> impl IntoElement {
                     }
                     Some(_) => view().py(px(2.)).child(note(
                         pal,
-                        s.pick("本机模型处理 · 不联网", "Local model · Offline"),
+                        s.pick("本机回环 · 不联网", "Local loopback · Offline"),
                     )),
                     None if needs_model => sub_row(
-                        note(pal, s.pick("需配置文字模型", "Requires a text model")).text_color(
-                            move || {
-                                rgb(if feature_on(&writing.get()) {
-                                    pal.status_recovery
-                                } else {
-                                    pal.text_secondary
-                                })
-                            },
-                        ),
+                        note(
+                            pal,
+                            s.pick("需配置云端文字模型", "Requires a cloud text model"),
+                        )
+                        .text_color(move || {
+                            rgb(if feature_on(&writing.get()) {
+                                pal.status_recovery
+                            } else {
+                                pal.text_secondary
+                            })
+                        }),
                         action(pal, Link, s.pick("去配置", "Configure"), move || {
                             select_tab(NavTab::Models)
                         })
@@ -2486,8 +2536,8 @@ fn surface() -> impl IntoElement {
         use settings::*;
         let (_, s) = ui.get();
         let empty = s.pick(
-            "可添加本地 Ollama / LM Studio 或云端 BYOK（OpenAI 兼容 / Anthropic）。API Key 仅存钥匙串，保存或测试连接不会自动开启云端授权。",
-            "Add local Ollama / LM Studio or a cloud BYOK endpoint (OpenAI-compatible / Anthropic). API keys stay in Keychain; saving or testing never enables cloud consent.",
+            "支持 OpenRouter、OpenAI、DeepSeek、Gemini 及自定义 OpenAI 兼容接口（或 Anthropic）。API Key 仅存钥匙串，保存或测试连接不会自动开启云端授权。",
+            "Connect OpenRouter, OpenAI, DeepSeek, Gemini, or any custom OpenAI-compatible (or Anthropic) endpoint. API keys stay in Keychain; saving or testing never enables cloud consent.",
         );
         let connections = panel(pal)
             .child(when(
@@ -2496,7 +2546,7 @@ fn surface() -> impl IntoElement {
                     row(
                         detail(
                             pal,
-                            s.pick("尚未添加文字模型连接", "No text model connections yet"),
+                            s.pick("尚未添加云端文字模型", "No cloud text models yet"),
                             empty,
                         ),
                         view(),
@@ -2522,11 +2572,14 @@ fn surface() -> impl IntoElement {
             .gap_2()
             .child(group_with_action(
                 pal,
-                s.pick("文字整理模型 · BYOK / Ollama", "Text Models · BYOK / Ollama"),
+                s.pick("文本模型 · 云端 BYOK", "Text Models · Cloud BYOK"),
                 action(pal, Primary, s.add_connection_btn(), || {
                     send(Message::OpenConnectionEditor(None))
                 }),
-                connections,
+                view()
+                    .gap_2()
+                    .child(connection_editor.render(s, pal))
+                    .child(connections),
             ))
             .child(when(
                 move || !test_status.get().render(s).is_empty(),
@@ -2836,7 +2889,7 @@ fn connection_row(
         move || {
             let c = conn.get();
             let key = if c.kind == ProviderKind::LocalOllama {
-                s.pick("本地回环", "Loopback")
+                s.pick("旧版回环连接", "Legacy loopback")
             } else if keychain_present_sig.get().contains(&c.id) {
                 s.pick("密钥已存入钥匙串", "Key in Keychain")
             } else {

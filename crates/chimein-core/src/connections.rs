@@ -1,4 +1,4 @@
-//! BYOK & Local LLM Connections + Fail-Closed Per-Feature Privacy Consent (`F8`, `M118`).
+//! Cloud BYOK LLM Connections + Fail-Closed Per-Feature Privacy Consent (`F8`, `M118`).
 //!
 //! Invariants:
 //! - Secrets (API keys) are NEVER stored in `ConnectionProfile` or JSON on disk.
@@ -6,6 +6,8 @@
 //! - Every cloud feature (`Organize`, `ProofreadEn`, `Translate`) has an independent
 //!   default-off switch bound to the exact destination fingerprint (`kind|base_url|model`).
 //! - Changing a connection's destination or deleting it invalidates affected grants.
+//! - Legacy `local_ollama` profiles deserialize cleanly for backward compatibility
+//!   without exposing Ollama creation in the UI.
 
 use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
@@ -19,19 +21,161 @@ use std::{
 pub enum ProviderKind {
     OpenAiCompatible,
     Anthropic,
+    /// Legacy variant retained strictly so older `connections.json` / `preferences.json`
+    /// files load without crashing. The UI no longer offers creating Ollama connections.
     LocalOllama,
 }
 
 impl ProviderKind {
+    /// Cloud protocols selectable in the BYOK connection editor.
+    pub const CLOUD_KINDS: [Self; 2] = [Self::OpenAiCompatible, Self::Anthropic];
+
     pub fn display_name(self, is_zh: bool) -> &'static str {
         match (self, is_zh) {
-            (Self::OpenAiCompatible, true) => "OpenAI 兼容接口 (BYOK)",
-            (Self::OpenAiCompatible, false) => "OpenAI-Compatible (BYOK)",
-            (Self::Anthropic, true) => "Anthropic Claude (BYOK)",
-            (Self::Anthropic, false) => "Anthropic Claude (BYOK)",
-            (Self::LocalOllama, true) => "本地 Ollama / LM Studio",
-            (Self::LocalOllama, false) => "Local Ollama / LM Studio",
+            (Self::OpenAiCompatible, true) => "OpenAI 兼容接口",
+            (Self::OpenAiCompatible, false) => "OpenAI-Compatible",
+            (Self::Anthropic, true) => "Anthropic Claude",
+            (Self::Anthropic, false) => "Anthropic Claude",
+            (Self::LocalOllama, true) => "旧版回环连接",
+            (Self::LocalOllama, false) => "Legacy Loopback",
         }
+    }
+
+    pub fn editable_cloud_kind(self) -> Self {
+        match self {
+            Self::Anthropic => Self::Anthropic,
+            Self::OpenAiCompatible | Self::LocalOllama => Self::OpenAiCompatible,
+        }
+    }
+}
+
+/// Curated cloud BYOK provider presets offered in the connection editor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProviderPreset {
+    OpenRouter,
+    OpenAi,
+    DeepSeek,
+    Gemini,
+    CustomOpenAiCompatible,
+}
+
+impl ProviderPreset {
+    pub const ALL: [Self; 5] = [
+        Self::OpenRouter,
+        Self::OpenAi,
+        Self::DeepSeek,
+        Self::Gemini,
+        Self::CustomOpenAiCompatible,
+    ];
+
+    pub fn label(self, is_zh: bool) -> &'static str {
+        match (self, is_zh) {
+            (Self::OpenRouter, _) => "OpenRouter",
+            (Self::OpenAi, _) => "OpenAI",
+            (Self::DeepSeek, _) => "DeepSeek",
+            (Self::Gemini, _) => "Gemini",
+            (Self::CustomOpenAiCompatible, true) => "自定义兼容接口",
+            (Self::CustomOpenAiCompatible, false) => "Custom OpenAI-Compatible",
+        }
+    }
+
+    pub fn default_name(self) -> &'static str {
+        match self {
+            Self::OpenRouter => "OpenRouter",
+            Self::OpenAi => "OpenAI",
+            Self::DeepSeek => "DeepSeek",
+            Self::Gemini => "Gemini",
+            Self::CustomOpenAiCompatible => "Custom BYOK",
+        }
+    }
+
+    pub fn default_kind(self) -> ProviderKind {
+        ProviderKind::OpenAiCompatible
+    }
+
+    pub fn default_base_url(self) -> &'static str {
+        match self {
+            Self::OpenRouter => "https://openrouter.ai/api/v1",
+            Self::OpenAi => "https://api.openai.com/v1",
+            Self::DeepSeek => "https://api.deepseek.com/v1",
+            Self::Gemini => "https://generativelanguage.googleapis.com/v1beta/openai",
+            Self::CustomOpenAiCompatible => "",
+        }
+    }
+
+    pub fn default_model(self) -> &'static str {
+        match self {
+            Self::OpenRouter => "google/gemini-2.5-flash",
+            Self::OpenAi => "gpt-4.1-mini",
+            Self::DeepSeek => "deepseek-chat",
+            Self::Gemini => "gemini-2.5-flash",
+            Self::CustomOpenAiCompatible => "",
+        }
+    }
+
+    pub fn api_key_placeholder(self, kind: ProviderKind, is_zh: bool) -> &'static str {
+        if kind == ProviderKind::Anthropic {
+            return "sk-ant-...";
+        }
+        match self {
+            Self::OpenRouter => "sk-or-v1-...",
+            Self::OpenAi | Self::DeepSeek => "sk-...",
+            Self::Gemini => "AIza...",
+            Self::CustomOpenAiCompatible => {
+                if is_zh {
+                    "输入 API Key（仅存本机钥匙串）"
+                } else {
+                    "Enter API key (stored in Keychain only)"
+                }
+            }
+        }
+    }
+
+    /// Low-latency recommended models shown as one-click chips (users may also type any model ID).
+    pub fn recommended_models(self) -> &'static [&'static str] {
+        match self {
+            Self::OpenRouter => &[
+                "google/gemini-2.5-flash",
+                "openai/gpt-4.1-mini",
+                "deepseek/deepseek-chat",
+                "anthropic/claude-haiku-4.5",
+            ],
+            Self::OpenAi => &["gpt-4.1-mini", "gpt-4o-mini"],
+            Self::DeepSeek => &["deepseek-chat"],
+            Self::Gemini => &["gemini-2.5-flash", "gemini-2.5-flash-lite"],
+            Self::CustomOpenAiCompatible => &[],
+        }
+    }
+
+    /// Infers the closest preset when editing an existing connection profile.
+    pub fn detect(profile: &ConnectionProfile) -> Self {
+        match url_hostname(&profile.normalized_base_url()).as_deref() {
+            Some("openrouter.ai") => Self::OpenRouter,
+            Some("api.openai.com") => Self::OpenAi,
+            Some("api.deepseek.com") => Self::DeepSeek,
+            Some("generativelanguage.googleapis.com") => Self::Gemini,
+            _ => Self::CustomOpenAiCompatible,
+        }
+    }
+}
+
+/// Returns the lowercase hostname of an `http`/`https` URL, ignoring userinfo and port.
+fn url_hostname(url: &str) -> Option<String> {
+    let rest = url.split_once("://")?.1;
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let hostport = authority
+        .rsplit_once('@')
+        .map(|(_, host)| host)
+        .unwrap_or(authority);
+    let host = if let Some(inner) = hostport.strip_prefix('[') {
+        inner.split(']').next().unwrap_or_default()
+    } else {
+        hostport.split(':').next().unwrap_or_default()
+    };
+    if host.is_empty() {
+        None
+    } else {
+        Some(host.to_ascii_lowercase())
     }
 }
 
@@ -328,5 +472,117 @@ mod tests {
         let consent = PrivacyConsent::default();
         assert!(!local.requires_cloud_consent());
         assert!(consent.is_authorized(ConsentFeature::Organize, &local));
+    }
+
+    #[test]
+    fn cloud_presets_put_openrouter_first_and_exclude_ollama() {
+        assert!(!ProviderKind::CLOUD_KINDS.contains(&ProviderKind::LocalOllama));
+        assert_eq!(ProviderPreset::ALL[0], ProviderPreset::OpenRouter);
+        assert_eq!(ProviderPreset::OpenRouter.default_name(), "OpenRouter");
+        assert_eq!(
+            ProviderPreset::OpenRouter.default_base_url(),
+            "https://openrouter.ai/api/v1"
+        );
+        assert_eq!(
+            ProviderPreset::OpenRouter.api_key_placeholder(ProviderKind::OpenAiCompatible, true),
+            "sk-or-v1-..."
+        );
+        assert_eq!(
+            ProviderPreset::OpenRouter.recommended_models(),
+            &[
+                "google/gemini-2.5-flash",
+                "openai/gpt-4.1-mini",
+                "deepseek/deepseek-chat",
+                "anthropic/claude-haiku-4.5",
+            ]
+        );
+
+        for preset in [
+            ProviderPreset::OpenRouter,
+            ProviderPreset::OpenAi,
+            ProviderPreset::DeepSeek,
+            ProviderPreset::Gemini,
+        ] {
+            let profile = ConnectionProfile {
+                id: format!("preset-{preset:?}"),
+                name: preset.default_name().into(),
+                kind: preset.default_kind(),
+                base_url: preset.default_base_url().into(),
+                model: preset.default_model().into(),
+            };
+            profile.validate().unwrap();
+            assert!(profile.requires_cloud_consent());
+            assert_eq!(ProviderPreset::detect(&profile), preset);
+        }
+
+        let custom = ConnectionProfile {
+            id: "custom-1".into(),
+            name: "My Proxy".into(),
+            kind: ProviderKind::OpenAiCompatible,
+            base_url: "https://llm.example.com/v1".into(),
+            model: "custom/model-1".into(),
+        };
+        assert_eq!(
+            ProviderPreset::detect(&custom),
+            ProviderPreset::CustomOpenAiCompatible
+        );
+
+        for (base_url, expected) in [
+            ("https://OpenRouter.ai/api/v1", ProviderPreset::OpenRouter),
+            (
+                "https://proxy.example/v1/openrouter.ai",
+                ProviderPreset::CustomOpenAiCompatible,
+            ),
+            (
+                "https://openrouter.ai.attacker.test/api/v1",
+                ProviderPreset::CustomOpenAiCompatible,
+            ),
+            (
+                "https://llm.example.com/v1?host=api.openai.com",
+                ProviderPreset::CustomOpenAiCompatible,
+            ),
+            (
+                "https://OpenRouter.ai:443/api/v1",
+                ProviderPreset::OpenRouter,
+            ),
+            (
+                "https://my-deepseek-proxy.example.com/v1",
+                ProviderPreset::CustomOpenAiCompatible,
+            ),
+            (
+                "https://user:pass@api.deepseek.com/v1",
+                ProviderPreset::DeepSeek,
+            ),
+        ] {
+            let profile = ConnectionProfile {
+                id: "detect-host".into(),
+                name: "Detect".into(),
+                kind: ProviderKind::OpenAiCompatible,
+                base_url: base_url.into(),
+                model: "model".into(),
+            };
+            assert_eq!(ProviderPreset::detect(&profile), expected, "{base_url}");
+        }
+    }
+
+    #[test]
+    fn legacy_local_ollama_json_deserializes_without_crashing() {
+        let raw = r#"{
+            "active_connection_id": "legacy-ollama",
+            "connections": [{
+                "id": "legacy-ollama",
+                "name": "Local Ollama",
+                "kind": "local_ollama",
+                "base_url": "http://127.0.0.1:11434/v1",
+                "model": "qwen2.5:3b"
+            }]
+        }"#;
+        let store: ConnectionsStore = serde_json::from_str(raw).unwrap();
+        let active = store.active().unwrap();
+        assert_eq!(active.kind, ProviderKind::LocalOllama);
+        assert_eq!(
+            active.kind.editable_cloud_kind(),
+            ProviderKind::OpenAiCompatible
+        );
     }
 }

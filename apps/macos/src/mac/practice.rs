@@ -227,6 +227,34 @@ pub fn open() {
         }
     })
 }
+pub fn caret_context() -> chimein_core::punctuation::CaretContext {
+    use chimein_core::{
+        input::TextTarget,
+        punctuation::{clip_after_caret, CaretContext},
+    };
+    PAD.with_borrow(|pad| {
+        let Some(pad) = pad.as_ref() else {
+            return CaretContext::clipboard();
+        };
+        let Some(selected) = pad.field.selection() else {
+            return CaretContext::clipboard();
+        };
+        let length = pad.field.view.string().length();
+        let after = if selected.end >= length {
+            Some(String::new())
+        } else {
+            let end = (selected.end + chimein_core::punctuation::AFTER_CARET_LIMIT).min(length);
+            pad.field
+                .read(selected.end..end)
+                .map(|text| clip_after_caret(&text))
+        };
+        CaretContext {
+            after_caret: after,
+            single_line_field: false,
+        }
+    })
+}
+
 /// True when a shortcut should insert into the practice pad instead of copying.
 pub fn pad_focused() -> bool {
     PAD.with_borrow(|pad| {
