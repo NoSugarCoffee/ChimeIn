@@ -24,7 +24,7 @@ use objc2::{
     runtime::AnyObject,
     sel, ClassType, DefinedClass, MainThreadMarker, MainThreadOnly,
 };
-use objc2_foundation::{NSBundle, NSLocale, NSRange, NSString, NSTimer, NSURL};
+use objc2_foundation::{NSBundle, NSLocale, NSRange, NSString, NSTimer, NSURL, NSUUID};
 use objc2_ui_kit::{UITraitEnvironment, *};
 use std::{
     cell::RefCell,
@@ -195,7 +195,8 @@ define_class!(
         }
         #[unsafe(method(selectionDidChange:))]
         fn selection_changed(&self, _input: Option<&AnyObject>) {
-            match self.ivars().marked.borrow_mut().on_selection_changed() {
+            let cleanup = self.ivars().marked.borrow_mut().on_selection_changed();
+            match cleanup {
                 MarkedCleanup::Unmark => {
                     self.with_proxy_update(|| self.textDocumentProxy().unmarkText());
                     self.ivars().session.borrow_mut().reset();
@@ -373,7 +374,8 @@ impl Controller {
     }
 
     fn handle_label(&self, label: &str) {
-        match self.ivars().layout.borrow_mut().apply_control(label) {
+        let layout_action = self.ivars().layout.borrow_mut().apply_control(label);
+        match layout_action {
             LayoutAction::Relayout => {
                 self.build_rows();
                 return;
@@ -620,7 +622,12 @@ impl Controller {
                 return None;
             }
         }
-        Some(p.documentIdentifier().UUIDString().to_string())
+        // The generated binding is non-null, but UIKit returns nil until this
+        // extension is connected to its host. traitCollectionDidChange runs in
+        // that window, and a nil retain aborts the keyboard process.
+        let identifier: Option<Retained<NSUUID>> = unsafe { msg_send![&*p, documentIdentifier] };
+        let identifier = identifier?;
+        Some(identifier.UUIDString().to_string())
     }
 
     fn clear_composition(&self) {
@@ -638,7 +645,8 @@ impl Controller {
     fn clear(&self) {
         self.ivars().keys.borrow_mut().show(None);
         self.ivars().voice_loop.borrow_mut().on_field_changed();
-        match self.ivars().marked.borrow_mut().on_focus_lost() {
+        let cleanup = self.ivars().marked.borrow_mut().on_focus_lost();
+        match cleanup {
             MarkedCleanup::Unmark => {
                 self.with_proxy_update(|| self.textDocumentProxy().unmarkText());
                 self.ivars().session.borrow_mut().reset();

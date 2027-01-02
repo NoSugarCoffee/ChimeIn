@@ -86,6 +86,22 @@ fn keyboard_stays_free_of_asr_and_requests_open_access_for_local_ipc() {
     assert!(package.contains("crates/chimein-rime/data/pinyin_simp.dict.yaml"));
     let keyboard_src = include_str!("../src/keyboard.rs");
     assert!(keyboard_src.contains("needsInputModeSwitchKey"));
+    assert!(
+        keyboard_src.contains("msg_send![&*p, documentIdentifier]"),
+        "documentIdentifier can be nil before the host connection"
+    );
+    assert!(
+        !keyboard_src.contains("p.documentIdentifier()"),
+        "a non-null documentIdentifier read aborts when UIKit returns nil"
+    );
+    assert!(
+        !keyboard_src.contains("match self.ivars().marked.borrow_mut()"),
+        "holding marked.borrow_mut across the match reborrows it and aborts the keyboard"
+    );
+    assert!(
+        !keyboard_src.contains("match self.ivars().layout.borrow_mut()"),
+        "holding layout.borrow_mut across the match reborrows it and aborts the keyboard"
+    );
     assert!(keyboard_src.contains("setMarkedText_selectedRange"));
     assert!(keyboard_src.contains("chimeSpaceDown:withEvent:"));
     assert!(keyboard_src.contains("warm::voice_session_url(request_id)"));
