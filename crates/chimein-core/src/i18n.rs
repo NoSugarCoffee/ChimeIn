@@ -303,8 +303,8 @@ impl Strings {
 
     pub fn live_preview_qwen_hint(&self) -> &'static str {
         self.pick(
-            "默认开启：使用 Qwen3-ASR 0.6B 边说边出字，可能局部修正前文；可随时关闭。使用 ChimeIn Inline 时直接显示在光标处，否则走悬浮字幕。",
-            "On by default: Qwen3-ASR 0.6B streams words and may revise earlier text. Turn it off anytime. Inline with ChimeIn Inline or floating capsule otherwise.",
+            "新配置默认开启：使用 Qwen3-ASR 0.6B 边说边出字，可能局部修正前文；可随时关闭。使用 ChimeIn Inline 时直接显示在光标处，否则走悬浮字幕。",
+            "Enabled by default for new profiles: Qwen3-ASR 0.6B streams words and may revise earlier text. Turn it off anytime. Inline with ChimeIn Inline or floating capsule otherwise.",
         )
     }
 

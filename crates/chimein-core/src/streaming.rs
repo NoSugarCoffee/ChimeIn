@@ -199,8 +199,10 @@ impl IncrementalPreviewStabilizer {
     }
 
     /// Locks a completed earlier window segment before advancing `window_start`.
+    /// Completed window text keeps its punctuation; only live partials hide a
+    /// trailing mark that may still bounce.
     pub fn lock_segment(&mut self, raw_segment: &str) {
-        let cleaned = normalize_partial(raw_segment);
+        let cleaned = raw_segment.trim();
         if !cleaned.is_empty() {
             append_segment(&mut self.locked_prefix, cleaned);
         }
@@ -282,6 +284,7 @@ fn normalize_partial(raw: &str) -> &str {
 }
 
 /// Hides a tentative punctuation mark that opens the unconfirmed tail.
+/// Word separators stay in place so `hello` growing to `hello world` keeps the space.
 fn strip_leading_preview_punct(tail: &str) -> &str {
     let mut rest = tail;
     loop {
@@ -291,7 +294,7 @@ fn strip_leading_preview_punct(tail: &str) -> &str {
         let Some(ch) = rest.chars().next() else {
             return rest;
         };
-        if ch.is_whitespace() || is_preview_boundary_punct(ch) {
+        if is_preview_boundary_punct(ch) {
             rest = &rest[ch.len_utf8()..];
         } else {
             return rest;
@@ -346,7 +349,12 @@ fn needs_ascii_space(left: &str, right: &str) -> bool {
     let Some(first) = right.chars().next() else {
         return false;
     };
-    last.is_ascii_alphanumeric() && first.is_ascii_alphanumeric()
+    if last.is_whitespace() || first.is_whitespace() {
+        return false;
+    }
+    // Locked windows keep trailing marks, so a following ASCII word still needs a gap.
+    (last.is_ascii_alphanumeric() || is_preview_boundary_punct(last))
+        && first.is_ascii_alphanumeric()
 }
 
 fn append_segment(target: &mut String, segment: &str) {
@@ -614,16 +622,19 @@ mod tests {
         assert_eq!(p3.tail, "tomorrow");
         assert_eq!(p3.full_text(), "check API tomorrow");
 
-        // Window-roll locking uses the same period normalization as live partials
-        // so a finished English sentence does not glue onto the next window.
+        // A rolled window keeps completed punctuation at the boundary.
         let mut rolled = IncrementalPreviewStabilizer::new();
         rolled.lock_segment("Ship the API.");
         let next = rolled.push_partial("Then tell Lisa").unwrap();
-        assert_eq!(next.fixed, "Ship the API ");
+        assert_eq!(next.fixed, "Ship the API. ");
         assert_eq!(next.tail, "Then tell Lisa");
-        assert_eq!(next.full_text(), "Ship the API Then tell Lisa");
-        rolled.lock_segment("。");
-        assert_eq!(rolled.locked_prefix(), "Ship the API");
+        assert_eq!(next.full_text(), "Ship the API. Then tell Lisa");
+        assert_eq!(rolled.locked_prefix(), "Ship the API.");
+        let mut marks = IncrementalPreviewStabilizer::new();
+        marks.lock_segment("Wait, Lisa!");
+        assert_eq!(marks.locked_prefix(), "Wait, Lisa!");
+        marks.lock_segment("Really?");
+        assert_eq!(marks.locked_prefix(), "Wait, Lisa! Really?");
 
         // Empty or punctuation-only partials are ignored.
         assert_eq!(s.push_partial("   "), None);
@@ -664,6 +675,13 @@ mod tests {
         assert_eq!(
             stable.push_partial("明天再决定").unwrap().full_text(),
             "明天再决定"
+        );
+
+        let mut words = IncrementalPreviewStabilizer::new();
+        assert_eq!(words.push_partial("hello").unwrap().full_text(), "hello");
+        assert_eq!(
+            words.push_partial("hello world").unwrap().full_text(),
+            "hello world"
         );
     }
 

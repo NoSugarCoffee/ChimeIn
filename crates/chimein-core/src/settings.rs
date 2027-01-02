@@ -8,7 +8,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub const PREFERENCES_SCHEMA_VERSION: u32 = 1;
+pub const PREFERENCES_SCHEMA_VERSION: u32 = 2;
 
 /// Modifier bitmask constants stored in [`ShortcutBinding::modifier_mask`].
 pub const MOD_SHIFT: u32 = 1 << 0;
@@ -657,8 +657,26 @@ impl Preferences {
             return Ok(Self::default());
         }
         let raw = fs::read_to_string(path)?;
-        let prefs: Self = serde_json::from_str(&raw)?;
+        let value: serde_json::Value = serde_json::from_str(&raw)?;
+        let mut prefs: Self = serde_json::from_value(value.clone())?;
+        prefs.migrate_legacy_preview_flags(&value);
         Ok(prefs)
+    }
+
+    /// Schema 1 stored `live_preview` as a shared switch. A missing
+    /// `qwen_live_preview` stays off, and a leftover `live_preview=true` on a
+    /// non-Nemotron selection must not enable Nemotron after the next switch.
+    fn migrate_legacy_preview_flags(&mut self, raw: &serde_json::Value) {
+        if self.schema_version >= PREFERENCES_SCHEMA_VERSION {
+            return;
+        }
+        if raw.get("qwen_live_preview").is_none() {
+            self.qwen_live_preview = false;
+        }
+        if self.selected_model_id != crate::registry::NEMOTRON_MODEL_ID {
+            self.live_preview = false;
+        }
+        self.schema_version = PREFERENCES_SCHEMA_VERSION;
     }
 
     pub fn save_atomic(&self, path: &Path) -> Result<()> {
@@ -774,6 +792,89 @@ mod tests {
         let loaded: Preferences = serde_json::from_value(legacy).unwrap();
         assert!(!loaded.qwen_live_preview);
         assert!(!loaded.live_preview);
+    }
+
+    #[test]
+    fn load_keeps_omitted_qwen_live_preview_off_and_does_not_enable_nemotron() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("preferences.json");
+        let legacy = serde_json::json!({
+            "schema_version": 1,
+            "selected_model_id": crate::registry::QWEN_MODEL_ID,
+            "live_preview": true,
+            "hold_shortcut": null,
+            "hands_free_shortcut": null,
+            "microphone_id": null,
+            "onboarding_completed": true
+        });
+        fs::write(&file, serde_json::to_vec_pretty(&legacy).unwrap()).unwrap();
+
+        let loaded = Preferences::load(&file).unwrap();
+        assert!(!loaded.qwen_live_preview);
+        assert!(!loaded.live_preview);
+        assert_eq!(loaded.schema_version, PREFERENCES_SCHEMA_VERSION);
+
+        let reloaded = Preferences::load(&file).unwrap();
+        assert!(!reloaded.qwen_live_preview);
+        assert!(!reloaded.live_preview);
+    }
+
+    #[test]
+    fn load_clears_coupled_qwen_live_preview_from_nemotron_flag() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("preferences.json");
+        let coupled = serde_json::json!({
+            "schema_version": 1,
+            "selected_model_id": crate::registry::QWEN_MODEL_ID,
+            "live_preview": true,
+            "qwen_live_preview": true,
+            "hold_shortcut": null,
+            "hands_free_shortcut": null,
+            "microphone_id": null,
+            "onboarding_completed": true
+        });
+        fs::write(&file, serde_json::to_vec_pretty(&coupled).unwrap()).unwrap();
+
+        let loaded = Preferences::load(&file).unwrap();
+        assert!(loaded.qwen_live_preview);
+        assert!(!loaded.live_preview);
+    }
+
+    #[test]
+    fn load_keeps_nemotron_live_preview_when_nemotron_is_selected() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("preferences.json");
+        let nemotron = serde_json::json!({
+            "schema_version": 1,
+            "selected_model_id": crate::registry::NEMOTRON_MODEL_ID,
+            "live_preview": true,
+            "hold_shortcut": null,
+            "hands_free_shortcut": null,
+            "microphone_id": null,
+            "onboarding_completed": true
+        });
+        fs::write(&file, serde_json::to_vec_pretty(&nemotron).unwrap()).unwrap();
+
+        let loaded = Preferences::load(&file).unwrap();
+        assert!(loaded.live_preview);
+        assert!(!loaded.qwen_live_preview);
+    }
+
+    #[test]
+    fn schema_two_keeps_independent_nemotron_preview_after_qwen_switch() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("preferences.json");
+        let prefs = Preferences {
+            selected_model_id: crate::registry::QWEN_MODEL_ID.into(),
+            live_preview: true,
+            qwen_live_preview: true,
+            ..Preferences::default()
+        };
+        prefs.save_atomic(&file).unwrap();
+        let loaded = Preferences::load(&file).unwrap();
+        assert_eq!(loaded.schema_version, PREFERENCES_SCHEMA_VERSION);
+        assert!(loaded.live_preview);
+        assert!(loaded.qwen_live_preview);
     }
 
     #[test]

@@ -534,8 +534,10 @@ mod tests {
 
         let zh = Strings::new(Locale::ZhHans);
         let en = Strings::new(Locale::En);
-        assert!(live_preview_hint(zh, QWEN_MODEL_ID).contains("默认开启"));
-        assert!(live_preview_hint(en, QWEN_MODEL_ID).contains("On by default"));
+        assert!(live_preview_hint(zh, QWEN_MODEL_ID).contains("新配置默认开启"));
+        assert!(
+            live_preview_hint(en, QWEN_MODEL_ID).contains("Enabled by default for new profiles")
+        );
         assert!(live_preview_hint(en, NEMOTRON_MODEL_ID).contains("Nemotron"));
         assert!(live_preview_hint(zh, SENSEVOICE_SMALL_MODEL_ID).contains("切换"));
     }

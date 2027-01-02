@@ -112,10 +112,10 @@ Every subsystem owns a single concurrency domain; cross-thread state mutation is
 
 ### 3.5 `Preferences` & Shortcut Validation (`settings.rs`)
 - **Path:** `~/Library/Application Support/com.chimein.macos/preferences.json` (atomic `.tmp` + `rename`).
-- **Schema (`v1`):**
+- **Schema (`v2`):**
 ```json
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "selected_model_id": "qwen3-asr-0.6b",
   "live_preview": false,
   "qwen_live_preview": true,

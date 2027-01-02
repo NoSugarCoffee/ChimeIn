@@ -391,11 +391,7 @@ impl Panel {
         if model.streaming {
             header = header.child(live_preview_pill(pal, s));
         } else if model.experimental_live_preview {
-            header = header.child(pill(
-                pal,
-                s.pick("实时预览", "Live Preview"),
-                false,
-            ));
+            header = header.child(pill(pal, s.pick("实时预览", "Live Preview"), false));
         }
 
         if show_license {
